@@ -20,6 +20,8 @@ Read `ARCHITECTURE.md` and the relevant existing code before changing anything. 
 
 The lead owns architecture, shared contracts, task decomposition and integration. Each task should specify scope, files/ownership where useful, dependencies and observable acceptance criteria. Parallel tasks must not independently modify the same shared contract. Implementers escalate contract changes instead of inventing alternatives. Review changes against requirements and actual behavior, not only style.
 
+When assigning a milestone to multiple agents, name one owner for each shared fixture, test file and CMake change. Give QA the milestone’s observable acceptance criteria so it can verify the integrated result.
+
 ## Verification and completion
 
 Use the repository's existing build/test commands or presets. If none exist, use an out-of-source CMake build:

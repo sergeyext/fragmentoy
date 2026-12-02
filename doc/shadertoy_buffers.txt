@@ -1,25 +1,17 @@
-In Shadertoy, Buffer A can read its own output from the previous frame through any of iChannel0–3.
+GPU readback fixture for the buffer contract in ../ARCHITECTURE.md
 
-This built-in feedback mechanism preserves state across frames and enables fluid simulations, cellular automata, particle systems, path tracing accumulation, and more.
+Use a single pixel and read the red component. Bind A's own output on channel 2
+to exercise feedback outside channel 0. Disable C and D.
 
-OpenGL implements this with ping-pong buffering. Each buffer pass has two textures. The pass writes to one texture and reads from the other.
+Buffer A writes A + B + 1 using channels 2 (A) and 0 (B).
+Buffer B writes 2 * A using channel 0 (A).
+Image copies B using channel 0 (B).
 
-The application also needs to account for pass order.
+Frame                 A   B   Image
+First after clear     1   2     2
+Second                4   8     8
+Third                13  26    26
 
-Shadertoy executes passes in a fixed order.
-
-A → B → C → D → Image
-
-When a pass reads a buffer, it uses the latest available output.
-Page 3+1
-
-Reading pass	Source buffer	Frame
-Buffer A	Buffer A	Previous
-Buffer A	Buffer B	Previous
-Buffer B	Buffer A	Current
-Buffer B	Buffer B	Previous
-Image	Buffer A–D	Current
-
-To implement this behavior, swap the read and write textures as soon as each pass finishes.
-
-The fixed execution order allows cyclic dependencies and eliminates the need to topologically sort the dependency graph. This substantially simplifies the renderer.
+Read the intermediate targets as floats. For a normalized Image target, have
+Image write B / 32 and compare readback within its quantization tolerance.
+Repeat the first row after restart and after a resize to a new nonzero extent.
