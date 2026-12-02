@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
@@ -54,6 +55,57 @@ std::string stringValue(const Json& value, const std::string& where)
     if (!value.is_string())
         invalid(where, "expected string");
     return value.get<std::string>();
+}
+
+void validateMetadata(const ProjectMetadata& metadata)
+{
+    const auto validateText = [](const std::string& value, const std::string& where) {
+        if (value.find('\0') != std::string::npos)
+            invalid(where, "NUL is not supported");
+    };
+    const auto validateSingleLine = [](const std::string& value, const std::string& where) {
+        if (value.find_first_of("\r\n") != std::string::npos ||
+            value.find("\xC2\x85") != std::string::npos ||
+            value.find("\xE2\x80\xA8") != std::string::npos ||
+            value.find("\xE2\x80\xA9") != std::string::npos)
+            invalid(where, "expected a single line");
+    };
+    validateText(metadata.title, "$.metadata.title");
+    validateText(metadata.author, "$.metadata.author");
+    validateText(metadata.description, "$.metadata.description");
+    validateSingleLine(metadata.title, "$.metadata.title");
+    validateSingleLine(metadata.author, "$.metadata.author");
+    const auto& date = metadata.createdDate;
+    if (date.empty())
+        return;
+    if (date.size() != 10 || date[4] != '-' || date[7] != '-')
+        invalid("$.metadata.createdDate", "expected an ISO date YYYY-MM-DD");
+    for (std::size_t i = 0; i < date.size(); ++i)
+        if (i != 4 && i != 7 && (date[i] < '0' || date[i] > '9'))
+            invalid("$.metadata.createdDate", "expected an ISO date YYYY-MM-DD");
+    const int year = (date[0] - '0') * 1000 + (date[1] - '0') * 100 +
+                     (date[2] - '0') * 10 + date[3] - '0';
+    const unsigned month = static_cast<unsigned>((date[5] - '0') * 10 + date[6] - '0');
+    const unsigned day = static_cast<unsigned>((date[8] - '0') * 10 + date[9] - '0');
+    if (!std::chrono::year_month_day{std::chrono::year{year}, std::chrono::month{month},
+                                      std::chrono::day{day}}.ok())
+        invalid("$.metadata.createdDate", "expected a valid calendar date");
+}
+
+ProjectMetadata readMetadata(const Json& value)
+{
+    objectKeys(value, "$.metadata", {"title", "author", "description", "createdDate"});
+    ProjectMetadata metadata;
+    if (const auto it = value.find("title"); it != value.end())
+        metadata.title = stringValue(*it, "$.metadata.title");
+    if (const auto it = value.find("author"); it != value.end())
+        metadata.author = stringValue(*it, "$.metadata.author");
+    if (const auto it = value.find("description"); it != value.end())
+        metadata.description = stringValue(*it, "$.metadata.description");
+    if (const auto it = value.find("createdDate"); it != value.end())
+        metadata.createdDate = stringValue(*it, "$.metadata.createdDate");
+    validateMetadata(metadata);
+    return metadata;
 }
 
 void validateIdentifier(const std::string& value, const std::string& where)
@@ -181,15 +233,19 @@ ProjectPass readPass(const Json& value, const std::string& where,
 Project readProject(const Json& root, std::vector<std::string>& warnings)
 {
     const std::string rootLocation = "$";
-    objectKeys(root, rootLocation, {"format", "version", "passes"});
+    objectKeys(root, rootLocation, {"format", "version", "passes", "metadata"});
     if (stringValue(required(root, "format", rootLocation), "$.format") != "fragmentoy")
         invalid("$.format", "unsupported project format");
     const auto& version = required(root, "version", rootLocation);
-    if (!version.is_number_integer() || version != 1)
+    if (!version.is_number_integer() || (version != 1 && version != 2))
         invalid("$.version", "unsupported project version");
+    if (version == 1 && root.contains("metadata"))
+        invalid("$.metadata", "unsupported field in project version 1");
     const auto& passes = required(root, "passes", rootLocation);
     objectKeys(passes, "$.passes", {"image", "common", "bufferA", "bufferB", "bufferC", "bufferD"});
     Project project;
+    if (const auto it = root.find("metadata"); it != root.end())
+        project.metadata = readMetadata(*it);
     project.image = readPass(required(passes, "image", "$.passes"), "$.passes.image", warnings);
     if (const auto it = passes.find("common"); it != passes.end()) {
         objectKeys(*it, "$.passes.common", {"source"});
@@ -271,7 +327,17 @@ Json writeProject(const Project& project)
     for (int i = 0; i < 4; ++i)
         if (project.buffers[i])
             passes[std::string("buffer") + static_cast<char>('A' + i)] = writePass(*project.buffers[i]);
-    return {{"format", "fragmentoy"}, {"version", 1}, {"passes", std::move(passes)}};
+    Json root = {{"format", "fragmentoy"}, {"version", 2}, {"passes", std::move(passes)}};
+    const auto& metadata = project.metadata;
+    if (!(metadata == ProjectMetadata{})) {
+        Json values = Json::object();
+        if (!metadata.title.empty()) values["title"] = metadata.title;
+        if (!metadata.author.empty()) values["author"] = metadata.author;
+        if (!metadata.description.empty()) values["description"] = metadata.description;
+        if (!metadata.createdDate.empty()) values["createdDate"] = metadata.createdDate;
+        root["metadata"] = std::move(values);
+    }
+    return root;
 }
 
 void writeAtomically(const std::filesystem::path& path, const std::string& bytes)

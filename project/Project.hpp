@@ -29,7 +29,16 @@ struct ProjectPass {
     bool operator==(const ProjectPass&) const = default;
 };
 
+struct ProjectMetadata {
+    std::string title;
+    std::string author;
+    std::string description;
+    std::string createdDate;
+    bool operator==(const ProjectMetadata&) const = default;
+};
+
 struct Project {
+    ProjectMetadata metadata;
     std::optional<std::string> common;
     std::array<std::optional<ProjectPass>, 4> buffers{};
     ProjectPass image;
