@@ -31,6 +31,8 @@ constexpr auto defaultShader = R"(void mainImage( out vec4 fragColor, in vec2 fr
 }
 )";
 
+constexpr float codeFontSize = 14.0f * 96.0f / 72.0f;
+
 struct ChannelSelection {
     int asset = -1;
     int filter = 1;
@@ -73,7 +75,7 @@ void drawChannels(std::array<ChannelSelection, 4>& channels, const std::vector<C
     }
 }
 
-void runEditor(GLFWwindow* window)
+void runEditor(GLFWwindow* window, ImFont* codeFont)
 {
     ImageRenderer renderer;
     TextEditor editor;
@@ -135,7 +137,9 @@ void runEditor(GLFWwindow* window)
             ImGui::TextUnformatted(diagnostic.c_str());
             ImGui::EndChild();
         }
+        ImGui::PushFont(codeFont, codeFontSize);
         editor.Render("Image");
+        ImGui::PopFont();
         ImGui::EndChild();
         ImGui::SameLine();
 
@@ -245,13 +249,18 @@ void run()
         }
     } ui;
     ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().Fonts->AddFontDefault();
+    auto* codeFont = ImGui::GetIO().Fonts->AddFontFromFileTTF(
+        FRAGMENTOY_RESOURCES "/fonts/JetBrainsMono-Regular.ttf", codeFontSize);
+    if (!codeFont)
+        throw std::runtime_error("Cannot load JetBrains Mono Regular");
     ui.platform = ImGui_ImplGlfw_InitForOpenGL(window.get(), true);
     if (!ui.platform)
         throw std::runtime_error("Cannot initialize ImGui GLFW backend");
     ui.renderer = ImGui_ImplOpenGL3_Init("#version 430 core");
     if (!ui.renderer)
         throw std::runtime_error("Cannot initialize ImGui OpenGL backend");
-    runEditor(window.get());
+    runEditor(window.get(), codeFont);
 }
 
 } // namespace
