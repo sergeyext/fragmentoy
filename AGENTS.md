@@ -2,6 +2,8 @@
 
 ## Read first
 
+Use CLion MCP when possible.
+
 Read `ARCHITECTURE.md` and the relevant existing code before changing anything. Treat the architecture as the project contract. Do not duplicate it in other documents. If a task conflicts with it, identify the conflict before changing the design.
 
 ## Implementation rules
