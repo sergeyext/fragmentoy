@@ -1,6 +1,7 @@
 #include "ImageRenderer.hpp"
 #include <GL/glew.h>
 #include <algorithm>
+#include <utility>
 
 namespace {
 unsigned shader(unsigned type, const std::string &source, std::string &error) {
@@ -14,7 +15,7 @@ unsigned shader(unsigned type, const std::string &source, std::string &error) {
     glGetShaderiv(s, GL_INFO_LOG_LENGTH, &length);
     std::string log(std::max(length, 1), '\0');
     glGetShaderInfoLog(s, length, nullptr, log.data());
-    error = "Image: " + log;
+    error = log;
     glDeleteShader(s);
     return 0;
   }
@@ -36,28 +37,109 @@ ImageRenderer::ImageRenderer() {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 ImageRenderer::~ImageRenderer() {
-  glDeleteProgram(program_);
-  glDeleteTextures(4, textures_.data());
-  glDeleteSamplers(4, samplers_.data());
+  for (auto &buffer : buffers_) glDeleteTextures(2, buffer.textures.data());
   glDeleteTextures(1, &fallback_);
   glDeleteTextures(1, &output_);
   glDeleteFramebuffers(1, &framebuffer_);
   glDeleteVertexArrays(1, &vao_);
 }
+ImageRenderer::Pass::~Pass() { release(); }
+ImageRenderer::Pass::Pass(Pass &&other) noexcept { *this = std::move(other); }
+ImageRenderer::Pass &ImageRenderer::Pass::operator=(Pass &&other) noexcept {
+  if (this != &other) {
+    release();
+    program = std::exchange(other.program, 0);
+    textures = std::exchange(other.textures, {});
+    samplers = std::exchange(other.samplers, {});
+    cubes = other.cubes;
+    mipmaps = other.mipmaps;
+    widths = other.widths;
+    heights = other.heights;
+    buffers = other.buffers;
+  }
+  return *this;
+}
+void ImageRenderer::Pass::release() {
+  glDeleteProgram(program);
+  glDeleteTextures(4, textures.data());
+  glDeleteSamplers(4, samplers.data());
+  program = 0;
+  textures = {};
+  samplers = {};
+}
 bool ImageRenderer::compile(const std::string &source,
                             const std::array<ImageChannel, 4> &channels,
                             std::string &error) {
+  ImageProject project;
+  project.image = {source, channels};
+  return compile(project, error);
+}
+bool ImageRenderer::compile(const ImageProject &project, std::string &error) {
+  std::array<Pass, 5> candidates{};
+  struct VertexShader {
+    unsigned id;
+    ~VertexShader() { glDeleteShader(id); }
+  } vertex{shader(GL_VERTEX_SHADER,
+      "#version 300 es\nvoid main(){ vec2 p=vec2((gl_VertexID << 1) & "
+      "2, gl_VertexID & 2); gl_Position=vec4(p*2.0-1.0,0,1); }", error)};
+  if (!vertex.id) {
+    error = "Vertex shader: " + error;
+    return false;
+  }
+  for (int i = 0; i < 5; ++i) {
+    const ImagePass *pass = i == 4 ? &project.image :
+                            project.buffers[i] ? &*project.buffers[i] : nullptr;
+    if (!pass) continue;
+    const auto name = i == 4 ? std::string("Image") : std::string("Buffer ") + char('A' + i);
+    if (!compilePass(project.common, *pass, name, vertex.id, candidates[i], error)) {
+      return false;
+    }
+  }
+  std::array<Buffer, 4> added{};
+  if (width_ > 0) {
+    for (int i = 0; i < 4; ++i) {
+      if (candidates[i].program && !passes_[i].program &&
+          !createBuffer(width_, height_, added[i])) {
+        for (auto &buffer : added) glDeleteTextures(2, buffer.textures.data());
+        error = "Cannot create buffer targets";
+        return false;
+      }
+    }
+  }
+  for (int i = 0; i < 4; ++i) {
+    if (!candidates[i].program || !passes_[i].program) {
+      glDeleteTextures(2, buffers_[i].textures.data());
+      buffers_[i] = added[i];
+    }
+  }
+  for (int i = 0; i < 5; ++i) {
+    passes_[i] = std::move(candidates[i]);
+  }
+  imageDirty_ = true;
+  return true;
+}
+bool ImageRenderer::compilePass(const std::string &common, const ImagePass &pass,
+                                const std::string &name, unsigned vertexShader, Pass &result,
+                                std::string &error) {
+  const auto &channels = pass.channels;
+  const auto &source = pass.source;
   error.clear();
   for (const auto &c : channels) {
+    if (c.buffer < -1 || c.buffer > 3) {
+      error = name + ": Invalid buffer reference";
+      return false;
+    }
+    if (c.buffer >= 0)
+      continue;
     if (c.width < 0 || c.height < 0 || ((c.width == 0) != (c.height == 0))) {
-      error = "Image: Invalid image dimensions";
+      error = name + ": Invalid image dimensions";
       return false;
     }
     if (c.width)
       for (int f = 0; f < (c.cube ? 6 : 1); ++f)
         if ((c.cube && c.width != c.height) ||
             c.pixels[f].size() != static_cast<size_t>(c.width) * c.height * 4) {
-          error = "Image: Invalid image pixels";
+          error = name + ": Invalid image pixels";
           return false;
         }
   }
@@ -69,28 +151,20 @@ bool ImageRenderer::compile(const std::string &source,
   for (int i = 0; i < 4; ++i)
     frag +=
         std::string("uniform ") +
-        (channels[i].width && channels[i].cube ? "samplerCube" : "sampler2D") +
+        (channels[i].buffer < 0 && channels[i].width && channels[i].cube ? "samplerCube" : "sampler2D") +
         " iChannel" + std::to_string(i) + ";\n";
-  frag += "#line 1 1\n" + source +
-          "\n#line 1 2\nout vec4 outputColor; void main(){ "
+  frag += "#line 1 1\n" + common + "\n#line 1 2\n" + source +
+          "\n#line 1 3\nout vec4 outputColor; void main(){ "
           "mainImage(outputColor, gl_FragCoord.xy); }\n";
-  auto vs =
-      shader(GL_VERTEX_SHADER,
-             "#version 300 es\nvoid main(){ vec2 p=vec2((gl_VertexID << 1) & "
-             "2, gl_VertexID & 2); gl_Position=vec4(p*2.0-1.0,0,1); }",
-             error);
-  if (!vs)
-    return false;
   auto fs = shader(GL_FRAGMENT_SHADER, frag, error);
   if (!fs) {
-    glDeleteShader(vs);
+    error = name + " (source 1: Common, source 2: " + name + "): " + error;
     return false;
   }
   unsigned candidate = glCreateProgram();
-  glAttachShader(candidate, vs);
+  glAttachShader(candidate, vertexShader);
   glAttachShader(candidate, fs);
   glLinkProgram(candidate);
-  glDeleteShader(vs);
   glDeleteShader(fs);
   int ok = 0;
   glGetProgramiv(candidate, GL_LINK_STATUS, &ok);
@@ -99,24 +173,24 @@ bool ImageRenderer::compile(const std::string &source,
     glGetProgramiv(candidate, GL_INFO_LOG_LENGTH, &len);
     error.resize(std::max(len, 1));
     glGetProgramInfoLog(candidate, len, nullptr, error.data());
-    error = "Image: " + error;
+    error = name + ": " + error;
     glDeleteProgram(candidate);
     return false;
   }
   int blocks = 0;
   glGetProgramiv(candidate, GL_ACTIVE_UNIFORM_BLOCKS, &blocks);
   if (blocks) {
-    error = "Image: Uniform blocks are unsupported";
+    error = name + ": Uniform blocks are unsupported";
     glDeleteProgram(candidate);
     return false;
   }
   int count = 0;
   glGetProgramiv(candidate, GL_ACTIVE_UNIFORMS, &count);
   for (int i = 0; i < count; ++i) {
-    char name[256];
+    char uniformName[256];
     int size;
     unsigned type;
-    glGetActiveUniform(candidate, i, sizeof(name), nullptr, &size, &type, name);
+    glGetActiveUniform(candidate, i, sizeof(uniformName), nullptr, &size, &type, uniformName);
     bool sampler = false;
     switch (type) {
     case GL_SAMPLER_2D:
@@ -141,12 +215,12 @@ bool ImageRenderer::compile(const std::string &source,
     }
     bool channel = false;
     for (int slot = 0; slot < 4; ++slot)
-      if (std::string(name) == "iChannel" + std::to_string(slot) && size == 1 &&
-          type == (channels[slot].width && channels[slot].cube ? GL_SAMPLER_CUBE
+      if (std::string(uniformName) == "iChannel" + std::to_string(slot) && size == 1 &&
+          type == (channels[slot].buffer < 0 && channels[slot].width && channels[slot].cube ? GL_SAMPLER_CUBE
                                                                : GL_SAMPLER_2D))
         channel = true;
     if (sampler && !channel) {
-      error = std::string("Image: Unsupported sampler: ") + name;
+      error = name + ": Unsupported sampler: " + uniformName;
       glDeleteProgram(candidate);
       return false;
     }
@@ -155,9 +229,9 @@ bool ImageRenderer::compile(const std::string &source,
   glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max2d);
   glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &maxCube);
   for (const auto &c : channels)
-    if (c.width > (c.cube ? maxCube : max2d) ||
-        c.height > (c.cube ? maxCube : max2d)) {
-      error = "Image: Texture exceeds device limits";
+    if (c.buffer < 0 && (c.width > (c.cube ? maxCube : max2d) ||
+        c.height > (c.cube ? maxCube : max2d))) {
+      error = name + ": Texture exceeds device limits";
       glDeleteProgram(candidate);
       return false;
     }
@@ -167,7 +241,7 @@ bool ImageRenderer::compile(const std::string &source,
   std::array<unsigned, 4> samplers{};
   glGenSamplers(4, samplers.data());
   for (int i = 0; i < 4; ++i)
-    if (channels[i].width) {
+    if (channels[i].buffer < 0 && channels[i].width) {
       const auto &c = channels[i];
       auto target = c.cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
       glGenTextures(1, &uploaded[i]);
@@ -177,96 +251,144 @@ bool ImageRenderer::compile(const std::string &source,
                             : GL_TEXTURE_2D,
                      0, GL_RGBA8, c.width, c.height, 0, GL_RGBA,
                      GL_UNSIGNED_BYTE, c.pixels[f].data());
-      glSamplerParameteri(samplers[i], GL_TEXTURE_MIN_FILTER,
-                          c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST
-                          : c.filter == ImageChannel::Filter::Mipmap
-                              ? GL_LINEAR_MIPMAP_LINEAR
-                              : GL_LINEAR);
-      glSamplerParameteri(
-          samplers[i], GL_TEXTURE_MAG_FILTER,
-          c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST : GL_LINEAR);
-      glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S,
-                          c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-      glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T,
-                          c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-      glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_R,
-                          c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
       if (c.filter == ImageChannel::Filter::Mipmap)
         glGenerateMipmap(target);
     }
-  for (int i = 0; i < 4; ++i)
-    if (!channels[i].width) {
-      glSamplerParameteri(samplers[i], GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-      glSamplerParameteri(samplers[i], GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-      glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-      glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    }
+  for (int i = 0; i < 4; ++i) {
+    const auto &c = channels[i];
+    const bool bound = c.buffer >= 0 || c.width > 0;
+    glSamplerParameteri(samplers[i], GL_TEXTURE_MIN_FILTER,
+        !bound || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST :
+        c.filter == ImageChannel::Filter::Mipmap ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glSamplerParameteri(samplers[i], GL_TEXTURE_MAG_FILTER,
+        !bound || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST : GL_LINEAR);
+    const auto wrap = bound && c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+    glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S, wrap);
+    glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T, wrap);
+    glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_R, wrap);
+  }
   if (glGetError() != GL_NO_ERROR) {
-    error = "Image: Texture upload failed";
+    error = name + ": Texture upload failed";
     glDeleteTextures(4, uploaded.data());
     glDeleteSamplers(4, samplers.data());
     glDeleteProgram(candidate);
     return false;
   }
-  glDeleteProgram(program_);
-  glDeleteTextures(4, textures_.data());
-  glDeleteSamplers(4, samplers_.data());
-  program_ = candidate;
-  textures_ = uploaded;
-  samplers_ = samplers;
+  result.program = candidate;
+  result.textures = uploaded;
+  result.samplers = samplers;
   for (int i = 0; i < 4; ++i) {
-    cubes_[i] = channels[i].cube;
-    widths_[i] = channels[i].width;
-    heights_[i] = channels[i].height;
+    result.cubes[i] = channels[i].cube && channels[i].buffer < 0;
+    result.mipmaps[i] = channels[i].filter == ImageChannel::Filter::Mipmap;
+    result.widths[i] = channels[i].width;
+    result.heights[i] = channels[i].height;
+    result.buffers[i] = channels[i].buffer;
   }
   return true;
 }
-void ImageRenderer::render(int width, int height, const ImageFrame &frame) {
-  if (!program_ || width <= 0 || height <= 0)
-    return;
-  if (width != width_ || height != height_) {
-    int maxSize = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
-    if (width > maxSize || height > maxSize)
-      return;
-    while (glGetError() != GL_NO_ERROR) {
-    }
-    unsigned replacement = 0;
-    glGenTextures(1, &replacement);
-    glBindTexture(GL_TEXTURE_2D, replacement);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
-                 GL_UNSIGNED_BYTE, nullptr);
+
+bool ImageRenderer::createBuffer(int width, int height, Buffer &buffer) {
+  while (glGetError() != GL_NO_ERROR) {}
+  glGenTextures(2, buffer.textures.data());
+  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+  glDisable(GL_SCISSOR_TEST);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  const float zero[] = {0, 0, 0, 0};
+  bool valid = true;
+  for (auto texture : buffer.textures) {
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA,
+                 GL_FLOAT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                           replacement, 0);
-    if (glGetError() != GL_NO_ERROR ||
-        glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                             GL_TEXTURE_2D, output_, 0);
-      glDeleteTextures(1, &replacement);
-      glBindFramebuffer(GL_FRAMEBUFFER, 0);
-      return;
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+      valid = false;
+      break;
     }
-    glDeleteTextures(1, &output_);
-    output_ = replacement;
-    width_ = width;
-    height_ = height;
+    glClearBufferfv(GL_COLOR, 0, zero);
   }
+  valid = glGetError() == GL_NO_ERROR && valid;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  if (!valid) {
+    glDeleteTextures(2, buffer.textures.data());
+    buffer = {};
+  }
+  return valid;
+}
+
+bool ImageRenderer::resize(int width, int height) {
+  int maxSize = 0;
+  glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+  if (width > maxSize || height > maxSize)
+    return false;
+  while (glGetError() != GL_NO_ERROR) {}
+  unsigned output = 0;
+  std::array<Buffer, 4> replacements{};
+  glGenTextures(1, &output);
+  glBindTexture(GL_TEXTURE_2D, output);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
+               GL_UNSIGNED_BYTE, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
   glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
-  glViewport(0, 0, width, height);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
+  bool valid = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  valid = glGetError() == GL_NO_ERROR && valid;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  for (int i = 0; i < 4 && valid; ++i)
+    if (passes_[i].program)
+      valid = createBuffer(width, height, replacements[i]);
+  if (!valid) {
+    glDeleteTextures(1, &output);
+    for (auto &buffer : replacements) glDeleteTextures(2, buffer.textures.data());
+    return false;
+  }
+  glDeleteTextures(1, &output_);
+  for (auto &buffer : buffers_) glDeleteTextures(2, buffer.textures.data());
+  output_ = output;
+  buffers_ = replacements;
+  width_ = width;
+  height_ = height;
+  resetPending_ = false;
+  imageDirty_ = true;
+  return true;
+}
+
+void ImageRenderer::clearBuffers() {
+  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+  glDisable(GL_SCISSOR_TEST);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  const float zero[] = {0, 0, 0, 0};
+  for (auto &buffer : buffers_) {
+    if (!buffer.textures[0]) continue;
+    buffer.current = 0;
+    buffer.mipDirty = {true, true};
+    for (auto texture : buffer.textures) {
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+      glClearBufferfv(GL_COLOR, 0, zero);
+    }
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void ImageRenderer::drawPass(const Pass &pass, unsigned target, const ImageFrame &frame) {
+  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
+  glViewport(0, 0, width_, height_);
   glDisable(GL_BLEND);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_SCISSOR_TEST);
   glDisable(GL_CULL_FACE);
-  glUseProgram(program_);
+  glDisable(GL_STENCIL_TEST);
+  glDisable(GL_FRAMEBUFFER_SRGB);
+  glDisable(GL_DITHER);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glUseProgram(pass.program);
   glBindVertexArray(vao_);
-  auto loc = [this](const char *n) {
-    return glGetUniformLocation(program_, n);
-  };
-  glUniform3f(loc("iResolution"), width, height, 1);
+  auto loc = [&pass](const char *name) { return glGetUniformLocation(pass.program, name); };
+  glUniform3f(loc("iResolution"), width_, height_, 1);
   glUniform1f(loc("iTime"), frame.time);
   glUniform1f(loc("iTimeDelta"), frame.delta);
   glUniform1f(loc("iFrameRate"), frame.rate);
@@ -275,20 +397,65 @@ void ImageRenderer::render(int width, int height, const ImageFrame &frame) {
   glUniform4fv(loc("iDate"), 1, frame.date.data());
   glUniform1f(loc("iSampleRate"), 0);
   float resolutions[12]{};
-  float times[4]{};
+  const float times[4]{};
   for (int i = 0; i < 4; ++i) {
+    const int source = pass.buffers[i];
+    const bool activeBuffer = source >= 0 && passes_[source].program;
+    const unsigned texture = activeBuffer ? buffers_[source].textures[buffers_[source].current] :
+                             source >= 0 ? fallback_ : pass.textures[i] ? pass.textures[i] : fallback_;
     glActiveTexture(GL_TEXTURE0 + i);
-    glBindTexture(textures_[i] && cubes_[i] ? GL_TEXTURE_CUBE_MAP
-                                            : GL_TEXTURE_2D,
-                  textures_[i] ? textures_[i] : fallback_);
-    glBindSampler(i, samplers_[i]);
+    glBindTexture(source < 0 && pass.textures[i] && pass.cubes[i] ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D,
+                  texture);
+    if (activeBuffer && pass.mipmaps[i]) {
+      auto &buffer = buffers_[source];
+      if (buffer.mipDirty[buffer.current]) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+        buffer.mipDirty[buffer.current] = false;
+      }
+    }
+    glBindSampler(i, source >= 0 && !activeBuffer ? 0 : pass.samplers[i]);
     glUniform1i(loc(("iChannel" + std::to_string(i)).c_str()), i);
-    resolutions[3 * i] = static_cast<float>(widths_[i]);
-    resolutions[3 * i + 1] = static_cast<float>(heights_[i]);
-    resolutions[3 * i + 2] = widths_[i] ? 1.0f : 0.0f;
+    const int width = activeBuffer ? width_ : source >= 0 ? 0 : pass.widths[i];
+    const int height = activeBuffer ? height_ : source >= 0 ? 0 : pass.heights[i];
+    resolutions[3 * i] = static_cast<float>(width);
+    resolutions[3 * i + 1] = static_cast<float>(height);
+    resolutions[3 * i + 2] = width ? 1.0f : 0.0f;
   }
   glUniform3fv(loc("iChannelResolution[0]"), 4, resolutions);
   glUniform1fv(loc("iChannelTime[0]"), 4, times);
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+bool ImageRenderer::render(int width, int height, const ImageFrame &frame, bool advance) {
+  if (!passes_[4].program || width <= 0 || height <= 0)
+    return false;
+  if ((width != width_ || height != height_) && !resize(width, height))
+    return false;
+  if (advance) {
+    if (resetPending_) {
+      clearBuffers();
+      resetPending_ = false;
+    }
+    for (int i = 0; i < 4; ++i) {
+      if (!passes_[i].program) continue;
+      auto &buffer = buffers_[i];
+      const int next = 1 - buffer.current;
+      drawPass(passes_[i], buffer.textures[next], frame);
+      buffer.current = next;
+      buffer.mipDirty[next] = true;
+    }
+  }
+  if (advance || imageDirty_) {
+    drawPass(passes_[4], output_, frame);
+    imageDirty_ = false;
+  }
+  return advance;
+}
+void ImageRenderer::restart() { resetPending_ = true; }
+unsigned ImageRenderer::bufferTexture(int index) const {
+  if (index < 0 || index >= 4 || !width_ || !passes_[index].program)
+    return 0;
+  const auto &buffer = buffers_[index];
+  return buffer.textures[buffer.current];
 }
