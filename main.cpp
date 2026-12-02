@@ -168,6 +168,108 @@ private:
     std::vector<unsigned> textures_;
 };
 
+void drawChannelAssets(ProjectChannel& channel, ChannelSource source, std::span<const ChannelAsset> assets,
+                       const ChannelThumbnails& thumbnails, bool& compilePending)
+{
+    const bool cube = source == ChannelSource::Cubemap;
+    const ImVec2 previewSize(76, 56);
+    const auto& style = ImGui::GetStyle();
+    const float spacing = style.ItemSpacing.x;
+    const float cellWidth = previewSize.x + style.FramePadding.x * 2.0f + spacing;
+    const int columns = std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + spacing) / cellWidth));
+    int visible = 0;
+    for (std::size_t i = 0; i < assets.size(); ++i) {
+        const auto& asset = assets[i];
+        if (asset.cube != cube)
+            continue;
+        ImGui::PushID(static_cast<int>(i));
+        if (visible++ % columns != 0)
+            ImGui::SameLine();
+        const bool selected = thumbnails[i]
+            ? ImGui::ImageButton("asset", static_cast<ImTextureID>(thumbnails[i]), previewSize)
+            : ImGui::Button("Unavailable", previewSize);
+        if (selected) {
+            channel.source = source;
+            channel.assetId = pathUtf8(asset.path.stem());
+            channel.assetPath.clear();
+            channel.buffer = -1;
+            compilePending = true;
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", pathUtf8(asset.path.filename()).c_str());
+        ImGui::PopID();
+    }
+}
+
+void drawChannelSourceTabs(ProjectChannel& channel, const Project& project, std::span<const ChannelAsset> assets,
+                           const ChannelThumbnails& thumbnails, bool& compilePending)
+{
+    if (!ImGui::BeginTabBar("Sources", ImGuiTabBarFlags_FittingPolicyScroll))
+        return;
+
+    const bool opening = ImGui::IsWindowAppearing();
+    const auto selectOnOpen = [opening](bool matches) -> ImGuiTabItemFlags {
+        return opening && matches ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+    };
+    const auto source = channel.source;
+    const auto viewportSize = ImGui::GetMainViewport()->WorkSize;
+    const ImVec2 bodySize(std::clamp(viewportSize.x - 32.0f, 120.0f, 370.0f),
+                          std::clamp(viewportSize.y - 130.0f, 72.0f, 220.0f));
+
+    const bool misc = source == ChannelSource::None || source == ChannelSource::Buffer ||
+                      source == ChannelSource::Keyboard;
+    if (ImGui::BeginTabItem("Misc", nullptr, selectOnOpen(misc))) {
+        if (ImGui::BeginChild("source list", bodySize)) {
+            if (ImGui::Selectable("None", source == ChannelSource::None)) {
+                channel.source = ChannelSource::None;
+                channel.assetId.clear();
+                channel.assetPath.clear();
+                channel.buffer = -1;
+                compilePending = true;
+                ImGui::CloseCurrentPopup();
+            }
+            for (int buffer = 0; buffer < 4; ++buffer) {
+                if (!project.buffers[buffer])
+                    continue;
+                const auto label = std::string("Buffer ") + static_cast<char>('A' + buffer);
+                if (ImGui::Selectable(label.c_str(), source == ChannelSource::Buffer && channel.buffer == buffer)) {
+                    channel.source = ChannelSource::Buffer;
+                    channel.assetId.clear();
+                    channel.assetPath.clear();
+                    channel.buffer = buffer;
+                    compilePending = true;
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            if (source == ChannelSource::Keyboard)
+                ImGui::TextDisabled("Keyboard input is unavailable.");
+        }
+        ImGui::EndChild();
+        ImGui::EndTabItem();
+    }
+    for (const auto media : {ChannelSource::Texture2D, ChannelSource::Cubemap}) {
+        const char* label = media == ChannelSource::Texture2D ? "Textures" : "Cubemaps";
+        if (ImGui::BeginTabItem(label, nullptr, selectOnOpen(source == media))) {
+            if (ImGui::BeginChild("source list", bodySize))
+                drawChannelAssets(channel, media, assets, thumbnails, compilePending);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+        }
+    }
+    const auto unavailableTab = [&](const char* label, const char* message, bool matches = false) {
+        if (ImGui::BeginTabItem(label, nullptr, selectOnOpen(matches))) {
+            if (ImGui::BeginChild("source list", bodySize))
+                ImGui::TextWrapped("%s", message);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+        }
+    };
+    unavailableTab("Volumes", "Volume textures are unavailable.", source == ChannelSource::Volume);
+    unavailableTab("Videos", "Video inputs are unavailable.");
+    unavailableTab("Music", "Music inputs are unavailable.");
+    ImGui::EndTabBar();
+}
+
 void drawChannelCards(std::array<ProjectChannel, 4>& channels,
                       const std::vector<ChannelAsset>& assets, const ChannelThumbnails& thumbnails,
                       const Project& project, const fs::path& projectPath, const ImageRenderer& renderer,
@@ -212,21 +314,6 @@ void drawChannelCards(std::array<ProjectChannel, 4>& channels,
                 channel.source == ChannelSource::Keyboard ? "keyboard" : "volume");
         if (ImGui::BeginPopup("Channel settings")) {
             ImGui::Text("iChannel%d", i);
-            if (ImGui::Selectable("None", channel.source == ChannelSource::None)) {
-                channel.source = ChannelSource::None;
-                channel.assetId.clear(); channel.assetPath.clear(); channel.buffer = -1;
-                compilePending = true;
-            }
-            for (int buffer = 0; buffer < 4; ++buffer) {
-                if (!project.buffers[buffer]) continue;
-                const auto label = std::string("Buffer ") + static_cast<char>('A' + buffer);
-                if (ImGui::Selectable(label.c_str(), channel.source == ChannelSource::Buffer && channel.buffer == buffer)) {
-                    channel.source = ChannelSource::Buffer;
-                    channel.assetId.clear(); channel.assetPath.clear();
-                    channel.buffer = buffer;
-                    compilePending = true;
-                }
-            }
             ImGui::BeginDisabled(channel.source == ChannelSource::None);
             ImGui::SetNextItemWidth(100);
             int filter = static_cast<int>(channel.sampler.filter);
@@ -241,29 +328,7 @@ void drawChannelCards(std::array<ProjectChannel, 4>& channels,
             if (ImGui::Checkbox("Flip Y", &channel.sampler.flipY)) compilePending = true;
             ImGui::EndDisabled();
             ImGui::EndDisabled();
-            ImGui::SeparatorText("Textures and cubemaps");
-            ImGui::BeginChild("assets", {370, 220}, ImGuiChildFlags_None);
-            for (int asset = 0; asset < static_cast<int>(catalogSize); ++asset) {
-                ImGui::PushID(asset);
-                if (asset % 4 != 0) ImGui::SameLine();
-                if (thumbnails[asset]) {
-                    if (ImGui::ImageButton("asset", static_cast<ImTextureID>(thumbnails[asset]), {76, 56})) {
-                        channel.source = assets[asset].cube ? ChannelSource::Cubemap : ChannelSource::Texture2D;
-                        channel.assetId = assets[asset].path.stem().string();
-                        channel.assetPath.clear(); channel.buffer = -1;
-                        compilePending = true;
-                    }
-                } else if (ImGui::Button("Unavailable", {76, 56})) {
-                    channel.source = assets[asset].cube ? ChannelSource::Cubemap : ChannelSource::Texture2D;
-                    channel.assetId = assets[asset].path.stem().string();
-                    channel.assetPath.clear(); channel.buffer = -1;
-                    compilePending = true;
-                }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s", assets[asset].cube ? "Cubemap: " : "Texture: ",
-                                                             assets[asset].path.filename().string().c_str());
-                ImGui::PopID();
-            }
-            ImGui::EndChild();
+            drawChannelSourceTabs(channel, project, std::span(assets).first(catalogSize), thumbnails, compilePending);
             ImGui::EndPopup();
         }
         ImGui::EndGroup();
