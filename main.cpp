@@ -51,6 +51,83 @@ constexpr auto defaultBuffer = R"(void mainImage(out vec4 fragColor, in vec2 fra
 )";
 constexpr float codeFontSize = 14.0f * 96.0f / 72.0f;
 
+enum class PlaybackIcon { Restart, Play, Pause, Record, Sound, Fullscreen };
+
+bool playbackButton(const char* label, PlaybackIcon icon, float size)
+{
+    ImGui::PushID(label);
+    const bool pressed = ImGui::Button("##icon", {size, size});
+    ImGui::SetItemTooltip("%s", label);
+    const auto min = ImGui::GetItemRectMin();
+    const auto max = ImGui::GetItemRectMax();
+    const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+    const float unit = size / 24.0f;
+    const auto point = [&](float x, float y) { return ImVec2(center.x + x * unit, center.y + y * unit); };
+    auto* draw = ImGui::GetWindowDrawList();
+    const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+    switch (icon) {
+    case PlaybackIcon::Restart:
+        draw->AddRectFilled(point(-6, -6), point(-4, 6), color);
+        draw->AddTriangleFilled(point(-3, 0), point(4, -6), point(4, 6), color);
+        break;
+    case PlaybackIcon::Play:
+        draw->AddTriangleFilled(point(-4, -6), point(6, 0), point(-4, 6), color);
+        break;
+    case PlaybackIcon::Pause:
+        draw->AddRectFilled(point(-5, -6), point(-2, 6), color);
+        draw->AddRectFilled(point(2, -6), point(5, 6), color);
+        break;
+    case PlaybackIcon::Record: {
+        draw->AddCircleFilled(point(0, -4), 3.5f * unit, color);
+        constexpr char labelText[] = "REC";
+        const float textSize = 8.0f * unit;
+        const float textWidth = ImGui::GetFont()->CalcTextSizeA(textSize, 100.0f, 0, labelText).x;
+        draw->AddText(ImGui::GetFont(), textSize, {center.x - textWidth * 0.5f, point(0, 1).y}, color, labelText);
+        break;
+    }
+    case PlaybackIcon::Sound: {
+        draw->AddRectFilled(point(-8, -2), point(-5, 2), color);
+        draw->AddQuadFilled(point(-5, -2), point(0, -6), point(0, 6), point(-5, 2), color);
+        for (const float offset : {0.0f, 3.0f}) {
+            const ImVec2 wave[] = {point(2 + offset, -3 - offset), point(4 + offset, 0), point(2 + offset, 3 + offset)};
+            draw->AddPolyline(wave, 3, color, 1.4f * unit, ImDrawFlags_None);
+        }
+        break;
+    }
+    case PlaybackIcon::Fullscreen:
+        for (const float x : {-1.0f, 1.0f})
+            for (const float y : {-1.0f, 1.0f}) {
+                const ImVec2 corner[] = {point(x * 6, y * 2), point(x * 6, y * 6), point(x * 2, y * 6)};
+                draw->AddPolyline(corner, 3, color, 1.8f * unit, ImDrawFlags_None);
+            }
+        break;
+    }
+    ImGui::PopID();
+    return pressed;
+}
+
+struct WindowedPlacement {
+    int x = 0, y = 0, width = 0, height = 0;
+};
+
+GLFWmonitor* previewMonitor(const WindowedPlacement& window)
+{
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) {
+        int count = 0;
+        auto** monitors = glfwGetMonitors(&count);
+        const int centerX = window.x + window.width / 2;
+        const int centerY = window.y + window.height / 2;
+        for (int i = 0; i < count; ++i) {
+            int x = 0, y = 0;
+            glfwGetMonitorPos(monitors[i], &x, &y);
+            const auto* mode = glfwGetVideoMode(monitors[i]);
+            if (mode && centerX >= x && centerX < x + mode->width && centerY >= y && centerY < y + mode->height)
+                return monitors[i];
+        }
+    }
+    return glfwGetPrimaryMonitor();
+}
+
 std::string currentLocalDate()
 {
     const auto now = std::time(nullptr);
@@ -517,116 +594,7 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
     double previous = glfwGetTime();
     bool dragging = false;
     bool paused = false;
-    while (true) {
-        glfwPollEvents();
-        if (glfwWindowShouldClose(window)) {
-            glfwSetWindowShouldClose(window, GLFW_FALSE);
-            pendingAction = Action::Close;
-        }
-        if (pendingAction != Action::None) {
-            if (project != savedProject) {
-                showConfirm = true;
-                confirmAction = pendingAction;
-                pendingAction = Action::None;
-            } else {
-                confirmedAction = pendingAction;
-                pendingAction = Action::None;
-            }
-        }
-        if (confirmedAction != Action::None) {
-            const auto action = std::exchange(confirmedAction, Action::None);
-            if (action == Action::Close) break;
-            if (action == Action::Open) open();
-            if (action == Action::New) {
-                Project fresh;
-                fresh.image.source = defaultShader;
-                assets.resize(catalogSize);
-                thumbnails.truncate(catalogSize);
-                publish(std::move(fresh), {});
-            }
-        }
-        if (resetRenderer) {
-            renderer = std::make_unique<ImageRenderer>();
-            resetRenderer = false;
-            frame = {};
-            haveRenderedFrame = false;
-            previous = glfwGetTime();
-            dragging = false;
-            paused = false;
-        }
-        if (compilePending) {
-            compilePending = false;
-            const bool success = compile();
-            if (shortcutCompilePending) {
-                compileFlashSuccess = success;
-                compileFlashUntil = glfwGetTime() + 1.0;
-                shortcutCompilePending = false;
-            }
-        }
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
-        const bool modalOpen = confirmAction != Action::None || showConfirm || projectErrorOpen;
-        if (!modalOpen) {
-            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) pendingAction = Action::Open;
-            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S) && save(false))
-                saveFlashUntil = glfwGetTime() + 1.0;
-            if (ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_Enter) ||
-                ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_KeypadEnter)) {
-                compilePending = true;
-                shortcutCompilePending = true;
-            }
-        }
-
-        const auto* viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(viewport->WorkPos);
-        ImGui::SetNextWindowSize(viewport->WorkSize);
-        const float horizontalMargin = std::clamp(viewport->WorkSize.x * 0.014f, 16.0f, 26.0f);
-        const float verticalMargin = std::clamp(viewport->WorkSize.y * 0.018f, 16.0f, 26.0f);
-        const float columnGap = std::clamp(viewport->WorkSize.x * 0.017f, 20.0f, 32.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(horizontalMargin, verticalMargin));
-        ImGui::Begin("Fragmentoy", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar);
-        ImGui::PopStyleVar();
-        if (ImGui::BeginMenuBar()) {
-            if (ImGui::BeginMenu("File")) {
-                if (ImGui::MenuItem("New")) pendingAction = Action::New;
-                if (ImGui::MenuItem("Open...", "Ctrl+O")) pendingAction = Action::Open;
-                if (ImGui::MenuItem("Save", "Ctrl+S")) save(false);
-                if (ImGui::MenuItem("Save As...")) save(true);
-                ImGui::EndMenu();
-            }
-            const auto name = projectPath.empty() ? std::string("Untitled") : pathUtf8(projectPath.filename());
-            ImGui::Text("%s%s", name.c_str(), project == savedProject ? "" : " *");
-            ImGui::EndMenuBar();
-        }
-        if (showConfirm) { ImGui::OpenPopup("Unsaved changes"); showConfirm = false; }
-        if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted("Save changes to the current project?");
-            if (ImGui::Button("Save")) {
-                if (save(false)) { confirmedAction = confirmAction; confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Discard")) { confirmedAction = confirmAction; confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) { confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
-            ImGui::EndPopup();
-        }
-        if (showError) { ImGui::OpenPopup("Project error"); showError = false; }
-        const float projectErrorWidth = std::max(1.0f, std::min(540.0f, viewport->WorkSize.x - horizontalMargin * 2));
-        ImGui::SetNextWindowSizeConstraints({projectErrorWidth, 0}, {projectErrorWidth, viewport->WorkSize.y * 0.65f});
-        ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
-        if (ImGui::BeginPopupModal("Project error", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextWrapped("%s", projectError.c_str());
-            if (ImGui::Button("OK")) { projectErrorOpen = false; ImGui::CloseCurrentPopup(); }
-            ImGui::EndPopup();
-        }
-        const auto available = ImGui::GetContentRegionAvail();
-        ImGui::BeginChild("Preview column", {std::floor((available.x - columnGap) * 0.5f), 0});
-        const auto content = ImGui::GetContentRegionAvail();
-        const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 5.0f + 35.0f;
-        const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - metadataHeight) * 16.0f / 9.0f));
-        const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
+    auto drawPreview = [&](ImVec2 size) {
         const auto origin = ImGui::GetCursorScreenPos();
         const auto& io = ImGui::GetIO();
         const auto scale = io.DisplayFramebufferScale;
@@ -678,7 +646,177 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         } else {
             previous = glfwGetTime();
         }
-        if (ImGui::Button("Restart")) {
+        return std::array{width, height};
+    };
+
+    const auto present = [&](const ImGuiViewport* viewport) {
+        if (const double remaining = saveFlashUntil - glfwGetTime(); remaining > 0) {
+            const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
+            ImGui::GetForegroundDrawList()->AddRect(viewport->Pos,
+                {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y},
+                IM_COL32(50, 135, 255, alpha), 0.0f, 5.0f);
+        }
+        ImGui::Render();
+
+        int framebufferWidth = 0, framebufferHeight = 0;
+        glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, framebufferWidth, framebufferHeight);
+        glClearColor(0.07f, 0.07f, 0.07f, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        glfwSwapBuffers(window);
+    };
+
+    WindowedPlacement windowed;
+    bool toggleFullscreen = false;
+    while (true) {
+        glfwPollEvents();
+        if (std::exchange(toggleFullscreen, false)) {
+            if (glfwGetWindowMonitor(window)) {
+                glfwSetWindowMonitor(window, nullptr, windowed.x, windowed.y,
+                                     windowed.width, windowed.height, GLFW_DONT_CARE);
+            } else {
+                if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)
+                    glfwGetWindowPos(window, &windowed.x, &windowed.y);
+                glfwGetWindowSize(window, &windowed.width, &windowed.height);
+                auto* monitor = previewMonitor(windowed);
+                if (const auto* mode = monitor ? glfwGetVideoMode(monitor) : nullptr)
+                    glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+            }
+            dragging = false;
+        }
+        const bool fullscreen = glfwGetWindowMonitor(window) != nullptr;
+        if (glfwWindowShouldClose(window)) {
+            glfwSetWindowShouldClose(window, GLFW_FALSE);
+            pendingAction = Action::Close;
+        }
+        if (pendingAction != Action::None) {
+            if (project != savedProject) {
+                showConfirm = true;
+                confirmAction = pendingAction;
+                pendingAction = Action::None;
+            } else {
+                confirmedAction = pendingAction;
+                pendingAction = Action::None;
+            }
+        }
+        if (confirmedAction != Action::None) {
+            const auto action = std::exchange(confirmedAction, Action::None);
+            if (action == Action::Close) break;
+            if (action == Action::Open) open();
+            if (action == Action::New) {
+                Project fresh;
+                fresh.image.source = defaultShader;
+                assets.resize(catalogSize);
+                thumbnails.truncate(catalogSize);
+                publish(std::move(fresh), {});
+            }
+        }
+        if (resetRenderer) {
+            renderer = std::make_unique<ImageRenderer>();
+            resetRenderer = false;
+            frame = {};
+            haveRenderedFrame = false;
+            previous = glfwGetTime();
+            dragging = false;
+            paused = false;
+        }
+        if (compilePending) {
+            compilePending = false;
+            const bool success = compile();
+            if (shortcutCompilePending) {
+                compileFlashSuccess = success;
+                compileFlashUntil = glfwGetTime() + 1.0;
+                shortcutCompilePending = false;
+            }
+        }
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+        if (fullscreen && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            toggleFullscreen = true;
+        const bool modalOpen = confirmAction != Action::None || showConfirm || projectErrorOpen;
+        if (!modalOpen) {
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) pendingAction = Action::Open;
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S) && save(false))
+                saveFlashUntil = glfwGetTime() + 1.0;
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_Enter) ||
+                ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_KeypadEnter)) {
+                compilePending = true;
+                shortcutCompilePending = true;
+            }
+        }
+
+        const auto* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->WorkPos);
+        ImGui::SetNextWindowSize(viewport->WorkSize);
+        const float horizontalMargin = std::clamp(viewport->WorkSize.x * 0.014f, 16.0f, 26.0f);
+        const float verticalMargin = std::clamp(viewport->WorkSize.y * 0.018f, 16.0f, 26.0f);
+        const float columnGap = std::clamp(viewport->WorkSize.x * 0.017f, 20.0f, 32.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                            fullscreen ? ImVec2(0, 0) : ImVec2(horizontalMargin, verticalMargin));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, fullscreen ? 0.0f : ImGui::GetStyle().WindowBorderSize);
+        if (fullscreen)
+            ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 255));
+        const auto windowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+        ImGui::Begin("Fragmentoy", nullptr, windowFlags | (fullscreen ? 0 : ImGuiWindowFlags_MenuBar));
+        if (fullscreen)
+            ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        if (ImGui::BeginMenuBar()) {
+            if (ImGui::BeginMenu("File")) {
+                if (ImGui::MenuItem("New")) pendingAction = Action::New;
+                if (ImGui::MenuItem("Open...", "Ctrl+O")) pendingAction = Action::Open;
+                if (ImGui::MenuItem("Save", "Ctrl+S")) save(false);
+                if (ImGui::MenuItem("Save As...")) save(true);
+                ImGui::EndMenu();
+            }
+            const auto name = projectPath.empty() ? std::string("Untitled") : pathUtf8(projectPath.filename());
+            ImGui::Text("%s%s", name.c_str(), project == savedProject ? "" : " *");
+            ImGui::EndMenuBar();
+        }
+        if (showConfirm) { ImGui::OpenPopup("Unsaved changes"); showConfirm = false; }
+        if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Save changes to the current project?");
+            if (ImGui::Button("Save")) {
+                if (save(false)) { confirmedAction = confirmAction; confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Discard")) { confirmedAction = confirmAction; confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) { confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
+        }
+        if (showError) { ImGui::OpenPopup("Project error"); showError = false; }
+        const float projectErrorWidth = std::max(1.0f, std::min(540.0f, viewport->WorkSize.x - horizontalMargin * 2));
+        ImGui::SetNextWindowSizeConstraints({projectErrorWidth, 0}, {projectErrorWidth, viewport->WorkSize.y * 0.65f});
+        ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+        if (ImGui::BeginPopupModal("Project error", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextWrapped("%s", projectError.c_str());
+            if (ImGui::Button("OK")) { projectErrorOpen = false; ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
+        }
+        const auto available = ImGui::GetContentRegionAvail();
+        if (fullscreen) {
+            const float previewWidth = std::max(0.0f, std::min(available.x, available.y * 16.0f / 9.0f));
+            const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
+            const auto origin = ImGui::GetCursorScreenPos();
+            ImGui::SetCursorScreenPos({origin.x + (available.x - size.x) * 0.5f,
+                                      origin.y + (available.y - size.y) * 0.5f});
+            drawPreview(size);
+            ImGui::End();
+            present(viewport);
+            continue;
+        }
+        ImGui::BeginChild("Preview column", {std::floor((available.x - columnGap) * 0.5f), 0});
+        const auto content = ImGui::GetContentRegionAvail();
+        const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 5.0f + 35.0f;
+        const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - metadataHeight) * 16.0f / 9.0f));
+        const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
+        const auto [width, height] = drawPreview(size);
+        const float buttonSize = std::max(24.0f, ImGui::GetFrameHeight());
+        if (playbackButton("Restart", PlaybackIcon::Restart, buttonSize)) {
             frame = {};
             haveRenderedFrame = false;
             renderer->restart();
@@ -686,12 +824,22 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
             previous = glfwGetTime();
         }
         ImGui::SameLine();
-        if (ImGui::Button(paused ? "Play" : "Pause")) {
+        if (playbackButton(paused ? "Play" : "Pause", paused ? PlaybackIcon::Play : PlaybackIcon::Pause, buttonSize)) {
             paused = !paused;
             previous = glfwGetTime();
         }
         ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
         ImGui::Text("%.2f s   %.1f fps   %d x %d", frame.time, frame.rate, width, height);
+        ImGui::SameLine();
+        const float actionWidth = buttonSize * 3 + ImGui::GetStyle().ItemSpacing.x * 2;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - actionWidth));
+        playbackButton("Record", PlaybackIcon::Record, buttonSize);
+        ImGui::SameLine();
+        playbackButton("Sound", PlaybackIcon::Sound, buttonSize);
+        ImGui::SameLine();
+        if (playbackButton("Fullscreen", PlaybackIcon::Fullscreen, buttonSize))
+            toggleFullscreen = true;
         ImGui::Spacing();
         editMetadataField("Title", "Add title", project.metadata.title, false);
         editMetadataField("Author", "Add author", project.metadata.author, false);
@@ -806,22 +954,7 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         }
         ImGui::EndChild();
         ImGui::End();
-        if (const double remaining = saveFlashUntil - glfwGetTime(); remaining > 0) {
-            const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
-            ImGui::GetForegroundDrawList()->AddRect(viewport->Pos,
-                {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y},
-                IM_COL32(50, 135, 255, alpha), 0.0f, 5.0f);
-        }
-        ImGui::Render();
-
-        int framebufferWidth = 0, framebufferHeight = 0;
-        glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, framebufferWidth, framebufferHeight);
-        glClearColor(0.07f, 0.07f, 0.07f, 1);
-        glClear(GL_COLOR_BUFFER_BIT);
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        glfwSwapBuffers(window);
+        present(viewport);
     }
 }
 
