@@ -22,6 +22,8 @@ The lead owns architecture, shared contracts, task decomposition and integration
 
 When assigning a milestone to multiple agents, name one owner for each shared fixture, test file and CMake change. Give QA the milestone’s observable acceptance criteria so it can verify the integrated result.
 
+Delegate rendering tasks to graphics-developer, application tasks to application-developer, and independent verification to qa-engineer. Spawn agents only when useful. The lead owns architecture, review and integration.
+
 ## Verification and completion
 
 Use the repository's existing build/test commands or presets. If none exist, use an out-of-source CMake build:
