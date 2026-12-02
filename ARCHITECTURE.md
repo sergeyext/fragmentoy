@@ -4,8 +4,9 @@
 
 A small native Shadertoy-compatible playground for Windows and Linux. It is not a general-purpose shader editor or rendering engine.
 
-- C++20, CMake, desktop OpenGL 4.3 Core, GLFW, GLEW, Dear ImGui, Google test, stb_image.h, std_image_write.h, nativefiledialog-extended, nlohmann json.
+- C++20, CMake, desktop OpenGL 4.3 Core, GLFW, GLEW, Dear ImGui, Google test, stb_image.h, stb_image_write.h, nativefiledialog-extended, nlohmann json.
 - ImGuiColorTextEdit (goossens) for GLSL editing.
+- Keep `stb_image.h` and `stb_image_write.h` as ordinary repository files in `third_party/stb`, not as a submodule. Compile their implementations once in `third_party/stb/stb.cpp`.
 - User shaders: GLSL ES 3.00 (`mainImage`); internal shaders may use GLSL 4.50 Core. Use native ES shader compilation in the desktop context, not source translation. All stages of a user shader program use GLSL ES 3.00.
 - Target: Image, Buffer A–D, Common, four input channels per rendering pass, standard Shadertoy uniforms and static 2D/3D/cubemap assets, keyboard and mouse support. Implement incrementally.
 - Out of initial scope: , audio/video playback, webcam.
