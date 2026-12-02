@@ -5,6 +5,7 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <imgui.h>
+#include <imgui_stdlib.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 #include <TextEditor.h>
@@ -49,6 +50,39 @@ constexpr auto defaultBuffer = R"(void mainImage(out vec4 fragColor, in vec2 fra
 }
 )";
 constexpr float codeFontSize = 14.0f * 96.0f / 72.0f;
+
+std::string currentLocalDate()
+{
+    const auto now = std::time(nullptr);
+    const auto* local = std::localtime(&now);
+    char date[11]{};
+    if (!local || std::strftime(date, sizeof(date), "%Y-%m-%d", local) == 0)
+        throw std::runtime_error("Cannot determine the project creation date");
+    return date;
+}
+
+void editMetadataField(const char* label, const char* placeholder, std::string& value, bool multiline)
+{
+    ImGui::PushID(label);
+    ImGui::BeginGroup();
+    ImGui::TextDisabled("%s", label);
+    ImGui::SameLine();
+    if (value.empty()) ImGui::TextDisabled("%s", placeholder);
+    else if (multiline) ImGui::TextWrapped("%s", value.c_str());
+    else ImGui::TextUnformatted(value.c_str());
+    ImGui::EndGroup();
+    if (ImGui::IsItemClicked()) ImGui::OpenPopup("Edit");
+    if (ImGui::BeginPopup("Edit")) {
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(350.0f);
+        const bool accept = multiline
+            ? ImGui::InputTextMultiline("##value", &value, {350.0f, 110.0f}, ImGuiInputTextFlags_EnterReturnsTrue)
+            : ImGui::InputTextWithHint("##value", placeholder, &value, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (accept) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+}
 
 namespace fs = std::filesystem;
 
@@ -258,6 +292,10 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
     int selected = 0;
     int requestedTab = -1;
     bool compilePending = true;
+    bool shortcutCompilePending = false;
+    double compileFlashUntil = 0;
+    bool compileFlashSuccess = false;
+    double saveFlashUntil = 0;
     bool resetRenderer = false;
     std::string diagnostic;
     std::string projectError;
@@ -267,6 +305,7 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
     bool showConfirm = false;
     Action confirmAction = Action::None;
     bool showError = false;
+    bool projectErrorOpen = false;
 
     for (int i = 0; i < 6; ++i) {
         editors[i].SetTransactionCallback([&, i](const auto&) {
@@ -294,6 +333,7 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         projectError = message;
         std::cerr << message << '\n';
         showError = true;
+        projectErrorOpen = true;
     };
     auto choosePath = [&](bool save) -> fs::path {
         if (!dialogsAvailable) throw std::runtime_error("Native file dialogs are unavailable");
@@ -327,6 +367,7 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
             fs::path path = saveAs || projectPath.empty() ? choosePath(true) : projectPath;
             if (path.empty()) return false;
             Project candidate = project;
+            if (candidate.metadata.createdDate.empty()) candidate.metadata.createdDate = currentLocalDate();
             if (!projectPath.empty() && path != projectPath) rebasePaths(candidate, projectPath, path);
             saveProject(path, candidate);
             project = std::move(candidate);
@@ -397,10 +438,11 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
                     populate(*rendered.buffers[i], *project.buffers[i]);
                 }
             }
-            renderer->compile(rendered, diagnostic);
+            return renderer->compile(rendered, diagnostic);
         } catch (const std::exception& error) {
             diagnostic = error.what();
             std::cerr << diagnostic << '\n';
+            return false;
         }
     };
 
@@ -449,11 +491,27 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         }
         if (compilePending) {
             compilePending = false;
-            compile();
+            const bool success = compile();
+            if (shortcutCompilePending) {
+                compileFlashSuccess = success;
+                compileFlashUntil = glfwGetTime() + 1.0;
+                shortcutCompilePending = false;
+            }
         }
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+        const bool modalOpen = confirmAction != Action::None || showConfirm || projectErrorOpen;
+        if (!modalOpen) {
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) pendingAction = Action::Open;
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S) && save(false))
+                saveFlashUntil = glfwGetTime() + 1.0;
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_Enter) ||
+                ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_KeypadEnter)) {
+                compilePending = true;
+                shortcutCompilePending = true;
+            }
+        }
 
         const auto* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -468,8 +526,8 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         if (ImGui::BeginMenuBar()) {
             if (ImGui::BeginMenu("File")) {
                 if (ImGui::MenuItem("New")) pendingAction = Action::New;
-                if (ImGui::MenuItem("Open...")) pendingAction = Action::Open;
-                if (ImGui::MenuItem("Save")) save(false);
+                if (ImGui::MenuItem("Open...", "Ctrl+O")) pendingAction = Action::Open;
+                if (ImGui::MenuItem("Save", "Ctrl+S")) save(false);
                 if (ImGui::MenuItem("Save As...")) save(true);
                 ImGui::EndMenu();
             }
@@ -495,13 +553,14 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
         if (ImGui::BeginPopupModal("Project error", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextWrapped("%s", projectError.c_str());
-            if (ImGui::Button("OK")) ImGui::CloseCurrentPopup();
+            if (ImGui::Button("OK")) { projectErrorOpen = false; ImGui::CloseCurrentPopup(); }
             ImGui::EndPopup();
         }
         const auto available = ImGui::GetContentRegionAvail();
         ImGui::BeginChild("Preview column", {std::floor((available.x - columnGap) * 0.5f), 0});
         const auto content = ImGui::GetContentRegionAvail();
-        const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - 35.0f) * 16.0f / 9.0f));
+        const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 5.0f + 35.0f;
+        const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - metadataHeight) * 16.0f / 9.0f));
         const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
         const auto origin = ImGui::GetCursorScreenPos();
         const auto& io = ImGui::GetIO();
@@ -568,6 +627,13 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         }
         ImGui::SameLine();
         ImGui::Text("%.2f s   %.1f fps   %d x %d", frame.time, frame.rate, width, height);
+        ImGui::Spacing();
+        editMetadataField("Title", "Add title", project.metadata.title, false);
+        editMetadataField("Author", "Add author", project.metadata.author, false);
+        ImGui::TextDisabled("Created");
+        ImGui::SameLine();
+        ImGui::TextUnformatted(project.metadata.createdDate.empty() ? "Not saved yet" : project.metadata.createdDate.c_str());
+        editMetadataField("Description", "Add description", project.metadata.description, true);
         ImGui::EndChild();
         ImGui::SameLine(0, columnGap);
 
@@ -644,6 +710,13 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         ImGui::PushFont(codeFont, codeFontSize);
         ImGui::PushID(selected);
         editors[selected].Render("Shader editor", {0, editorHeight}, ImGuiChildFlags_Borders);
+        const ImVec2 editorMin = ImGui::GetItemRectMin();
+        const ImVec2 editorMax = ImGui::GetItemRectMax();
+        if (const double remaining = compileFlashUntil - glfwGetTime(); remaining > 0) {
+            const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
+            const ImU32 color = compileFlashSuccess ? IM_COL32(40, 235, 110, alpha) : IM_COL32(255, 65, 70, alpha);
+            ImGui::GetForegroundDrawList()->AddRect(editorMin, editorMax, color, 0.0f, 4.0f);
+        }
         ImGui::PopID();
         ImGui::PopFont();
         if (ImGui::Button("Compile")) compilePending = true;
@@ -668,6 +741,12 @@ void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
         }
         ImGui::EndChild();
         ImGui::End();
+        if (const double remaining = saveFlashUntil - glfwGetTime(); remaining > 0) {
+            const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
+            ImGui::GetForegroundDrawList()->AddRect(viewport->Pos,
+                {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y},
+                IM_COL32(50, 135, 255, alpha), 0.0f, 5.0f);
+        }
         ImGui::Render();
 
         int framebufferWidth = 0, framebufferHeight = 0;
@@ -727,10 +806,14 @@ void run()
             ImGui::DestroyContext();
         }
     } ui;
-    ImGui::GetIO().IniFilename = nullptr;
-    ImGui::GetIO().Fonts->AddFontDefault();
-    auto* codeFont = ImGui::GetIO().Fonts->AddFontFromFileTTF(
-        FRAGMENTOY_RESOURCES "/fonts/JetBrainsMono-Regular.ttf", codeFontSize);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.Fonts->AddFontDefault();
+    constexpr auto fontPath = FRAGMENTOY_RESOURCES "/fonts/JetBrainsMono-Regular.ttf";
+    ImFontConfig uiGlyphFallback;
+    uiGlyphFallback.MergeMode = true;
+    io.Fonts->AddFontFromFileTTF(fontPath, 0.0f, &uiGlyphFallback);
+    auto* codeFont = io.Fonts->AddFontFromFileTTF(fontPath, codeFontSize);
     if (!codeFont)
         throw std::runtime_error("Cannot load JetBrains Mono Regular");
     ui.platform = ImGui_ImplGlfw_InitForOpenGL(window.get(), true);

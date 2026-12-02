@@ -38,8 +38,9 @@ add_library(imgui STATIC
     third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
     third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
     third_party/imgui/backends/imgui_impl_glfw.cpp
-    third_party/imgui/backends/imgui_impl_opengl3.cpp)
-target_include_directories(imgui PUBLIC third_party/imgui third_party/imgui/backends)
+    third_party/imgui/backends/imgui_impl_opengl3.cpp
+    third_party/imgui/misc/cpp/imgui_stdlib.cpp)
+target_include_directories(imgui PUBLIC third_party/imgui third_party/imgui/backends third_party/imgui/misc/cpp)
 target_link_libraries(imgui PUBLIC glfw)
 
 add_library(imgui_text_editor STATIC third_party/ImGuiColorTextEdit/TextEditor.cpp)
