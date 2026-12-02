@@ -23,6 +23,10 @@ These are responsibilities within the executable. Introduce files and targets as
 
 Use one GL context on the main thread. Make the context current before initializing GLEW, the renderer and the ImGui GL backend. Lay out the preview before sizing its target. Keep the displayed texture valid until ImGui submits its draw data. On shutdown or partial initialization failure, release backend and renderer resources with the context current, then destroy the window and terminate GLFW. Use move-only RAII for owned GL objects.
 
+### Project module
+
+The `project/` directory groups the authored project model and its file storage. [Project.hpp](project/Project.hpp) belongs to Core and defines plain C++ values. [ProjectFile.hpp](project/ProjectFile.hpp) and [ProjectFile.cpp](project/ProjectFile.cpp) belong to Persistence and map the [native JSON format](doc/PROJECT_FORMAT.md) to those values. File storage depends on the model. The `fragmentoy_project` target keeps the JSON library private, and the model header uses only the C++ standard library.
+
 ## Shader and frame contract
 
 - Each enabled rendering pass has source and exactly four channel slots. Prepend Common to the fragment source of every enabled pass. Generate the ES header (including precision), uniforms, Common, pass source and fragment entry point in one place. The wrapper passes the output color and `gl_FragCoord.xy` to `mainImage`. Map diagnostics back to Common or the named pass and original line.

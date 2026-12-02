@@ -49,7 +49,10 @@ target_link_libraries(imgui_text_editor PUBLIC imgui)
 add_library(stb STATIC third_party/stb/stb.cpp)
 target_include_directories(stb PUBLIC third_party/stb)
 
-add_library(fragmentoy_project STATIC ProjectFile.cpp)
+add_library(fragmentoy_project STATIC
+    project/Project.hpp
+    project/ProjectFile.cpp
+    project/ProjectFile.hpp)
 target_include_directories(fragmentoy_project PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(fragmentoy_project PRIVATE nlohmann_json::nlohmann_json)
 

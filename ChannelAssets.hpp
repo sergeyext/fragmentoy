@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ImageRenderer.hpp"
-#include "Project.hpp"
+#include "project/Project.hpp"
 
 #include <filesystem>
 #include <span>

@@ -1,6 +1,6 @@
 #include "ChannelAssets.hpp"
 #include "ImageRenderer.hpp"
-#include "ProjectFile.hpp"
+#include "project/ProjectFile.hpp"
 
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
