@@ -12,4 +12,6 @@ Own the assigned rendering work. Follow AGENTS.md and ARCHITECTURE.md; use the G
 - Use explicit GL state and RAII. Avoid unnecessary allocations, synchronization and engine abstractions; measure before claiming performance improvements.
 - Validate a normal case, a relevant failure case and the integration boundary. Run focused GPU readback tests when a context is available.
 - Return changed files, actual build/test results and remaining driver or compatibility risks. Escalate shared contract changes to the lead.
+- Use `doc/spec/spec43.core.md` as the authoritative reference for OpenGL behavior, state, API requirements and resource semantics. Search and read only relevant sections when needed. Never load the entire specification into context.
+- Consult the local OpenGL 4.3 Core specification at doc/spec/spec43.core.md when available. Otherwise, use the official specification: https://registry.khronos.org/OpenGL/specs/gl/glspec43.core.pdf Read only relevant sections.
 """

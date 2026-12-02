@@ -15,3 +15,5 @@ Testing/
 *.user
 *.suo
 *.vcxproj.user
+
+doc/spec/spec43.core.md

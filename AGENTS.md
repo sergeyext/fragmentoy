@@ -39,3 +39,13 @@ ctest --test-dir build -C Debug --output-on-failure
 - Fix failures introduced by the task. Never weaken tests, hide warnings/errors or report unexecuted checks as passing. Distinguish passed, failed and not run; explain blockers.
 - Inspect the final diff for scope, dependency violations, resource lifetime and accidental changes. Do not commit, push or overwrite unrelated work unless requested.
 - Keep the completion report short: implemented behavior, tests actually run and any remaining issues or decisions requiring review. Update architecture only when an approved architectural decision changes it.
+
+## Reference documentation
+
+- `ARCHITECTURE.md` — authoritative architecture and project requirements. Read before making architectural or implementation decisions.
+- `docs/SHADERTOY_COMPATIBILITY.md` — reference for Shadertoy runtime behavior, compatibility requirements, edge cases, and test scenarios. Consult relevant sections when implementing, modifying, reviewing, or testing Shadertoy-related functionality.
+- `doc/SHADERTOY_REFERENCE_ADDENDUM.md` — supplementary
+    Shadertoy API, uniform, asset and compatibility details.
+    Consult when relevant to the current task.
+
+Treat unverified behavior in reference documentation as hypotheses, not requirements. Report conflicts with the architecture before proceeding.
