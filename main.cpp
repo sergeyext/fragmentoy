@@ -1,5 +1,6 @@
 #include "ChannelAssets.hpp"
 #include "ImageRenderer.hpp"
+#include "ProjectFile.hpp"
 
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
@@ -7,15 +8,26 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 #include <TextEditor.h>
+#include <nfd.h>
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#endif
+#include <nfd_glfw3.h>
+#ifdef None
+#undef None
+#endif
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <ctime>
+#include <filesystem>
 #include <iostream>
 #include <memory>
+#include <span>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 
@@ -38,58 +50,94 @@ constexpr auto defaultBuffer = R"(void mainImage(out vec4 fragColor, in vec2 fra
 )";
 constexpr float codeFontSize = 14.0f * 96.0f / 72.0f;
 
-struct ChannelSelection {
-    int asset = -1;
-    int buffer = -1;
-    int filter = 1;
-    bool repeat = true;
-    bool flip = true;
-};
+namespace fs = std::filesystem;
+
+fs::path utf8Path(const std::string& value)
+{
+    const auto* first = reinterpret_cast<const char8_t*>(value.data());
+    return fs::path(std::u8string(first, first + value.size()));
+}
+
+std::string pathUtf8(const fs::path& path)
+{
+    const auto bytes = path.generic_u8string();
+    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+
+void rebasePaths(Project& project, const fs::path& oldPath, const fs::path& newPath)
+{
+    auto rebase = [&](ProjectPass& pass) {
+        for (auto& channel : pass.channels) {
+            if (channel.assetPath.empty()) continue;
+            if (oldPath.empty()) throw std::runtime_error("Relative asset has no project directory");
+            const auto absolute = fs::absolute(oldPath.parent_path() / utf8Path(channel.assetPath));
+            const auto relative = fs::relative(absolute, fs::absolute(newPath.parent_path()));
+            if (relative.empty())
+                throw std::runtime_error("Cannot express asset path relative to the new project location");
+            channel.assetPath = pathUtf8(relative);
+        }
+    };
+    rebase(project.image);
+    for (auto& pass : project.buffers)
+        if (pass) rebase(*pass);
+}
 
 // Thumbnails have independent GL ownership and survive every ImGui draw submission.
 class ChannelThumbnails {
 public:
-    explicit ChannelThumbnails(const std::vector<ChannelAsset>& assets) : textures_(assets.size())
+    explicit ChannelThumbnails(const std::vector<ChannelAsset>& assets)
     {
-        for (std::size_t i = 0; i < assets.size(); ++i) {
-            try {
-                const auto image = decodeChannel(assets[i], false);
-                const int width = std::min(image.width, 128);
-                const int height = std::min(image.height, 128);
-                std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 4);
-                for (int y = 0; y < height; ++y) {
-                    for (int x = 0; x < width; ++x) {
-                        const auto src = (static_cast<std::size_t>(y * image.height / height) * image.width +
-                                          x * image.width / width) * 4;
-                        const auto dst = (static_cast<std::size_t>(y) * width + x) * 4;
-                        std::copy_n(image.pixels[0].data() + src, 4, pixels.data() + dst);
-                    }
-                }
-                glGenTextures(1, &textures_[i]);
-                glBindTexture(GL_TEXTURE_2D, textures_[i]);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            } catch (const std::exception& error) {
-                std::cerr << "Thumbnail: " << error.what() << '\n';
-            }
-        }
+        for (const auto& asset : assets) add(asset);
     }
-    ~ChannelThumbnails() { glDeleteTextures(static_cast<GLsizei>(textures_.size()), textures_.data()); }
+    unsigned add(const ChannelAsset& asset)
+    {
+        unsigned texture = 0;
+        try {
+            const auto image = decodeChannel(asset, false);
+            const int width = std::min(image.width, 128);
+            const int height = std::min(image.height, 128);
+            std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 4);
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    const auto src = (static_cast<std::size_t>(y * image.height / height) * image.width +
+                                      x * image.width / width) * 4;
+                    const auto dst = (static_cast<std::size_t>(y) * width + x) * 4;
+                    std::copy_n(image.pixels[0].data() + src, 4, pixels.data() + dst);
+                }
+            }
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        } catch (const std::exception& error) {
+            std::cerr << "Thumbnail: " << error.what() << '\n';
+        }
+        textures_.push_back(texture);
+        return texture;
+    }
+    ~ChannelThumbnails() { truncate(0); }
     ChannelThumbnails(const ChannelThumbnails&) = delete;
     ChannelThumbnails& operator=(const ChannelThumbnails&) = delete;
     unsigned operator[](std::size_t index) const { return textures_[index]; }
+    void truncate(std::size_t count)
+    {
+        if (count < textures_.size()) {
+            glDeleteTextures(static_cast<GLsizei>(textures_.size() - count), textures_.data() + count);
+            textures_.resize(count);
+        }
+    }
 
 private:
     std::vector<unsigned> textures_;
 };
 
-void drawChannelCards(std::array<ChannelSelection, 4>& channels,
+void drawChannelCards(std::array<ProjectChannel, 4>& channels,
                       const std::vector<ChannelAsset>& assets, const ChannelThumbnails& thumbnails,
-                      const std::array<bool, 4>& enabledBuffers, const ImageRenderer& renderer,
-                      ImVec2 size, bool& compilePending)
+                      const Project& project, const fs::path& projectPath, const ImageRenderer& renderer,
+                      std::size_t catalogSize, ImVec2 size, bool& compilePending)
 {
     for (int i = 0; i < 4; ++i) {
         if (i) ImGui::SameLine();
@@ -98,12 +146,20 @@ void drawChannelCards(std::array<ChannelSelection, 4>& channels,
         auto& channel = channels[i];
         unsigned texture = 0;
         bool flipPreview = false;
-        if (channel.buffer >= 0) {
+        if (channel.source == ChannelSource::Buffer) {
             texture = renderer.bufferTexture(channel.buffer);
             flipPreview = true;
-        } else if (channel.asset >= 0) {
-            texture = thumbnails[static_cast<std::size_t>(channel.asset)];
-            flipPreview = !channel.flip && !assets[channel.asset].cube;
+        } else if (channel.source == ChannelSource::Texture2D || channel.source == ChannelSource::Cubemap) {
+            try {
+                const auto resolved = resolveChannelAsset(channel, std::span(assets).first(catalogSize), projectPath);
+                const auto found = std::find_if(assets.begin(), assets.end(), [&](const ChannelAsset& asset) {
+                    return asset.path == resolved.path && asset.cube == resolved.cube;
+                });
+                if (found != assets.end()) texture = thumbnails[static_cast<std::size_t>(found - assets.begin())];
+            } catch (const std::exception&) {
+                // Open validates bindings before the project is published.
+            }
+            flipPreview = !channel.sampler.flipY && channel.source == ChannelSource::Texture2D;
         }
         const auto start = ImGui::GetCursorScreenPos();
         const ImVec2 end(start.x + size.x, start.y + size.y);
@@ -117,45 +173,56 @@ void drawChannelCards(std::array<ChannelSelection, 4>& channels,
         }
         draw->AddRect(start, end, IM_COL32(88, 103, 122, 255), 4.0f);
         ImGui::Text("iChannel%d", i);
+        if (channel.source == ChannelSource::Keyboard || channel.source == ChannelSource::Volume)
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Unsupported %s channel",
+                channel.source == ChannelSource::Keyboard ? "keyboard" : "volume");
         if (ImGui::BeginPopup("Channel settings")) {
             ImGui::Text("iChannel%d", i);
-            if (ImGui::Selectable("None", channel.asset < 0 && channel.buffer < 0)) {
-                channel.asset = channel.buffer = -1;
+            if (ImGui::Selectable("None", channel.source == ChannelSource::None)) {
+                channel.source = ChannelSource::None;
+                channel.assetId.clear(); channel.assetPath.clear(); channel.buffer = -1;
                 compilePending = true;
             }
             for (int buffer = 0; buffer < 4; ++buffer) {
-                if (!enabledBuffers[buffer]) continue;
+                if (!project.buffers[buffer]) continue;
                 const auto label = std::string("Buffer ") + static_cast<char>('A' + buffer);
-                if (ImGui::Selectable(label.c_str(), channel.buffer == buffer)) {
-                    channel.asset = -1;
+                if (ImGui::Selectable(label.c_str(), channel.source == ChannelSource::Buffer && channel.buffer == buffer)) {
+                    channel.source = ChannelSource::Buffer;
+                    channel.assetId.clear(); channel.assetPath.clear();
                     channel.buffer = buffer;
                     compilePending = true;
                 }
             }
-            ImGui::BeginDisabled(channel.asset < 0 && channel.buffer < 0);
+            ImGui::BeginDisabled(channel.source == ChannelSource::None);
             ImGui::SetNextItemWidth(100);
-            if (ImGui::Combo("Filter", &channel.filter, "Nearest\0Linear\0Mipmap\0")) compilePending = true;
+            int filter = static_cast<int>(channel.sampler.filter);
+            if (ImGui::Combo("Filter", &filter, "Nearest\0Linear\0Mipmap\0")) {
+                channel.sampler.filter = static_cast<ProjectSampler::Filter>(filter);
+                compilePending = true;
+            }
             ImGui::SameLine();
-            if (ImGui::Checkbox("Repeat", &channel.repeat)) compilePending = true;
+            if (ImGui::Checkbox("Repeat", &channel.sampler.repeat)) compilePending = true;
             ImGui::SameLine();
-            ImGui::BeginDisabled(channel.asset < 0 || assets[channel.asset].cube);
-            if (ImGui::Checkbox("Flip Y", &channel.flip)) compilePending = true;
+            ImGui::BeginDisabled(channel.source != ChannelSource::Texture2D);
+            if (ImGui::Checkbox("Flip Y", &channel.sampler.flipY)) compilePending = true;
             ImGui::EndDisabled();
             ImGui::EndDisabled();
             ImGui::SeparatorText("Textures and cubemaps");
             ImGui::BeginChild("assets", {370, 220}, ImGuiChildFlags_None);
-            for (int asset = 0; asset < static_cast<int>(assets.size()); ++asset) {
+            for (int asset = 0; asset < static_cast<int>(catalogSize); ++asset) {
                 ImGui::PushID(asset);
                 if (asset % 4 != 0) ImGui::SameLine();
                 if (thumbnails[asset]) {
                     if (ImGui::ImageButton("asset", static_cast<ImTextureID>(thumbnails[asset]), {76, 56})) {
-                        channel.asset = asset;
-                        channel.buffer = -1;
+                        channel.source = assets[asset].cube ? ChannelSource::Cubemap : ChannelSource::Texture2D;
+                        channel.assetId = assets[asset].path.stem().string();
+                        channel.assetPath.clear(); channel.buffer = -1;
                         compilePending = true;
                     }
                 } else if (ImGui::Button("Unavailable", {76, 56})) {
-                    channel.asset = asset;
-                    channel.buffer = -1;
+                    channel.source = assets[asset].cube ? ChannelSource::Cubemap : ChannelSource::Texture2D;
+                    channel.assetId = assets[asset].path.stem().string();
+                    channel.assetPath.clear(); channel.buffer = -1;
                     compilePending = true;
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s", assets[asset].cube ? "Cubemap: " : "Texture: ",
@@ -170,50 +237,170 @@ void drawChannelCards(std::array<ChannelSelection, 4>& channels,
     }
 }
 
-void runEditor(GLFWwindow* window, ImFont* codeFont)
+void runEditor(GLFWwindow* window, ImFont* codeFont, bool dialogsAvailable)
 {
-    ImageRenderer renderer;
+    auto renderer = std::make_unique<ImageRenderer>();
     std::array<TextEditor, 6> editors;
     for (auto& editor : editors) {
         editor.SetLanguage(TextEditor::LookupLanguage("GLSL"));
         editor.SetPalette(TextEditor::GetDarkPalette());
         editor.SetShowWhitespacesEnabled(false);
     }
-    editors[0].SetText(defaultShader);
-    const auto assets = channelAssets(FRAGMENTOY_RESOURCES);
-    const ChannelThumbnails thumbnails(assets);
-    std::array<std::array<ChannelSelection, 4>, 5> selections;
-    std::array<bool, 4> enabledBuffers{};
-    bool commonEnabled = false;
+    Project project;
+    project.image.source = defaultShader;
+    editors[0].SetText(project.image.source);
+    auto assets = channelAssets(FRAGMENTOY_RESOURCES);
+    for (auto& asset : assets) asset.path = fs::weakly_canonical(asset.path);
+    const auto catalogSize = assets.size();
+    ChannelThumbnails thumbnails(assets);
+    fs::path projectPath;
+    Project savedProject = project;
     int selected = 0;
     int requestedTab = -1;
     bool compilePending = true;
+    bool resetRenderer = false;
     std::string diagnostic;
-    auto compile = [&] {
+    std::string projectError;
+    enum class Action { None, New, Open, Close };
+    Action pendingAction = Action::None;
+    Action confirmedAction = Action::None;
+    bool showConfirm = false;
+    Action confirmAction = Action::None;
+    bool showError = false;
+
+    for (int i = 0; i < 6; ++i) {
+        editors[i].SetTransactionCallback([&, i](const auto&) {
+            if (i == 0) project.image.source = editors[i].GetText();
+            else if (i == 5 && project.common) *project.common = editors[i].GetText();
+            else if (i >= 1 && i <= 4 && project.buffers[i - 1])
+                project.buffers[i - 1]->source = editors[i].GetText();
+        });
+    }
+    auto publish = [&](Project loaded, const fs::path& path) {
+        project = std::move(loaded);
+        projectPath = path;
+        editors[0].SetText(project.image.source);
+        for (int i = 0; i < 4; ++i)
+            editors[i + 1].SetText(project.buffers[i] ? project.buffers[i]->source : "");
+        editors[5].SetText(project.common ? *project.common : "");
+        savedProject = project;
+        selected = 0;
+        requestedTab = 0;
+        compilePending = true;
+        resetRenderer = true;
+        diagnostic.clear();
+    };
+    auto fail = [&](const std::string& message) {
+        projectError = message;
+        std::cerr << message << '\n';
+        showError = true;
+    };
+    auto choosePath = [&](bool save) -> fs::path {
+        if (!dialogsAvailable) throw std::runtime_error("Native file dialogs are unavailable");
+        nfdu8char_t* raw = nullptr;
+        const nfdu8filteritem_t filter[] = {{"Fragmentoy project", "json"}};
+        nfdwindowhandle_t parent{};
+        NFD_GetNativeWindowFromGLFWWindow(window, &parent);
+        const auto directory = pathUtf8(projectPath.parent_path());
+        const auto defaultName = projectPath.empty() ? std::string("project.fragmentoy.json")
+                                                     : pathUtf8(projectPath.filename());
+        nfdresult_t result;
+        if (save) {
+            nfdsavedialogu8args_t args{};
+            args.filterList = filter; args.filterCount = 1; args.parentWindow = parent;
+            args.defaultPath = directory.empty() ? nullptr : directory.c_str();
+            args.defaultName = defaultName.c_str();
+            result = NFD_SaveDialogU8_With(&raw, &args);
+        } else {
+            nfdopendialogu8args_t args{};
+            args.filterList = filter; args.filterCount = 1; args.parentWindow = parent;
+            args.defaultPath = directory.empty() ? nullptr : directory.c_str();
+            result = NFD_OpenDialogU8_With(&raw, &args);
+        }
+        if (result == NFD_CANCEL) return {};
+        if (result != NFD_OKAY) throw std::runtime_error(std::string("File dialog: ") + NFD_GetError());
+        const std::unique_ptr<nfdu8char_t, decltype(&NFD_FreePathU8)> path(raw, NFD_FreePathU8);
+        return fs::absolute(utf8Path(path.get()));
+    };
+    auto save = [&](bool saveAs) -> bool {
         try {
-            ImageProject project;
-            if (commonEnabled) project.common = editors[5].GetText();
-            auto populate = [&](ImagePass& pass, int index) {
-                pass.source = editors[index].GetText();
-                for (std::size_t i = 0; i < selections[index].size(); ++i) {
-                    const auto& selection = selections[index][i];
-                    auto& channel = pass.channels[i];
-                    if (selection.asset >= 0) channel = decodeChannel(assets[selection.asset], selection.flip);
-                    channel.buffer = selection.buffer;
-                    channel.filter = static_cast<ImageChannel::Filter>(selection.filter);
-                    channel.repeat = selection.repeat;
+            fs::path path = saveAs || projectPath.empty() ? choosePath(true) : projectPath;
+            if (path.empty()) return false;
+            Project candidate = project;
+            if (!projectPath.empty() && path != projectPath) rebasePaths(candidate, projectPath, path);
+            saveProject(path, candidate);
+            project = std::move(candidate);
+            projectPath = path;
+            savedProject = project;
+            return true;
+        } catch (const std::exception& error) {
+            fail(error.what());
+            return false;
+        }
+    };
+    auto open = [&] {
+        try {
+            const auto path = choosePath(false);
+            if (path.empty()) return;
+            std::vector<std::string> warnings;
+            Project candidate = loadProject(path, warnings);
+            for (const auto& warning : warnings) std::cerr << warning << '\n';
+            auto validate = [&](const ProjectPass& pass) {
+                for (const auto& channel : pass.channels) {
+                    if (channel.source != ChannelSource::Texture2D && channel.source != ChannelSource::Cubemap) continue;
+                    const auto asset = resolveChannelAsset(channel, std::span(assets).first(catalogSize), path);
+                    decodeChannel(asset, channel.sampler.flipY);
                 }
             };
-            populate(project.image, 0);
+            validate(candidate.image);
+            for (const auto& pass : candidate.buffers) if (pass) validate(*pass);
+            assets.resize(catalogSize);
+            thumbnails.truncate(catalogSize);
+            auto addThumbnails = [&](const ProjectPass& pass) {
+                for (const auto& channel : pass.channels) {
+                    if (channel.assetPath.empty() ||
+                        (channel.source != ChannelSource::Texture2D && channel.source != ChannelSource::Cubemap)) continue;
+                    const auto asset = resolveChannelAsset(channel, std::span(assets).first(catalogSize), path);
+                    const auto found = std::find_if(assets.begin(), assets.end(), [&](const ChannelAsset& item) {
+                        return item.path == asset.path && item.cube == asset.cube;
+                    });
+                    if (found == assets.end()) { assets.push_back(asset); thumbnails.add(asset); }
+                }
+            };
+            addThumbnails(candidate.image);
+            for (const auto& pass : candidate.buffers) if (pass) addThumbnails(*pass);
+            publish(std::move(candidate), path);
+        } catch (const std::exception& error) {
+            fail(error.what());
+        }
+    };
+    auto compile = [&] {
+        try {
+            ImageProject rendered;
+            if (project.common) rendered.common = *project.common;
+            auto populate = [&](ImagePass& pass, const ProjectPass& authored) {
+                pass.source = authored.source;
+                for (std::size_t i = 0; i < authored.channels.size(); ++i) {
+                    const auto& selection = authored.channels[i];
+                    auto& channel = pass.channels[i];
+                    if (selection.source == ChannelSource::Texture2D || selection.source == ChannelSource::Cubemap)
+                        channel = decodeChannel(resolveChannelAsset(selection, std::span(assets).first(catalogSize), projectPath), selection.sampler.flipY);
+                    if (selection.source == ChannelSource::Buffer) channel.buffer = selection.buffer;
+                    channel.filter = static_cast<ImageChannel::Filter>(selection.sampler.filter);
+                    channel.repeat = selection.sampler.repeat;
+                }
+            };
+            populate(rendered.image, project.image);
             for (int i = 0; i < 4; ++i) {
-                if (enabledBuffers[i]) {
-                    project.buffers[i].emplace();
-                    populate(*project.buffers[i], i + 1);
+                if (project.buffers[i]) {
+                    rendered.buffers[i].emplace();
+                    populate(*rendered.buffers[i], *project.buffers[i]);
                 }
             }
-            renderer.compile(project, diagnostic);
+            renderer->compile(rendered, diagnostic);
         } catch (const std::exception& error) {
             diagnostic = error.what();
+            std::cerr << diagnostic << '\n';
         }
     };
 
@@ -223,8 +410,43 @@ void runEditor(GLFWwindow* window, ImFont* codeFont)
     double previous = glfwGetTime();
     bool dragging = false;
     bool paused = false;
-    while (!glfwWindowShouldClose(window)) {
+    while (true) {
         glfwPollEvents();
+        if (glfwWindowShouldClose(window)) {
+            glfwSetWindowShouldClose(window, GLFW_FALSE);
+            pendingAction = Action::Close;
+        }
+        if (pendingAction != Action::None) {
+            if (project != savedProject) {
+                showConfirm = true;
+                confirmAction = pendingAction;
+                pendingAction = Action::None;
+            } else {
+                confirmedAction = pendingAction;
+                pendingAction = Action::None;
+            }
+        }
+        if (confirmedAction != Action::None) {
+            const auto action = std::exchange(confirmedAction, Action::None);
+            if (action == Action::Close) break;
+            if (action == Action::Open) open();
+            if (action == Action::New) {
+                Project fresh;
+                fresh.image.source = defaultShader;
+                assets.resize(catalogSize);
+                thumbnails.truncate(catalogSize);
+                publish(std::move(fresh), {});
+            }
+        }
+        if (resetRenderer) {
+            renderer = std::make_unique<ImageRenderer>();
+            resetRenderer = false;
+            frame = {};
+            haveRenderedFrame = false;
+            previous = glfwGetTime();
+            dragging = false;
+            paused = false;
+        }
         if (compilePending) {
             compilePending = false;
             compile();
@@ -241,8 +463,41 @@ void runEditor(GLFWwindow* window, ImFont* codeFont)
         const float columnGap = std::clamp(viewport->WorkSize.x * 0.017f, 20.0f, 32.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(horizontalMargin, verticalMargin));
         ImGui::Begin("Fragmentoy", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoSavedSettings);
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar);
         ImGui::PopStyleVar();
+        if (ImGui::BeginMenuBar()) {
+            if (ImGui::BeginMenu("File")) {
+                if (ImGui::MenuItem("New")) pendingAction = Action::New;
+                if (ImGui::MenuItem("Open...")) pendingAction = Action::Open;
+                if (ImGui::MenuItem("Save")) save(false);
+                if (ImGui::MenuItem("Save As...")) save(true);
+                ImGui::EndMenu();
+            }
+            const auto name = projectPath.empty() ? std::string("Untitled") : pathUtf8(projectPath.filename());
+            ImGui::Text("%s%s", name.c_str(), project == savedProject ? "" : " *");
+            ImGui::EndMenuBar();
+        }
+        if (showConfirm) { ImGui::OpenPopup("Unsaved changes"); showConfirm = false; }
+        if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Save changes to the current project?");
+            if (ImGui::Button("Save")) {
+                if (save(false)) { confirmedAction = confirmAction; confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Discard")) { confirmedAction = confirmAction; confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) { confirmAction = Action::None; ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
+        }
+        if (showError) { ImGui::OpenPopup("Project error"); showError = false; }
+        const float projectErrorWidth = std::max(1.0f, std::min(540.0f, viewport->WorkSize.x - horizontalMargin * 2));
+        ImGui::SetNextWindowSizeConstraints({projectErrorWidth, 0}, {projectErrorWidth, viewport->WorkSize.y * 0.65f});
+        ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+        if (ImGui::BeginPopupModal("Project error", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextWrapped("%s", projectError.c_str());
+            if (ImGui::Button("OK")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
         const auto available = ImGui::GetContentRegionAvail();
         ImGui::BeginChild("Preview column", {std::floor((available.x - columnGap) * 0.5f), 0});
         const auto content = ImGui::GetContentRegionAvail();
@@ -285,11 +540,11 @@ void runEditor(GLFWwindow* window, ImFont* codeFont)
                                   std::chrono::duration<float>(wallTime - seconds).count()};
             }
             const auto& displayFrame = paused && haveRenderedFrame ? renderedFrame : frame;
-            const bool advanced = renderer.render(width, height, displayFrame, !paused);
+            const bool advanced = renderer->render(width, height, displayFrame, !paused);
             auto* draw = ImGui::GetWindowDrawList();
             draw->AddRectFilled(origin, {origin.x + size.x, origin.y + size.y}, IM_COL32(0, 0, 0, 255));
-            if (renderer.texture())
-                draw->AddImage(static_cast<ImTextureID>(renderer.texture()), origin,
+            if (renderer->texture())
+                draw->AddImage(static_cast<ImTextureID>(renderer->texture()), origin,
                                {origin.x + size.x, origin.y + size.y}, {0, 1}, {1, 0});
             if (advanced) {
                 renderedFrame = frame;
@@ -302,7 +557,7 @@ void runEditor(GLFWwindow* window, ImFont* codeFont)
         if (ImGui::Button("Restart")) {
             frame = {};
             haveRenderedFrame = false;
-            renderer.restart();
+            renderer->restart();
             dragging = false;
             previous = glfwGetTime();
         }
@@ -320,11 +575,14 @@ void runEditor(GLFWwindow* window, ImFont* codeFont)
         if (ImGui::BeginTabBar("Passes")) {
             if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Leading)) ImGui::OpenPopup("Add pass");
             if (ImGui::BeginPopup("Add pass")) {
-                if (!commonEnabled && ImGui::MenuItem("Common")) { commonEnabled = true; requestedTab = 5; }
+                if (!project.common && ImGui::MenuItem("Common")) {
+                    project.common.emplace(); editors[5].SetText(""); requestedTab = 5;
+                }
                 for (int i = 0; i < 4; ++i) {
                     const auto label = std::string("Buffer ") + static_cast<char>('A' + i);
-                    if (!enabledBuffers[i] && ImGui::MenuItem(label.c_str())) {
-                        enabledBuffers[i] = true;
+                    if (!project.buffers[i] && ImGui::MenuItem(label.c_str())) {
+                        project.buffers[i].emplace();
+                        project.buffers[i]->source = defaultBuffer;
                         editors[i + 1].SetText(defaultBuffer);
                         requestedTab = i + 1;
                         compilePending = true;
@@ -337,26 +595,36 @@ void runEditor(GLFWwindow* window, ImFont* codeFont)
                 ImGui::EndTabItem();
             }
             for (int i = 0; i < 4; ++i) {
-                if (!enabledBuffers[i]) continue;
+                if (!project.buffers[i]) continue;
+                bool openTab = true;
                 const auto label = std::string("Buffer ") + static_cast<char>('A' + i);
-                if (ImGui::BeginTabItem(label.c_str(), &enabledBuffers[i], requestedTab == i + 1 ? ImGuiTabItemFlags_SetSelected : 0)) {
+                if (ImGui::BeginTabItem(label.c_str(), &openTab, requestedTab == i + 1 ? ImGuiTabItemFlags_SetSelected : 0)) {
                     selected = i + 1;
                     ImGui::EndTabItem();
                 }
-                if (!enabledBuffers[i]) {
-                    for (auto& pass : selections)
-                        for (auto& channel : pass)
-                            if (channel.buffer == i) channel.buffer = -1;
+                if (!openTab) {
+                    project.buffers[i].reset();
+                    auto clearReferences = [i](ProjectPass& pass) {
+                        for (auto& channel : pass.channels)
+                            if (channel.source == ChannelSource::Buffer && channel.buffer == i) {
+                                channel.source = ChannelSource::None;
+                                channel.buffer = -1;
+                            }
+                    };
+                    clearReferences(project.image);
+                    for (auto& pass : project.buffers) if (pass) clearReferences(*pass);
                     if (selected == i + 1) { selected = 0; requestedTab = 0; }
                     compilePending = true;
                 }
             }
-            if (commonEnabled) {
-                if (ImGui::BeginTabItem("Common", &commonEnabled, requestedTab == 5 ? ImGuiTabItemFlags_SetSelected : 0)) {
+            if (project.common) {
+                bool openTab = true;
+                if (ImGui::BeginTabItem("Common", &openTab, requestedTab == 5 ? ImGuiTabItemFlags_SetSelected : 0)) {
                     selected = 5;
                     ImGui::EndTabItem();
                 }
-                if (!commonEnabled) {
+                if (!openTab) {
+                    project.common.reset();
                     if (selected == 5) { selected = 0; requestedTab = 0; }
                     compilePending = true;
                 }
@@ -393,8 +661,11 @@ void runEditor(GLFWwindow* window, ImFont* codeFont)
             ImGui::PopTextWrapPos();
             ImGui::EndPopup();
         }
-        if (selected != 5)
-            drawChannelCards(selections[selected], assets, thumbnails, enabledBuffers, renderer, cardSize, compilePending);
+        if (selected != 5) {
+            auto& pass = selected == 0 ? project.image : *project.buffers[selected - 1];
+            drawChannelCards(pass.channels, assets, thumbnails, project, projectPath, *renderer,
+                             catalogSize, cardSize, compilePending);
+        }
         ImGui::EndChild();
         ImGui::End();
         ImGui::Render();
@@ -424,6 +695,15 @@ void run()
     if (!window)
         throw std::runtime_error("Cannot create an OpenGL 4.3 Core window");
     glfwMakeContextCurrent(window.get());
+    const bool dialogsAvailable = NFD_Init() == NFD_OKAY;
+    if (!dialogsAvailable)
+        std::cerr << "Cannot initialize file dialogs: " << NFD_GetError() << '\n';
+    struct DialogState {
+        bool initialized;
+        ~DialogState() { if (initialized) NFD_Quit(); }
+    } dialogs{dialogsAvailable};
+    if (dialogsAvailable && !NFD_SetDisplayPropertiesFromGLFW())
+        std::cerr << "Cannot set native dialog display properties\n";
     glfwSwapInterval(1);
     glewExperimental = GL_TRUE;
     const auto glewStatus = glewInit();
@@ -459,7 +739,7 @@ void run()
     ui.renderer = ImGui_ImplOpenGL3_Init("#version 430 core");
     if (!ui.renderer)
         throw std::runtime_error("Cannot initialize ImGui OpenGL backend");
-    runEditor(window.get(), codeFont);
+    runEditor(window.get(), codeFont, dialogsAvailable);
 }
 
 } // namespace
