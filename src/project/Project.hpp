@@ -1,0 +1,69 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string>
+
+
+namespace project
+{
+enum class ChannelSource
+{
+    None,
+    Texture2D,
+    Cubemap,
+    Buffer,
+    Keyboard,
+    Volume
+};
+
+struct ProjectSampler
+{
+    enum class Filter
+    {
+        Nearest,
+        Linear,
+        Mipmap
+    };
+    Filter filter = Filter::Linear;
+    bool repeat = true;
+    bool flipY = true;
+    [[nodiscard]] bool operator==(const ProjectSampler&) const = default;
+};
+
+struct ProjectChannel
+{
+    ChannelSource source = ChannelSource::None;
+    ProjectSampler sampler;
+    std::string assetId;
+    std::string assetPath;
+    int buffer = -1;
+    [[nodiscard]] bool operator==(const ProjectChannel&) const = default;
+};
+
+struct ProjectPass
+{
+    std::string source;
+    std::array<ProjectChannel, 4> channels {};
+    [[nodiscard]] bool operator==(const ProjectPass&) const = default;
+};
+
+struct ProjectMetadata
+{
+    std::string title;
+    std::string author;
+    std::string description;
+    std::string createdDate;
+    [[nodiscard]] bool operator==(const ProjectMetadata&) const = default;
+};
+
+struct Project
+{
+    ProjectMetadata metadata;
+    std::optional<std::string> common;
+    std::array<std::optional<ProjectPass>, 4> buffers {};
+    ProjectPass image;
+    [[nodiscard]] bool operator==(const Project&) const = default;
+};
+
+} // namespace project

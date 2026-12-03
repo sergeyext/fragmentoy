@@ -1,0 +1,41 @@
+#pragma once
+
+#include "render/ImageInputs.hpp"
+
+
+namespace app
+{
+struct PreviewInput
+{
+    int width;
+    int height;
+    float mouseX;
+    float mouseY;
+    bool clicked;
+    bool mouseDown;
+};
+
+class Playback
+{
+public:
+    explicit Playback(double now);
+
+    void resetForProject(double now);
+    void restart(double now);
+    void togglePause(double now);
+    void finishDrag();
+    void advanceFrame();
+
+    [[nodiscard]] const render::ImageFrame& prepareFrame(PreviewInput input, double now);
+    [[nodiscard]] const render::ImageFrame& getFrame() const;
+    [[nodiscard]] const bool& getPaused() const;
+
+private:
+    render::ImageFrame frame;
+    render::ImageFrame renderedFrame;
+    bool haveRenderedFrame = false;
+    double previous;
+    bool dragging = false;
+    bool paused = false;
+};
+} // namespace app

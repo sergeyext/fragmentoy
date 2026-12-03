@@ -1,0 +1,67 @@
+#pragma once
+
+#include <array>
+#include <string>
+
+#include "render/ImageInputs.hpp"
+
+
+namespace render
+{
+
+class ImageRenderer
+{
+public:
+    ImageRenderer();
+    ~ImageRenderer();
+    ImageRenderer(const ImageRenderer&) = delete;
+    ImageRenderer& operator=(const ImageRenderer&) = delete;
+    bool compile(const ImageProject& project, std::string& error);
+    bool compile(const std::string& source, const std::array<ImageChannel, 4>& channels, std::string& error);
+    bool render(int width, int height, const ImageFrame& frame, bool advance = true);
+    void restart();
+    [[nodiscard]] unsigned getTexture() const;
+    [[nodiscard]] unsigned getBufferTexture(int index) const;
+
+private:
+    struct Pass
+    {
+        Pass() = default;
+        ~Pass();
+        Pass(const Pass&) = delete;
+        Pass& operator=(const Pass&) = delete;
+        Pass(Pass&& other) noexcept;
+        Pass& operator=(Pass&& other) noexcept;
+        unsigned program = 0;
+        std::array<unsigned, 4> textures{}, samplers{};
+        std::array<bool, 4> cubes{}, mipmaps{};
+        std::array<int, 4> widths{}, heights{}, buffers{{-1, -1, -1, -1}};
+        void release();
+    };
+
+    struct Buffer
+    {
+        std::array<unsigned, 2> textures{};
+        int current = 0;
+        std::array<bool, 2> mipDirty{{true, true}};
+    };
+
+    bool compilePass(
+        const std::string& common,
+        const ImagePass& pass,
+        const std::string& name,
+        unsigned vertexShader,
+        Pass& result,
+        std::string& error);
+    bool createBuffer(int width, int height, Buffer& buffer);
+    bool resize(int width, int height);
+    void clearBuffers();
+    void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame);
+    std::array<Pass, 5> passes{};
+    std::array<Buffer, 4> buffers{};
+    unsigned vao = 0, framebuffer = 0, imageOutput = 0, fallback = 0;
+    int targetWidth = 0, targetHeight = 0;
+    bool resetPending = false, imageDirty = true;
+};
+
+} // namespace render

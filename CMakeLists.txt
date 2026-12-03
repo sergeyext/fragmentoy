@@ -51,13 +51,27 @@ add_library(stb STATIC third_party/stb/stb.cpp)
 target_include_directories(stb PUBLIC third_party/stb)
 
 add_library(fragmentoy_project STATIC
-    project/Project.hpp
-    project/ProjectFile.cpp
-    project/ProjectFile.hpp)
-target_include_directories(fragmentoy_project PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+    src/project/Project.hpp
+    src/project/ProjectFile.cpp
+    src/project/ProjectFile.hpp
+    src/project/ProjectPaths.cpp
+    src/project/ProjectPaths.hpp)
+target_include_directories(fragmentoy_project PUBLIC src)
 target_link_libraries(fragmentoy_project PRIVATE nlohmann_json::nlohmann_json)
 
-add_executable(fragmentoy main.cpp ChannelAssets.cpp ImageRenderer.cpp)
+set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRenderer.cpp)
+add_executable(fragmentoy
+    main.cpp
+    src/app/Application.cpp
+    src/app/Playback.cpp
+    src/app/ProjectSession.cpp
+    src/platform/ChannelThumbnails.cpp
+    src/platform/Desktop.cpp
+    src/ui/ChannelPicker.cpp
+    src/ui/PlaybackToolbar.cpp
+    src/ui/ShaderEditor.cpp
+    src/ui/Workspace.cpp
+    ${fragmentoy_render_sources})
 target_compile_definitions(fragmentoy PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
 target_link_libraries(fragmentoy PRIVATE fragmentoy_project glfw libglew_static imgui_text_editor nfd::nfd stb)
 if(WIN32)
@@ -94,8 +108,8 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)
 
-    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp ImageRenderer.cpp ChannelAssets.cpp)
-    target_include_directories(fragmentoy_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp ${fragmentoy_render_sources})
+    target_include_directories(fragmentoy_gpu_tests PRIVATE src)
     target_compile_definitions(fragmentoy_gpu_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(fragmentoy_gpu_tests PRIVATE glfw libglew_static stb GTest::gtest_main)
     add_test(NAME fragmentoy_gpu_tests COMMAND fragmentoy_gpu_tests)

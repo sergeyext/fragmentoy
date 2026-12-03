@@ -4,7 +4,7 @@
 
 Fragmentoy is a native Shadertoy playground for Windows and Linux. The target is Image, optional Buffer A–D, Common, four input channels per rendering pass, static 2D/3D/cubemap assets, keyboard and mouse. Audio/video playback and webcam are outside the initial scope. Arbitrary shader stages, custom render graphs, online services and material systems are outside the product scope.
 
-The repository currently has a console entry point, CMake dependencies and static media. The sections below specify implementation work. Use the existing C++20 stack in `CMakeLists.txt`, including the goossens ImGuiColorTextEdit editor. Keep the two stb headers vendored as ordinary files with their implementations compiled once in `third_party/stb/stb.cpp`.
+Use the existing C++20 stack in `CMakeLists.txt`, including the goossens ImGuiColorTextEdit editor. Keep the two stb headers vendored as ordinary files with their implementations compiled once in `third_party/stb/stb.cpp`.
 
 Require desktop OpenGL 4.3 Core. Compile both stages of each Shadertoy program natively using #version 300 es. Use a shared fullscreen-triangle vertex shader based on gl_VertexID.
 
@@ -23,9 +23,22 @@ These are responsibilities within the executable. Introduce files and targets as
 
 Use one GL context on the main thread. Make the context current before initializing GLEW, the renderer and the ImGui GL backend. Lay out the preview before sizing its target. Keep the displayed texture valid until ImGui submits its draw data. On shutdown or partial initialization failure, release backend and renderer resources with the context current, then destroy the window and terminate GLFW. Use move-only RAII for owned GL objects.
 
-### Project module
+### Source layout
 
-The `project/` directory groups the authored project model and its file storage. [Project.hpp](project/Project.hpp) belongs to Core and defines plain C++ values. [ProjectFile.hpp](project/ProjectFile.hpp) and [ProjectFile.cpp](project/ProjectFile.cpp) belong to Persistence and map the [native JSON format](doc/PROJECT_FORMAT.md) to those values. File storage depends on the model. The `fragmentoy_project` target keeps the JSON library private, and the model header uses only the C++ standard library.
+| Path | Responsibility |
+| --- | --- |
+| `main.cpp` | Calls the application entry point and reports startup and runtime exceptions. |
+| `src/app/` | Coordinates the frame loop. `ProjectSession` owns authored and saved state, while `Playback` owns the frame clock and mouse state. |
+| `src/ui/` | Owns the ImGui workspace, editor instances, widgets and input collection. Draws borrowed texture handles and sends commands to the application. |
+| `src/platform/` | Owns GLFW, the OpenGL context, ImGui backends, native dialogs and the OpenGL cache used for browser thumbnails. |
+| `src/render/` | Owns shader programs, pass targets and rendering. `ImageInputs.hpp` defines the CPU-only contract for decoded inputs and frames. |
+| `src/assets/` | Resolves channel sources and decodes media into rendering input values. |
+| `src/project/` | Defines the authored model, paths and [native JSON storage](doc/PROJECT_FORMAT.md). The `fragmentoy_project` CMake target keeps its JSON dependency private. |
+
+The application borrows the platform context and destroys the renderer and thumbnail cache before the context. The media decoder uses the CPU input contract. The workspace receives the authored project and borrows textures for the duration of the frame.
+
+C++ namespaces follow paths under `src/`. For example,
+`src/render/ImageRenderer.cpp` implements `render::ImageRenderer`.
 
 ## Shader and frame contract
 

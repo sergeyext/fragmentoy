@@ -1,0 +1,56 @@
+#pragma once
+
+#include <filesystem>
+#include <memory>
+
+#include <GLFW/glfw3.h>
+#include <imgui.h>
+
+
+namespace platform
+{
+class Desktop
+{
+public:
+    explicit Desktop(float codeFontSize);
+    Desktop(const Desktop&) = delete;
+    Desktop& operator=(const Desktop&) = delete;
+
+    void pollEvents() const;
+    [[nodiscard]] bool shouldClose() const;
+    void clearCloseRequest() const;
+    [[nodiscard]] bool isFullscreen() const;
+    void toggleFullscreen();
+
+    [[nodiscard]] ImFont* getCodeFont() const;
+    [[nodiscard]] std::filesystem::path chooseProjectPath(bool save, const std::filesystem::path& currentPath) const;
+    void beginFrame() const;
+    void present() const;
+    [[nodiscard]] double getTime() const;
+
+private:
+    struct Lifetime
+    {
+        struct WindowDeleter
+        {
+            void operator()(GLFWwindow* handle) const;
+        };
+
+        bool glfw = false;
+        std::unique_ptr<GLFWwindow, WindowDeleter> window;
+        bool dialogs = false;
+        bool imgui = false;
+        bool imguiPlatform = false;
+        bool imguiRenderer = false;
+
+        ~Lifetime();
+    };
+
+    Lifetime lifetime;
+    ImFont* codeFont = nullptr;
+    int windowX = 0;
+    int windowY = 0;
+    int windowWidth = 0;
+    int windowHeight = 0;
+};
+} // namespace platform

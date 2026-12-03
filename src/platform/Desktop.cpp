@@ -1,0 +1,238 @@
+#include <iostream>
+#include <stdexcept>
+
+#include <GL/glew.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
+#include <nfd.h>
+
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#endif
+#include <nfd_glfw3.h>
+#ifdef None
+#undef None
+#endif
+
+#include "project/ProjectPaths.hpp"
+
+#include "Desktop.hpp"
+
+
+namespace platform
+{
+static GLFWmonitor* findPreviewMonitor
+(
+    const int windowX,
+    const int windowY,
+    const int windowWidth,
+    const int windowHeight
+)
+{
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)
+    {
+        int count = 0;
+        auto* const* monitors = glfwGetMonitors(&count);
+        const auto centerX = windowX + windowWidth / 2;
+        const auto centerY = windowY + windowHeight / 2;
+        if (monitors != nullptr)
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                int x = 0;
+                int y = 0;
+                glfwGetMonitorPos(monitors[i], &x, &y);
+                const auto* mode = glfwGetVideoMode(monitors[i]);
+                if (mode != nullptr && centerX >= x && centerX < x + mode->width &&
+                    centerY >= y && centerY < y + mode->height)
+                    return monitors[i];
+            }
+        }
+    }
+    return glfwGetPrimaryMonitor();
+}
+
+void Desktop::Lifetime::WindowDeleter::operator()(GLFWwindow* const handle) const
+{
+    glfwDestroyWindow(handle);
+}
+
+Desktop::Lifetime::~Lifetime()
+{
+    if (imguiRenderer)
+        ImGui_ImplOpenGL3_Shutdown();
+    if (imguiPlatform)
+        ImGui_ImplGlfw_Shutdown();
+    if (imgui)
+        ImGui::DestroyContext();
+    if (dialogs)
+        NFD_Quit();
+    window.reset();
+    if (glfw)
+        glfwTerminate();
+}
+
+Desktop::Desktop(const float codeFontSize)
+{
+    glfwSetErrorCallback([](const int, const char* const description) { std::cerr << description << '\n'; });
+    lifetime.glfw = glfwInit();
+    if (!lifetime.glfw)
+        throw std::runtime_error("Cannot initialize GLFW");
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    lifetime.window.reset(glfwCreateWindow(1200, 720, "Fragmentoy", nullptr, nullptr));
+    if (!lifetime.window)
+        throw std::runtime_error("Cannot create an OpenGL 4.3 Core window");
+    glfwMakeContextCurrent(lifetime.window.get());
+    lifetime.dialogs = NFD_Init() == NFD_OKAY;
+    if (!lifetime.dialogs)
+        std::cerr << "Cannot initialize file dialogs: " << NFD_GetError() << '\n';
+    if (lifetime.dialogs && !NFD_SetDisplayPropertiesFromGLFW())
+        std::cerr << "Cannot set native dialog display properties\n";
+
+    glfwSwapInterval(1);
+    glewExperimental = GL_TRUE;
+    const auto glewStatus = glewInit();
+    bool glewReady = glewStatus == GLEW_OK;
+#ifdef __linux__
+    // GLEW can load OpenGL through Wayland/EGL without a GLX display.
+    glewReady = glewReady || glewStatus == GLEW_ERROR_NO_GLX_DISPLAY;
+#endif
+    if (!glewReady || !GLEW_VERSION_4_3)
+        throw std::runtime_error("Cannot initialize OpenGL 4.3 through GLEW");
+
+    ImGui::CreateContext();
+    lifetime.imgui = true;
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.Fonts->AddFontDefault();
+    constexpr auto fontPath = FRAGMENTOY_RESOURCES "/fonts/JetBrainsMono-Regular.ttf";
+    ImFontConfig uiGlyphFallback;
+    uiGlyphFallback.MergeMode = true;
+    io.Fonts->AddFontFromFileTTF(fontPath, 0.0f, &uiGlyphFallback);
+    codeFont = io.Fonts->AddFontFromFileTTF(fontPath, codeFontSize);
+    if (!codeFont)
+        throw std::runtime_error("Cannot load JetBrains Mono Regular");
+    lifetime.imguiPlatform = ImGui_ImplGlfw_InitForOpenGL(lifetime.window.get(), true);
+    if (!lifetime.imguiPlatform)
+        throw std::runtime_error("Cannot initialize ImGui GLFW backend");
+    lifetime.imguiRenderer = ImGui_ImplOpenGL3_Init("#version 430 core");
+    if (!lifetime.imguiRenderer)
+        throw std::runtime_error("Cannot initialize ImGui OpenGL backend");
+}
+
+void Desktop::pollEvents() const
+{
+    glfwPollEvents();
+}
+
+bool Desktop::shouldClose() const
+{
+    return glfwWindowShouldClose(lifetime.window.get());
+}
+
+void Desktop::clearCloseRequest() const
+{
+    glfwSetWindowShouldClose(lifetime.window.get(), GLFW_FALSE);
+}
+
+bool Desktop::isFullscreen() const
+{
+    return glfwGetWindowMonitor(lifetime.window.get()) != nullptr;
+}
+
+void Desktop::toggleFullscreen()
+{
+    auto* const window = lifetime.window.get();
+    if (isFullscreen())
+    {
+        glfwSetWindowMonitor(window, nullptr, windowX, windowY, windowWidth, windowHeight, GLFW_DONT_CARE);
+        return;
+    }
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)
+        glfwGetWindowPos(window, &windowX, &windowY);
+    glfwGetWindowSize(window, &windowWidth, &windowHeight);
+    auto* const monitor = findPreviewMonitor(windowX, windowY, windowWidth, windowHeight);
+    if (monitor != nullptr)
+    {
+        if (const auto* mode = glfwGetVideoMode(monitor); mode != nullptr)
+            glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+    }
+}
+
+ImFont* Desktop::getCodeFont() const
+{
+    return codeFont;
+}
+
+std::filesystem::path Desktop::chooseProjectPath(const bool save, const std::filesystem::path& currentPath) const
+{
+    if (!lifetime.dialogs)
+        throw std::runtime_error("Native file dialogs are unavailable");
+    nfdu8char_t* raw = nullptr;
+    const nfdu8filteritem_t filter[] = {
+        {"Fragmentoy project", "json"}
+    };
+    nfdwindowhandle_t parent {};
+    NFD_GetNativeWindowFromGLFWWindow(lifetime.window.get(), &parent);
+    const auto directory = project::pathUtf8(currentPath.parent_path());
+    const auto defaultName = currentPath.empty() ? std::string("project.fragmentoy.json")
+                                                : project::pathUtf8(currentPath.filename());
+    nfdresult_t result;
+    if (save)
+    {
+        nfdsavedialogu8args_t args {};
+        args.filterList = filter;
+        args.filterCount = 1;
+        args.parentWindow = parent;
+        args.defaultPath = directory.empty() ? nullptr : directory.c_str();
+        args.defaultName = defaultName.c_str();
+        result = NFD_SaveDialogU8_With(&raw, &args);
+    }
+    else
+    {
+        nfdopendialogu8args_t args {};
+        args.filterList = filter;
+        args.filterCount = 1;
+        args.parentWindow = parent;
+        args.defaultPath = directory.empty() ? nullptr : directory.c_str();
+        result = NFD_OpenDialogU8_With(&raw, &args);
+    }
+    if (result == NFD_CANCEL)
+        return {};
+    if (result != NFD_OKAY)
+        throw std::runtime_error(std::string("File dialog: ") + NFD_GetError());
+
+    const std::unique_ptr<nfdu8char_t, decltype(&NFD_FreePathU8)> path(raw, NFD_FreePathU8);
+    return std::filesystem::absolute(project::utf8Path(path.get()));
+}
+
+void Desktop::beginFrame() const
+{
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
+    ImGui::NewFrame();
+}
+
+double Desktop::getTime() const
+{
+    return glfwGetTime();
+}
+
+void Desktop::present() const
+{
+    ImGui::Render();
+
+    int framebufferWidth = 0;
+    int framebufferHeight = 0;
+    glfwGetFramebufferSize(lifetime.window.get(), &framebufferWidth, &framebufferHeight);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, framebufferWidth, framebufferHeight);
+    glClearColor(0.07f, 0.07f, 0.07f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    glfwSwapBuffers(lifetime.window.get());
+}
+} // namespace platform

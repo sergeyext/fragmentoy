@@ -1,16 +1,27 @@
-#include "ImageRenderer.hpp"
-#include "ChannelAssets.hpp"
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
-#include <gtest/gtest.h>
 #include <array>
 #include <string>
 #include <vector>
 
-class ImageRendererTest : public ::testing::Test {
+#include <GL/glew.h>
+#include <GLFW/glfw3.h>
+#include <gtest/gtest.h>
+
+#include "assets/ChannelAssets.hpp"
+#include "render/ImageRenderer.hpp"
+
+
+using render::ImageChannel;
+using render::ImageFrame;
+using render::ImageProject;
+using render::ImageRenderer;
+
+
+class ImageRendererTest : public ::testing::Test
+{
 protected:
     GLFWwindow* window = nullptr;
-    void SetUp() override {
+    void SetUp() override
+    {
 #ifdef __linux__
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
 #endif
@@ -34,18 +45,22 @@ protected:
 #endif
         ASSERT_TRUE(GLEW_VERSION_4_3);
     }
-    void TearDown() override {
-        if (window) glfwDestroyWindow(window);
+    void TearDown() override
+    {
+        if (window)
+            glfwDestroyWindow(window);
         glfwTerminate();
     }
-    std::array<unsigned char, 4> pixel(ImageRenderer& renderer) {
+    std::array<unsigned char, 4> pixel(ImageRenderer& renderer)
+    {
         renderer.render(1, 1, {});
         std::array<unsigned char, 4> result{};
-        glBindTexture(GL_TEXTURE_2D, renderer.texture());
+        glBindTexture(GL_TEXTURE_2D, renderer.getTexture());
         glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
         return result;
     }
-    std::array<float, 4> texturePixel(unsigned texture, int width = 1, int height = 1) {
+    std::array<float, 4> texturePixel(unsigned texture, int width = 1, int height = 1)
+    {
         std::vector<float> pixels(static_cast<std::size_t>(width) * height * 4);
         glBindTexture(GL_TEXTURE_2D, texture);
         glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_FLOAT, pixels.data());
@@ -84,25 +99,26 @@ TEST_F(ImageRendererTest, FeedbackOrderResetResizeAndPause)
     ASSERT_TRUE(renderer.compile(feedbackProject(), error)) << error;
     const std::array<float, 3> expectedA{1, 4, 13};
     const std::array<float, 3> expectedB{2, 8, 26};
-    for (std::size_t index = 0; index < expectedA.size(); ++index) {
+    for (std::size_t index = 0; index < expectedA.size(); ++index)
+    {
         ASSERT_TRUE(renderer.render(1, 1, {}));
-        EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], expectedA[index]);
-        EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(1))[0], expectedB[index]);
-        EXPECT_NEAR(texturePixel(renderer.texture())[0], expectedB[index] / 32.0f, 1.0f / 255.0f);
+        EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], expectedA[index]);
+        EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(1))[0], expectedB[index]);
+        EXPECT_NEAR(texturePixel(renderer.getTexture())[0], expectedB[index] / 32.0f, 1.0f / 255.0f);
     }
     EXPECT_FALSE(renderer.render(1, 1, {}, false));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], 13);
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(1))[0], 26);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 13);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(1))[0], 26);
     EXPECT_FALSE(renderer.render(0, 1, {}));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], 13);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 13);
     renderer.restart();
     ASSERT_TRUE(renderer.render(1, 1, {}));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], 1);
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(1))[0], 2);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 1);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(1))[0], 2);
     ASSERT_TRUE(renderer.render(2, 2, {}));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0), 2, 2)[0], 1);
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(1), 2, 2)[0], 2);
-    EXPECT_NEAR(texturePixel(renderer.texture(), 2, 2)[0], 2.0f / 32.0f, 1.0f / 255.0f);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0), 2, 2)[0], 1);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(1), 2, 2)[0], 2);
+    EXPECT_NEAR(texturePixel(renderer.getTexture(), 2, 2)[0], 2.0f / 32.0f, 1.0f / 255.0f);
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
@@ -120,7 +136,7 @@ void mainImage(out vec4 color, in vec2 p) {
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_TRUE(renderer.render(1, 1, {}));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], 1);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 1);
 
     project.buffers[0]->source = R"(
 void mainImage(out vec4 color, in vec2 p) {
@@ -128,17 +144,17 @@ void mainImage(out vec4 color, in vec2 p) {
 })";
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_TRUE(renderer.render(1, 1, {}));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], 3);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 3);
 
     const auto savedPass = *project.buffers[0];
     project.buffers[0].reset();
     ASSERT_TRUE(renderer.compile(project, error)) << error;
-    EXPECT_EQ(renderer.bufferTexture(0), 0u);
+    EXPECT_EQ(renderer.getBufferTexture(0), 0u);
     ASSERT_TRUE(renderer.render(1, 1, {}));
     project.buffers[0] = savedPass;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_TRUE(renderer.render(1, 1, {}));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], 2);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 2);
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
@@ -159,9 +175,9 @@ void mainImage(out vec4 color, in vec2 p) {
     EXPECT_FALSE(renderer.compile(project, error));
     EXPECT_NE(error.find("Common"), std::string::npos) << error;
     ASSERT_TRUE(renderer.render(1, 1, {}));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], 4);
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(1))[0], 8);
-    EXPECT_NEAR(texturePixel(renderer.texture())[0], 8.0f / 32.0f, 1.0f / 255.0f);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 4);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(1))[0], 8);
+    EXPECT_NEAR(texturePixel(renderer.getTexture())[0], 8.0f / 32.0f, 1.0f / 255.0f);
 }
 
 TEST_F(ImageRendererTest, FailedLaterPassDoesNotPublishEarlierCandidate)
@@ -176,9 +192,9 @@ TEST_F(ImageRendererTest, FailedLaterPassDoesNotPublishEarlierCandidate)
     EXPECT_FALSE(renderer.compile(project, error));
     EXPECT_NE(error.find("Buffer B"), std::string::npos) << error;
     ASSERT_TRUE(renderer.render(1, 1, {}));
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(0))[0], 4);
-    EXPECT_FLOAT_EQ(texturePixel(renderer.bufferTexture(1))[0], 8);
-    EXPECT_NEAR(texturePixel(renderer.texture())[0], 8.0f / 32.0f, 1.0f / 255.0f);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 4);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(1))[0], 8);
+    EXPECT_NEAR(texturePixel(renderer.getTexture())[0], 8.0f / 32.0f, 1.0f / 255.0f);
 }
 
 TEST_F(ImageRendererTest, TimingSnapshotMatchesAcrossPasses)
@@ -201,23 +217,27 @@ void mainImage(out vec4 color, in vec2 p) {
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ImageFrame frame;
-    for (int index = 0; index < 3; ++index) {
-        if (index == 1) {
+    for (int index = 0; index < 3; ++index)
+    {
+        if (index == 1)
+        {
             frame.time = 0.25f;
             frame.delta = 0.25f;
             frame.rate = 4.0f;
             frame.frame = 1;
-        } else if (index == 2) {
+        }
+        else if (index == 2)
+        {
             renderer.restart();
             frame = {};
         }
         ASSERT_TRUE(renderer.render(1, 1, frame));
-        const auto timing = texturePixel(renderer.bufferTexture(0));
+        const auto timing = texturePixel(renderer.getBufferTexture(0));
         EXPECT_FLOAT_EQ(timing[0], frame.time);
         EXPECT_FLOAT_EQ(timing[1], frame.delta);
         EXPECT_FLOAT_EQ(timing[2], static_cast<float>(frame.frame) / 10.0f);
         EXPECT_FLOAT_EQ(timing[3], frame.rate / 100.0f);
-        const auto difference = texturePixel(renderer.texture());
+        const auto difference = texturePixel(renderer.getTexture());
         EXPECT_NEAR(difference[0], 0.0f, 1.0f / 255.0f);
         EXPECT_NEAR(difference[1], 0.0f, 1.0f / 255.0f);
         EXPECT_NEAR(difference[2], 0.0f, 1.0f / 255.0f);
@@ -242,10 +262,11 @@ void mainImage(out vec4 color, in vec2 p) {
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ImageFrame frame;
-    for (int index = 0; index < 2; ++index) {
+    for (int index = 0; index < 2; ++index)
+    {
         frame.frame = index;
         ASSERT_TRUE(renderer.render(4, 4, frame));
-        const auto result = texturePixel(renderer.texture(), 4, 4);
+        const auto result = texturePixel(renderer.getTexture(), 4, 4);
         EXPECT_NEAR(result[0], 0.5f, 1.0f / 255.0f);
         EXPECT_NEAR(result[1], static_cast<float>(index) / 4.0f, 1.0f / 255.0f);
     }
@@ -274,64 +295,87 @@ void mainImage(out vec4 color, in vec2 p) {
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_TRUE(renderer.render(2, 1, {}));
-    const auto result = texturePixel(renderer.texture(), 2, 1);
+    const auto result = texturePixel(renderer.getTexture(), 2, 1);
     EXPECT_NEAR(result[0], 0.0f, 1.0f / 255.0f);
     EXPECT_NEAR(result[1], 0.2f, 1.0f / 255.0f);
     EXPECT_NEAR(result[2], 0.5f, 1.0f / 255.0f);
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
-TEST_F(ImageRendererTest, FallbackAndCustomUniformAreZero) {
+TEST_F(ImageRendererTest, FallbackAndCustomUniformAreZero)
+{
     ImageRenderer renderer;
     std::array<ImageChannel, 4> channels{};
     std::string error;
-    ASSERT_TRUE(renderer.compile("uniform float custom;\nvoid mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec2(0.5)) + vec4(custom + iChannelResolution[0].x + iChannelTime[0] + p.x * 0.0); }", channels, error)) << error;
+    ASSERT_TRUE(
+        renderer.compile("uniform float custom;\nvoid mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, "
+                         "vec2(0.5)) + vec4(custom + iChannelResolution[0].x + iChannelTime[0] + p.x * 0.0); }",
+                         channels,
+                         error))
+        << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 0, 0, 255}));
 }
 
-TEST_F(ImageRendererTest, FailedCompileKeepsPreviousProgram) {
+TEST_F(ImageRendererTest, FailedCompileKeepsPreviousProgram)
+{
     ImageRenderer renderer;
     std::array<ImageChannel, 4> channels{};
     std::string error;
-    ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = vec4(1, 0, 0, 1); }", channels, error)) << error;
+    ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = vec4(1, 0, 0, 1); }", channels, error))
+        << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
     EXPECT_FALSE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { broken }", channels, error));
     EXPECT_FALSE(error.empty());
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
 }
 
-TEST_F(ImageRendererTest, SamplesImageAndCubeFaces) {
+TEST_F(ImageRendererTest, SamplesImageAndCubeFaces)
+{
     ImageRenderer renderer;
     std::array<ImageChannel, 4> channels{};
     channels[0].width = channels[0].height = 1;
     channels[0].pixels[0] = {10, 20, 30, 255};
     std::string error;
-    ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec2(0.5)); }", channels, error)) << error;
+    ASSERT_TRUE(renderer.compile(
+        "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec2(0.5)); }", channels, error))
+        << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{10, 20, 30, 255}));
     channels[0].cube = true;
-    for (int i = 0; i < 6; ++i) channels[0].pixels[i] = {static_cast<unsigned char>(20 + i * 30), 0, 0, 255};
-    const std::array<std::string, 6> directions = {"vec3(1,0,0)", "vec3(-1,0,0)", "vec3(0,1,0)", "vec3(0,-1,0)", "vec3(0,0,1)", "vec3(0,0,-1)"};
-    for (int i = 0; i < 6; ++i) {
-        ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, " + directions[i] + "); }", channels, error)) << error;
-        EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{static_cast<unsigned char>(20 + i * 30), 0, 0, 255})) << i;
+    for (int i = 0; i < 6; ++i)
+        channels[0].pixels[i] = {static_cast<unsigned char>(20 + i * 30), 0, 0, 255};
+    const std::array<std::string, 6> directions = {
+        "vec3(1,0,0)", "vec3(-1,0,0)", "vec3(0,1,0)", "vec3(0,-1,0)", "vec3(0,0,1)", "vec3(0,0,-1)"};
+    for (int i = 0; i < 6; ++i)
+    {
+        ASSERT_TRUE(
+            renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, " + directions[i] + "); }",
+                             channels,
+                             error))
+            << error;
+        EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{static_cast<unsigned char>(20 + i * 30), 0, 0, 255}))
+            << i;
     }
 }
 
 TEST(ChannelAssetsTest, BundledFilesDecode)
 {
-    const auto assets = channelAssets(FRAGMENTOY_RESOURCES);
+    const auto assets = assets::channelAssets(FRAGMENTOY_RESOURCES);
     bool foundTexture = false;
     bool foundCube = false;
-    for (const auto& asset : assets) {
+    for (const auto& asset : assets)
+    {
         SCOPED_TRACE(asset.path.string());
-        const auto channel = decodeChannel(asset, true);
+        const auto channel = assets::decodeChannel(asset, true);
         EXPECT_GT(channel.width, 0);
         EXPECT_GT(channel.height, 0);
-        if (asset.cube) {
+        if (asset.cube)
+        {
             foundCube = true;
             for (const auto& face : channel.pixels)
                 EXPECT_EQ(face.size(), static_cast<std::size_t>(channel.width) * channel.height * 4);
-        } else {
+        }
+        else
+        {
             foundTexture = true;
         }
     }
@@ -348,16 +392,20 @@ uniform highp sampler2DArray iChannelOther;
 void mainImage(out vec4 color, in vec2 p) {
     color = texture(iChannelOther, vec3(p, 0));
 }
-)", {}, error));
+)",
+                                  {},
+                                  error));
     EXPECT_NE(error.find("Unsupported sampler"), std::string::npos) << error;
     EXPECT_FALSE(renderer.compile(R"(
 uniform Params { vec4 color; };
 void mainImage(out vec4 outputColor, in vec2 p) {
     outputColor = color;
 }
-)", {}, error));
+)",
+                                  {},
+                                  error));
     EXPECT_NE(error.find("Uniform blocks"), std::string::npos) << error;
-    EXPECT_EQ(renderer.texture(), 0u);
+    EXPECT_EQ(renderer.getTexture(), 0u);
 }
 
 TEST_F(ImageRendererTest, FiltersAreIndependentPerChannel)
@@ -377,7 +425,10 @@ void mainImage(out vec4 color, in vec2 p) {
     color = vec4(texture(iChannel0, uv).r, texture(iChannel1, uv).r,
                  iChannelResolution[1].x == 2.0 ? 1.0 : 0.0, 1.0);
 }
-)", channels, error)) << error;
+)",
+                                 channels,
+                                 error))
+        << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 50, 255, 255}));
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }

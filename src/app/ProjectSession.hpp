@@ -1,0 +1,42 @@
+#pragma once
+
+#include <filesystem>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include "assets/ChannelAssets.hpp"
+#include "project/Project.hpp"
+#include "render/ImageInputs.hpp"
+
+
+namespace app
+{
+class ProjectSession
+{
+public:
+    explicit ProjectSession(const std::filesystem::path& resources);
+
+    project::Project& getProject();
+    [[nodiscard]] const project::Project& getProject() const;
+    [[nodiscard]] const std::filesystem::path& getPath() const;
+    [[nodiscard]] bool isDirty() const;
+    [[nodiscard]] const std::vector<assets::ChannelAsset>& getAssets() const;
+    [[nodiscard]] std::span<const assets::ChannelAsset> getCatalog() const;
+
+    void create();
+    void open(const std::filesystem::path& filePath);
+    void save(const std::filesystem::path& filePath);
+    [[nodiscard]] render::ImageProject prepareRenderProject() const;
+
+private:
+    project::Project project;
+    project::Project savedProject;
+    std::filesystem::path path;
+    std::vector<assets::ChannelAsset> assets;
+    std::size_t catalogSize = 0;
+};
+
+std::string_view defaultBufferSource();
+
+} // namespace app

@@ -1,0 +1,238 @@
+#include <algorithm>
+#include <exception>
+#include <iostream>
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+
+#include "app/Playback.hpp"
+#include "app/ProjectSession.hpp"
+#include "platform/ChannelThumbnails.hpp"
+#include "platform/Desktop.hpp"
+#include "render/ImageRenderer.hpp"
+#include "ui/Workspace.hpp"
+
+#include "Application.hpp"
+
+
+namespace app
+{
+void runApplication()
+{
+    platform::Desktop desktop(ui::codeFontSize);
+    auto renderer = std::make_unique<render::ImageRenderer>();
+    ProjectSession session(FRAGMENTOY_RESOURCES);
+    platform::ChannelThumbnails thumbnails(session.getAssets());
+    ui::Workspace workspace(session.getProject(), desktop.getCodeFont());
+    Playback playback(desktop.getTime());
+    ui::WorkspaceActions actions;
+    std::string diagnostic;
+    std::string projectError;
+    bool compilePending = true;
+    bool shortcutCompilePending = false;
+    double compileFlashUntil = 0;
+    bool compileFlashSuccess = false;
+    double saveFlashUntil = 0;
+    bool toggleFullscreen = false;
+
+    const auto reportProjectError = [&](const std::exception& error)
+    {
+        projectError = error.what();
+        std::cerr << projectError << '\n';
+        actions.showError = true;
+        actions.projectErrorOpen = true;
+    };
+    const auto save = [&](const bool saveAs)
+    {
+        try
+        {
+            const auto path = saveAs || session.getPath().empty()
+                ? desktop.chooseProjectPath(true, session.getPath())
+                : session.getPath();
+            if (path.empty())
+                return false;
+            session.save(path);
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(error);
+            return false;
+        }
+    };
+    const auto open = [&]
+    {
+        try
+        {
+            const auto path = desktop.chooseProjectPath(false, session.getPath());
+            if (path.empty())
+                return false;
+            session.open(path);
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(error);
+            return false;
+        }
+    };
+    const auto resetForProject = [&]
+    {
+        const auto catalogSize = session.getCatalog().size();
+        thumbnails.truncate(catalogSize);
+        for (const auto& asset : std::span(session.getAssets()).subspan(catalogSize))
+            thumbnails.add(asset);
+        workspace.resetEditors();
+        renderer = std::make_unique<render::ImageRenderer>();
+        playback.resetForProject(desktop.getTime());
+        compilePending = true;
+        diagnostic.clear();
+    };
+    const auto compile = [&]
+    {
+        try
+        {
+            return renderer->compile(session.prepareRenderProject(), diagnostic);
+        }
+        catch (const std::exception& error)
+        {
+            diagnostic = error.what();
+            std::cerr << diagnostic << '\n';
+            return false;
+        }
+    };
+    const auto renderPreview = [&](const PreviewInput input) -> unsigned
+    {
+        const auto& frame = playback.prepareFrame(input, desktop.getTime());
+        if (input.width <= 0 || input.height <= 0)
+            return 0;
+        if (renderer->render(input.width, input.height, frame, !playback.getPaused()))
+            playback.advanceFrame();
+        return renderer->getTexture();
+    };
+    const auto channelPreview = [&](const project::ProjectChannel& channel) -> unsigned
+    {
+        if (channel.source == project::ChannelSource::Buffer)
+            return renderer->getBufferTexture(channel.buffer);
+        if (channel.source != project::ChannelSource::Texture2D && channel.source != project::ChannelSource::Cubemap)
+            return 0;
+
+        try
+        {
+            const auto resolved = assets::resolveChannelAsset(channel, session.getCatalog(), session.getPath());
+            const auto& assets = session.getAssets();
+            const auto found = std::find_if(assets.begin(), assets.end(), [&](const assets::ChannelAsset& asset)
+            {
+                return asset.path == resolved.path && asset.cube == resolved.cube;
+            });
+            if (found != assets.end())
+                return thumbnails.getTexture(static_cast<std::size_t>(found - assets.begin()));
+        }
+        catch (const std::exception&)
+        {
+            // Projects validate supported bindings before replacing the current project.
+        }
+        return 0;
+    };
+
+    ui::WorkspaceFrame frame {
+        .assets = session.getAssets(),
+        .catalogSize = session.getCatalog().size(),
+        .projectPath = session.getPath(),
+        .diagnostic = diagnostic,
+        .projectError = projectError,
+        .actions = actions,
+        .fullscreen = false,
+        .paused = playback.getPaused(),
+        .playbackFrame = playback.getFrame(),
+        .compileFlashUntil = compileFlashUntil,
+        .compileFlashSuccess = compileFlashSuccess,
+        .compilePending = compilePending,
+        .toggleFullscreen = toggleFullscreen,
+        .save = save,
+        .isDirty = [&] { return session.isDirty(); },
+        .renderPreview = renderPreview,
+        .channelPreview = channelPreview,
+        .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },
+        .restart = [&]
+        {
+            playback.restart(desktop.getTime());
+            renderer->restart();
+        },
+        .togglePause = [&] { playback.togglePause(desktop.getTime()); },
+        .now = [&] { return desktop.getTime(); }
+    };
+
+    while (true)
+    {
+        desktop.pollEvents();
+        if (std::exchange(toggleFullscreen, false))
+        {
+            desktop.toggleFullscreen();
+            playback.finishDrag();
+        }
+        const auto fullscreen = desktop.isFullscreen();
+        if (desktop.shouldClose())
+        {
+            desktop.clearCloseRequest();
+            actions.pendingAction = ui::ProjectAction::Close;
+        }
+        const auto pending = std::exchange(actions.pendingAction, ui::ProjectAction::None);
+        if (pending != ui::ProjectAction::None)
+        {
+            if (session.isDirty())
+            {
+                actions.showConfirm = true;
+                actions.confirmAction = pending;
+            }
+            else
+                actions.confirmedAction = pending;
+        }
+        const auto confirmed = std::exchange(actions.confirmedAction, ui::ProjectAction::None);
+        if (confirmed == ui::ProjectAction::Close)
+            break;
+        if (confirmed == ui::ProjectAction::Open && open())
+            resetForProject();
+        if (confirmed == ui::ProjectAction::New)
+        {
+            session.create();
+            resetForProject();
+        }
+        if (std::exchange(compilePending, false))
+        {
+            const auto success = compile();
+            if (std::exchange(shortcutCompilePending, false))
+            {
+                compileFlashSuccess = success;
+                compileFlashUntil = desktop.getTime() + 1.0;
+            }
+        }
+
+        desktop.beginFrame();
+        const auto shortcuts = ui::getWorkspaceShortcuts();
+        if (fullscreen && shortcuts.escape)
+            toggleFullscreen = true;
+        const auto modalOpen = actions.confirmAction != ui::ProjectAction::None ||
+            actions.showConfirm || actions.projectErrorOpen;
+        if (!modalOpen)
+        {
+            if (shortcuts.open)
+                actions.pendingAction = ui::ProjectAction::Open;
+            if (shortcuts.save && save(false))
+                saveFlashUntil = desktop.getTime() + 1.0;
+            if (shortcuts.compile)
+            {
+                compilePending = true;
+                shortcutCompilePending = true;
+            }
+        }
+
+        frame.fullscreen = fullscreen;
+        frame.compileFlashSuccess = compileFlashSuccess;
+        workspace.drawFrame(frame);
+        ui::drawSaveFlash(saveFlashUntil - desktop.getTime());
+        desktop.present();
+    }
+}
+} // namespace app

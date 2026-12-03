@@ -1,7 +1,3 @@
-#include "ProjectFile.hpp"
-
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -23,26 +19,32 @@
 #include <unistd.h>
 #endif
 
-namespace {
+#include <nlohmann/json.hpp>
+
+#include "ProjectFile.hpp"
+
+
+namespace project
+{
 using Json = nlohmann::json;
 
-[[noreturn]] void invalid(const std::string& where, const std::string& message)
+[[noreturn]] static void invalid(const std::string& where, const std::string& message)
 {
     throw std::runtime_error(where + ": " + message);
 }
 
-void objectKeys(const Json& value, const std::string& where,
-                std::initializer_list<std::string_view> allowed)
+static void objectKeys(const Json& value, const std::string& where, std::initializer_list<std::string_view> allowed)
 {
     if (!value.is_object())
         invalid(where, "expected object");
-    for (auto it = value.begin(); it != value.end(); ++it) {
+    for (auto it = value.begin(); it != value.end(); ++it)
+    {
         if (std::find(allowed.begin(), allowed.end(), it.key()) == allowed.end())
             invalid(where + "." + it.key(), "unsupported field");
     }
 }
 
-const Json& required(const Json& value, const char* key, const std::string& where)
+static const Json& required(const Json& value, const char* key, const std::string& where)
 {
     auto it = value.find(key);
     if (it == value.end())
@@ -50,24 +52,24 @@ const Json& required(const Json& value, const char* key, const std::string& wher
     return *it;
 }
 
-std::string stringValue(const Json& value, const std::string& where)
+static std::string stringValue(const Json& value, const std::string& where)
 {
     if (!value.is_string())
         invalid(where, "expected string");
     return value.get<std::string>();
 }
 
-void validateMetadata(const ProjectMetadata& metadata)
+static void validateMetadata(const ProjectMetadata& metadata)
 {
-    const auto validateText = [](const std::string& value, const std::string& where) {
+    const auto validateText = [](const std::string& value, const std::string& where)
+    {
         if (value.find('\0') != std::string::npos)
             invalid(where, "NUL is not supported");
     };
-    const auto validateSingleLine = [](const std::string& value, const std::string& where) {
-        if (value.find_first_of("\r\n") != std::string::npos ||
-            value.find("\xC2\x85") != std::string::npos ||
-            value.find("\xE2\x80\xA8") != std::string::npos ||
-            value.find("\xE2\x80\xA9") != std::string::npos)
+    const auto validateSingleLine = [](const std::string& value, const std::string& where)
+    {
+        if (value.find_first_of("\r\n") != std::string::npos || value.find("\xC2\x85") != std::string::npos ||
+            value.find("\xE2\x80\xA8") != std::string::npos || value.find("\xE2\x80\xA9") != std::string::npos)
             invalid(where, "expected a single line");
     };
     validateText(metadata.title, "$.metadata.title");
@@ -83,18 +85,18 @@ void validateMetadata(const ProjectMetadata& metadata)
     for (std::size_t i = 0; i < date.size(); ++i)
         if (i != 4 && i != 7 && (date[i] < '0' || date[i] > '9'))
             invalid("$.metadata.createdDate", "expected an ISO date YYYY-MM-DD");
-    const int year = (date[0] - '0') * 1000 + (date[1] - '0') * 100 +
-                     (date[2] - '0') * 10 + date[3] - '0';
+    const int year = (date[0] - '0') * 1000 + (date[1] - '0') * 100 + (date[2] - '0') * 10 + date[3] - '0';
     const unsigned month = static_cast<unsigned>((date[5] - '0') * 10 + date[6] - '0');
     const unsigned day = static_cast<unsigned>((date[8] - '0') * 10 + date[9] - '0');
-    if (!std::chrono::year_month_day{std::chrono::year{year}, std::chrono::month{month},
-                                      std::chrono::day{day}}.ok())
+    if (!std::chrono::year_month_day {
+            std::chrono::year { year }, std::chrono::month { month }, std::chrono::day { day } }
+             .ok())
         invalid("$.metadata.createdDate", "expected a valid calendar date");
 }
 
-ProjectMetadata readMetadata(const Json& value)
+static ProjectMetadata readMetadata(const Json& value)
 {
-    objectKeys(value, "$.metadata", {"title", "author", "description", "createdDate"});
+    objectKeys(value, "$.metadata", { "title", "author", "description", "createdDate" });
     ProjectMetadata metadata;
     if (const auto it = value.find("title"); it != value.end())
         metadata.title = stringValue(*it, "$.metadata.title");
@@ -108,28 +110,28 @@ ProjectMetadata readMetadata(const Json& value)
     return metadata;
 }
 
-void validateIdentifier(const std::string& value, const std::string& where)
+static void validateIdentifier(const std::string& value, const std::string& where)
 {
     if (value.empty() || value.find('\0') != std::string::npos)
         invalid(where, "expected a non-empty string without NUL");
 }
 
-void validatePath(const std::string& value, const std::string& where)
+static void validatePath(const std::string& value, const std::string& where)
 {
     validateIdentifier(value, where);
-    if (value.front() == '/' || value.find('\\') != std::string::npos ||
-        (value.size() >= 2 && value[1] == ':'))
+    if (value.front() == '/' || value.find('\\') != std::string::npos || (value.size() >= 2 && value[1] == ':'))
         invalid(where, "expected a relative path using forward slashes");
 }
 
-ProjectSampler readSampler(const Json& channel, const std::string& where)
+static ProjectSampler readSampler(const Json& channel, const std::string& where)
 {
     ProjectSampler sampler;
     const auto it = channel.find("sampler");
     if (it == channel.end())
         return sampler;
-    objectKeys(*it, where + ".sampler", {"filter", "wrap", "flipY"});
-    if (const auto field = it->find("filter"); field != it->end()) {
+    objectKeys(*it, where + ".sampler", { "filter", "wrap", "flipY" });
+    if (const auto field = it->find("filter"); field != it->end())
+    {
         const auto filter = stringValue(*field, where + ".sampler.filter");
         if (filter == "nearest")
             sampler.filter = ProjectSampler::Filter::Nearest;
@@ -140,7 +142,8 @@ ProjectSampler readSampler(const Json& channel, const std::string& where)
         else
             invalid(where + ".sampler.filter", "unsupported filter " + filter);
     }
-    if (const auto field = it->find("wrap"); field != it->end()) {
+    if (const auto field = it->find("wrap"); field != it->end())
+    {
         const auto wrap = stringValue(*field, where + ".sampler.wrap");
         if (wrap == "repeat")
             sampler.repeat = true;
@@ -149,7 +152,8 @@ ProjectSampler readSampler(const Json& channel, const std::string& where)
         else
             invalid(where + ".sampler.wrap", "unsupported wrap " + wrap);
     }
-    if (const auto field = it->find("flipY"); field != it->end()) {
+    if (const auto field = it->find("flipY"); field != it->end())
+    {
         if (!field->is_boolean())
             invalid(where + ".sampler.flipY", "expected boolean");
         sampler.flipY = field->get<bool>();
@@ -157,13 +161,12 @@ ProjectSampler readSampler(const Json& channel, const std::string& where)
     return sampler;
 }
 
-ProjectChannel readChannel(const Json& value, const std::string& where,
-                           std::vector<std::string>& warnings)
+static ProjectChannel readChannel(const Json& value, const std::string& where, std::vector<std::string>& warnings)
 {
     ProjectChannel channel;
     if (value.is_null())
         return channel;
-    objectKeys(value, where, {"type", "sampler", "asset", "buffer"});
+    objectKeys(value, where, { "type", "sampler", "asset", "buffer" });
     const auto type = stringValue(required(value, "type", where), where + ".type");
     if (type == "none")
         channel.source = ChannelSource::None;
@@ -181,30 +184,38 @@ ProjectChannel readChannel(const Json& value, const std::string& where,
         invalid(where + ".type", "unsupported channel type " + type);
 
     channel.sampler = readSampler(value, where);
-    const bool assetType = channel.source == ChannelSource::Texture2D ||
-                           channel.source == ChannelSource::Cubemap ||
+    const bool assetType = channel.source == ChannelSource::Texture2D || channel.source == ChannelSource::Cubemap ||
                            channel.source == ChannelSource::Volume;
-    if (assetType) {
+    if (assetType)
+    {
         const auto& asset = required(value, "asset", where);
-        objectKeys(asset, where + ".asset", {"id", "path"});
+        objectKeys(asset, where + ".asset", { "id", "path" });
         if (asset.size() != 1)
             invalid(where + ".asset", "expected exactly one of id or path");
-        if (const auto it = asset.find("id"); it != asset.end()) {
+        if (const auto it = asset.find("id"); it != asset.end())
+        {
             channel.assetId = stringValue(*it, where + ".asset.id");
             validateIdentifier(channel.assetId, where + ".asset.id");
-        } else {
+        }
+        else
+        {
             channel.assetPath = stringValue(required(asset, "path", where + ".asset"), where + ".asset.path");
             validatePath(channel.assetPath, where + ".asset.path");
         }
-    } else if (value.contains("asset")) {
+    }
+    else if (value.contains("asset"))
+    {
         invalid(where + ".asset", "not applicable to " + type);
     }
-    if (channel.source == ChannelSource::Buffer) {
+    if (channel.source == ChannelSource::Buffer)
+    {
         const auto buffer = stringValue(required(value, "buffer", where), where + ".buffer");
         if (buffer.size() != 1 || buffer[0] < 'A' || buffer[0] > 'D')
             invalid(where + ".buffer", "expected A, B, C, or D");
         channel.buffer = buffer[0] - 'A';
-    } else if (value.contains("buffer")) {
+    }
+    else if (value.contains("buffer"))
+    {
         invalid(where + ".buffer", "not applicable to " + type);
     }
     if (channel.source == ChannelSource::Keyboard || channel.source == ChannelSource::Volume)
@@ -216,10 +227,9 @@ ProjectChannel readChannel(const Json& value, const std::string& where,
     return channel;
 }
 
-ProjectPass readPass(const Json& value, const std::string& where,
-                     std::vector<std::string>& warnings)
+static ProjectPass readPass(const Json& value, const std::string& where, std::vector<std::string>& warnings)
 {
-    objectKeys(value, where, {"source", "channels"});
+    objectKeys(value, where, { "source", "channels" });
     ProjectPass pass;
     pass.source = stringValue(required(value, "source", where), where + ".source");
     const auto& channels = required(value, "channels", where);
@@ -230,10 +240,10 @@ ProjectPass readPass(const Json& value, const std::string& where,
     return pass;
 }
 
-Project readProject(const Json& root, std::vector<std::string>& warnings)
+static Project readProject(const Json& root, std::vector<std::string>& warnings)
 {
     const std::string rootLocation = "$";
-    objectKeys(root, rootLocation, {"format", "version", "passes", "metadata"});
+    objectKeys(root, rootLocation, { "format", "version", "passes", "metadata" });
     if (stringValue(required(root, "format", rootLocation), "$.format") != "fragmentoy")
         invalid("$.format", "unsupported project format");
     const auto& version = required(root, "version", rootLocation);
@@ -242,22 +252,26 @@ Project readProject(const Json& root, std::vector<std::string>& warnings)
     if (version == 1 && root.contains("metadata"))
         invalid("$.metadata", "unsupported field in project version 1");
     const auto& passes = required(root, "passes", rootLocation);
-    objectKeys(passes, "$.passes", {"image", "common", "bufferA", "bufferB", "bufferC", "bufferD"});
+    objectKeys(passes, "$.passes", { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD" });
     Project project;
     if (const auto it = root.find("metadata"); it != root.end())
         project.metadata = readMetadata(*it);
     project.image = readPass(required(passes, "image", "$.passes"), "$.passes.image", warnings);
-    if (const auto it = passes.find("common"); it != passes.end()) {
-        objectKeys(*it, "$.passes.common", {"source"});
+    if (const auto it = passes.find("common"); it != passes.end())
+    {
+        objectKeys(*it, "$.passes.common", { "source" });
         project.common = stringValue(required(*it, "source", "$.passes.common"), "$.passes.common.source");
     }
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         const auto name = std::string("buffer") + static_cast<char>('A' + i);
         if (const auto it = passes.find(name); it != passes.end())
             project.buffers[i] = readPass(*it, "$.passes." + name, warnings);
     }
-    const auto validateReferences = [&project](const ProjectPass& pass, const std::string& name) {
-        for (std::size_t i = 0; i < pass.channels.size(); ++i) {
+    const auto validateReferences = [&project](const ProjectPass& pass, const std::string& name)
+    {
+        for (std::size_t i = 0; i < pass.channels.size(); ++i)
+        {
             const auto& channel = pass.channels[i];
             if (channel.source == ChannelSource::Buffer && !project.buffers[channel.buffer])
                 invalid("$.passes." + name + ".channels[" + std::to_string(i) + "].buffer",
@@ -271,39 +285,65 @@ Project readProject(const Json& root, std::vector<std::string>& warnings)
     return project;
 }
 
-Json writeChannel(const ProjectChannel& channel)
+static Json writeChannel(const ProjectChannel& channel)
 {
-    if (channel.source == ChannelSource::None && channel.sampler == ProjectSampler{} &&
-        channel.assetId.empty() && channel.assetPath.empty() && channel.buffer == -1)
+    if (channel.source == ChannelSource::None && channel.sampler == ProjectSampler {} && channel.assetId.empty() &&
+        channel.assetPath.empty() && channel.buffer == -1)
         return nullptr;
     std::string type;
-    switch (channel.source) {
-    case ChannelSource::None: type = "none"; break;
-    case ChannelSource::Texture2D: type = "texture2d"; break;
-    case ChannelSource::Cubemap: type = "cubemap"; break;
-    case ChannelSource::Buffer: type = "buffer"; break;
-    case ChannelSource::Keyboard: type = "keyboard"; break;
-    case ChannelSource::Volume: type = "volume"; break;
-    default: throw std::runtime_error("Invalid project channel type");
+    switch (channel.source)
+    {
+    case ChannelSource::None:
+        type = "none";
+        break;
+    case ChannelSource::Texture2D:
+        type = "texture2d";
+        break;
+    case ChannelSource::Cubemap:
+        type = "cubemap";
+        break;
+    case ChannelSource::Buffer:
+        type = "buffer";
+        break;
+    case ChannelSource::Keyboard:
+        type = "keyboard";
+        break;
+    case ChannelSource::Volume:
+        type = "volume";
+        break;
+    default:
+        throw std::runtime_error("Invalid project channel type");
     }
     std::string filter;
-    switch (channel.sampler.filter) {
-    case ProjectSampler::Filter::Nearest: filter = "nearest"; break;
-    case ProjectSampler::Filter::Linear: filter = "linear"; break;
-    case ProjectSampler::Filter::Mipmap: filter = "mipmap"; break;
-    default: throw std::runtime_error("Invalid project sampler filter");
+    switch (channel.sampler.filter)
+    {
+    case ProjectSampler::Filter::Nearest:
+        filter = "nearest";
+        break;
+    case ProjectSampler::Filter::Linear:
+        filter = "linear";
+        break;
+    case ProjectSampler::Filter::Mipmap:
+        filter = "mipmap";
+        break;
+    default:
+        throw std::runtime_error("Invalid project sampler filter");
     }
-    Json result = {{"type", type},
-                   {"sampler", {{"filter", filter}, {"wrap", channel.sampler.repeat ? "repeat" : "clamp"},
-                                {"flipY", channel.sampler.flipY}}}};
-    if (!channel.assetId.empty() || !channel.assetPath.empty()) {
+    Json result = { { "type", type },
+                    { "sampler",
+                      { { "filter", filter },
+                        { "wrap", channel.sampler.repeat ? "repeat" : "clamp" },
+                        { "flipY", channel.sampler.flipY } } } };
+    if (!channel.assetId.empty() || !channel.assetPath.empty())
+    {
         result["asset"] = Json::object();
         if (!channel.assetId.empty())
             result["asset"]["id"] = channel.assetId;
         if (!channel.assetPath.empty())
             result["asset"]["path"] = channel.assetPath;
     }
-    if (channel.buffer != -1) {
+    if (channel.buffer != -1)
+    {
         if (channel.buffer < 0 || channel.buffer > 3)
             throw std::runtime_error("Invalid project buffer index");
         result["buffer"] = std::string(1, static_cast<char>('A' + channel.buffer));
@@ -311,36 +351,41 @@ Json writeChannel(const ProjectChannel& channel)
     return result;
 }
 
-Json writePass(const ProjectPass& pass)
+static Json writePass(const ProjectPass& pass)
 {
     Json channels = Json::array();
     for (const auto& channel : pass.channels)
         channels.push_back(writeChannel(channel));
-    return {{"source", pass.source}, {"channels", std::move(channels)}};
+    return { { "source", pass.source }, { "channels", std::move(channels) } };
 }
 
-Json writeProject(const Project& project)
+static Json writeProject(const Project& project)
 {
-    Json passes = {{"image", writePass(project.image)}};
+    Json passes = { { "image", writePass(project.image) } };
     if (project.common)
-        passes["common"] = {{"source", *project.common}};
+        passes["common"] = { { "source", *project.common } };
     for (int i = 0; i < 4; ++i)
         if (project.buffers[i])
             passes[std::string("buffer") + static_cast<char>('A' + i)] = writePass(*project.buffers[i]);
-    Json root = {{"format", "fragmentoy"}, {"version", 2}, {"passes", std::move(passes)}};
+    Json root = { { "format", "fragmentoy" }, { "version", 2 }, { "passes", std::move(passes) } };
     const auto& metadata = project.metadata;
-    if (!(metadata == ProjectMetadata{})) {
+    if (!(metadata == ProjectMetadata {}))
+    {
         Json values = Json::object();
-        if (!metadata.title.empty()) values["title"] = metadata.title;
-        if (!metadata.author.empty()) values["author"] = metadata.author;
-        if (!metadata.description.empty()) values["description"] = metadata.description;
-        if (!metadata.createdDate.empty()) values["createdDate"] = metadata.createdDate;
+        if (!metadata.title.empty())
+            values["title"] = metadata.title;
+        if (!metadata.author.empty())
+            values["author"] = metadata.author;
+        if (!metadata.description.empty())
+            values["description"] = metadata.description;
+        if (!metadata.createdDate.empty())
+            values["createdDate"] = metadata.createdDate;
         root["metadata"] = std::move(values);
     }
     return root;
 }
 
-void writeAtomically(const std::filesystem::path& path, const std::string& bytes)
+static void writeAtomically(const std::filesystem::path& path, const std::string& bytes)
 {
     auto directory = path.parent_path();
     if (directory.empty())
@@ -348,27 +393,32 @@ void writeAtomically(const std::filesystem::path& path, const std::string& bytes
 #ifdef _WIN32
     std::filesystem::path temporary;
     HANDLE file = INVALID_HANDLE_VALUE;
-    for (unsigned attempt = 0; attempt < 1000 && file == INVALID_HANDLE_VALUE; ++attempt) {
-        temporary = directory / (path.filename().wstring() + L".tmp." +
-                    std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(attempt));
-        file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    for (unsigned attempt = 0; attempt < 1000 && file == INVALID_HANDLE_VALUE; ++attempt)
+    {
+        temporary = directory / (path.filename().wstring() + L".tmp." + std::to_wstring(GetCurrentProcessId()) + L"." +
+                                 std::to_wstring(attempt));
+        file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_EXISTS)
             throw std::runtime_error("Cannot create temporary project file: Windows error " +
                                      std::to_string(GetLastError()));
     }
     if (file == INVALID_HANDLE_VALUE)
         throw std::runtime_error("Cannot create unique temporary project file");
-    struct TempFile {
+    struct TempFile
+    {
         HANDLE file;
         std::filesystem::path path;
-        ~TempFile() {
-            if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
-            if (!path.empty()) DeleteFileW(path.c_str());
+        ~TempFile()
+        {
+            if (file != INVALID_HANDLE_VALUE)
+                CloseHandle(file);
+            if (!path.empty())
+                DeleteFileW(path.c_str());
         }
-    } guard{file, temporary};
+    } guard { file, temporary };
     std::size_t offset = 0;
-    while (offset < bytes.size()) {
+    while (offset < bytes.size())
+    {
         const auto count = static_cast<DWORD>(std::min<std::size_t>(bytes.size() - offset, 0x7fffffff));
         DWORD written = 0;
         if (!WriteFile(guard.file, bytes.data() + offset, count, &written, nullptr) || written == 0)
@@ -389,16 +439,21 @@ void writeAtomically(const std::filesystem::path& path, const std::string& bytes
     const int file = mkstemp(temporary.data());
     if (file < 0)
         throw std::runtime_error("Cannot create temporary project file: " + std::string(std::strerror(errno)));
-    struct TempFile {
+    struct TempFile
+    {
         int file;
         std::string path;
-        ~TempFile() {
-            if (file >= 0) close(file);
-            if (!path.empty()) unlink(path.c_str());
+        ~TempFile()
+        {
+            if (file >= 0)
+                close(file);
+            if (!path.empty())
+                unlink(path.c_str());
         }
-    } guard{file, temporary.data()};
+    } guard { file, temporary.data() };
     std::size_t offset = 0;
-    while (offset < bytes.size()) {
+    while (offset < bytes.size())
+    {
         const auto written = write(guard.file, bytes.data() + offset, bytes.size() - offset);
         if (written < 0 && errno == EINTR)
             continue;
@@ -418,44 +473,52 @@ void writeAtomically(const std::filesystem::path& path, const std::string& bytes
 #endif
 }
 
-} // namespace
-
 Project loadProject(const std::filesystem::path& path, std::vector<std::string>& warnings)
 {
     std::ifstream file(path, std::ios::binary);
     if (!file)
         throw std::runtime_error("Cannot open project file: " + path.string());
     std::vector<std::string> newWarnings;
-    try {
+    try
+    {
         std::map<int, std::set<std::string>> keys;
-        Json root = Json::parse(file, [&keys](int depth, Json::parse_event_t event, Json& value) {
-            if (event == Json::parse_event_t::object_start)
-                keys[depth].clear();
-            else if (event == Json::parse_event_t::key &&
-                     !keys[depth - 1].insert(value.get<std::string>()).second)
-                throw std::runtime_error("Invalid project JSON: duplicate key " + value.get<std::string>());
-            else if (event == Json::parse_event_t::object_end)
-                keys.erase(depth);
-            return true;
-        });
+        Json root = Json::parse(
+            file,
+            [&keys](int depth, Json::parse_event_t event, Json& value)
+            {
+                if (event == Json::parse_event_t::object_start)
+                    keys[depth].clear();
+                else if (event == Json::parse_event_t::key && !keys[depth - 1].insert(value.get<std::string>()).second)
+                    throw std::runtime_error("Invalid project JSON: duplicate key " + value.get<std::string>());
+                else if (event == Json::parse_event_t::object_end)
+                    keys.erase(depth);
+                return true;
+            });
         if (file.bad())
             throw std::runtime_error("Cannot read project file: " + path.string());
         auto project = readProject(root, newWarnings);
         warnings.insert(warnings.end(), newWarnings.begin(), newWarnings.end());
         return project;
-    } catch (const Json::exception& error) {
+    }
+    catch (const Json::exception& error)
+    {
         throw std::runtime_error("Invalid project JSON: " + std::string(error.what()));
     }
 }
 
 void saveProject(const std::filesystem::path& path, const Project& project)
 {
-    try {
+    try
+    {
         const auto root = writeProject(project);
         std::vector<std::string> ignored;
         static_cast<void>(readProject(root, ignored));
         writeAtomically(path, root.dump(2) + "\n");
-    } catch (const Json::exception& error) {
+    }
+    catch (const Json::exception& error)
+    {
         throw std::runtime_error("Cannot encode project JSON: " + std::string(error.what()));
     }
 }
+
+} // namespace project
