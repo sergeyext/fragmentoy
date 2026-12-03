@@ -4,11 +4,11 @@
 #include "app/Application.hpp"
 
 
-int main()
+int main(int argc, char* argv[])
 {
     try
     {
-        app::runApplication();
+        app::runApplication(argc > 1 ? argv[1] : nullptr);
     }
     catch (const std::exception& error)
     {

@@ -3,5 +3,5 @@
 
 namespace app
 {
-void runApplication();
+void runApplication(const char* projectPath);
 } // namespace app

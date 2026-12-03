@@ -19,11 +19,13 @@
 
 namespace app
 {
-void runApplication()
+void runApplication(const char* projectPath)
 {
     platform::Desktop desktop(ui::codeFontSize);
     auto renderer = std::make_unique<render::ImageRenderer>();
     ProjectSession session(FRAGMENTOY_RESOURCES);
+    if (projectPath != nullptr)
+        session.open(projectPath);
     platform::ChannelThumbnails thumbnails(session.getAssets());
     ui::Workspace workspace(session.getProject(), desktop.getCodeFont());
     Playback playback(desktop.getTime());
