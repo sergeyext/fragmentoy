@@ -40,7 +40,7 @@ private:
         Pass& operator=(Pass&& other) noexcept;
         unsigned program = 0;
         std::array<unsigned, 4> textures{}, samplers{};
-        std::array<bool, 4> cubes{}, mipmaps{};
+        std::array<bool, 4> cubes{}, mipmaps{}, keyboards{};
         std::array<int, 4> widths{}, heights{}, buffers{{-1, -1, -1, -1}};
         void release();
     };
@@ -68,7 +68,7 @@ private:
     void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame);
     std::array<Pass, 5> passes{};
     std::array<Buffer, 4> buffers{};
-    unsigned vao = 0, framebuffer = 0, imageOutput = 0, fallback = 0;
+    unsigned vao = 0, framebuffer = 0, imageOutput = 0, fallback = 0, keyboardTexture = 0;
     int targetWidth = 0, targetHeight = 0;
     bool resetPending = false, imageDirty = true;
 };

@@ -90,6 +90,13 @@ ImageRenderer::ImageRenderer()
     glGenFramebuffers(1, &framebuffer);
     glGenTextures(1, &imageOutput);
     glGenTextures(1, &fallback);
+    glGenTextures(1, &keyboardTexture);
+    glBindTexture(GL_TEXTURE_2D, keyboardTexture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_R8, KeyboardWidth, KeyboardRows);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     const unsigned char black[] = {0, 0, 0, 255};
     glBindTexture(GL_TEXTURE_2D, fallback);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, black);
@@ -103,6 +110,7 @@ ImageRenderer::~ImageRenderer()
 {
     for (auto& buffer : buffers)
         glDeleteTextures(2, buffer.textures.data());
+    glDeleteTextures(1, &keyboardTexture);
     glDeleteTextures(1, &fallback);
     glDeleteTextures(1, &imageOutput);
     glDeleteFramebuffers(1, &framebuffer);
@@ -129,6 +137,7 @@ ImageRenderer::Pass& ImageRenderer::Pass::operator=(Pass&& other) noexcept
         samplers = std::exchange(other.samplers, {});
         cubes = other.cubes;
         mipmaps = other.mipmaps;
+        keyboards = other.keyboards;
         widths = other.widths;
         heights = other.heights;
         buffers = other.buffers;
@@ -401,7 +410,7 @@ bool ImageRenderer::compilePass(
     std::array<unsigned, 4> samplers{};
     glGenSamplers(4, samplers.data());
     for (int i = 0; i < 4; ++i)
-        if (channels[i].buffer < 0 && channels[i].width)
+        if (channels[i].buffer < 0 && channels[i].width && !channels[i].keyboard)
         {
             const auto& c = channels[i];
             auto target = c.cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
@@ -423,16 +432,16 @@ bool ImageRenderer::compilePass(
     for (int i = 0; i < 4; ++i)
     {
         const auto& c = channels[i];
-        const bool bound = c.buffer >= 0 || c.width > 0;
+        const bool bound = c.buffer >= 0 || c.width > 0 || c.keyboard;
         glSamplerParameteri(samplers[i],
                             GL_TEXTURE_MIN_FILTER,
-                            !bound || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST
+                            !bound || c.keyboard || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST
                             : c.filter == ImageChannel::Filter::Mipmap          ? GL_LINEAR_MIPMAP_LINEAR
                                                                                 : GL_LINEAR);
         glSamplerParameteri(samplers[i],
                             GL_TEXTURE_MAG_FILTER,
-                            !bound || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST : GL_LINEAR);
-        const auto wrap = bound && c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+                            !bound || c.keyboard || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST : GL_LINEAR);
+        const auto wrap = bound && !c.keyboard && c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_R, wrap);
@@ -450,10 +459,11 @@ bool ImageRenderer::compilePass(
     result.samplers = samplers;
     for (int i = 0; i < 4; ++i)
     {
+        result.keyboards[i] = channels[i].keyboard;
         result.cubes[i] = channels[i].cube && channels[i].buffer < 0;
         result.mipmaps[i] = channels[i].filter == ImageChannel::Filter::Mipmap;
-        result.widths[i] = channels[i].width;
-        result.heights[i] = channels[i].height;
+        result.widths[i] = channels[i].keyboard ? KeyboardWidth : channels[i].width;
+        result.heights[i] = channels[i].keyboard ? KeyboardRows : channels[i].height;
         result.buffers[i] = channels[i].buffer;
     }
     return true;
@@ -589,8 +599,9 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     {
         const int source = pass.buffers[i];
         const bool activeBuffer = source >= 0 && passes[source].program;
-        const unsigned texture = activeBuffer       ? buffers[source].textures[buffers[source].current]
-                                 : source >= 0      ? fallback
+        const unsigned texture = activeBuffer        ? buffers[source].textures[buffers[source].current]
+                                 : source >= 0       ? fallback
+                                 : pass.keyboards[i] ? keyboardTexture
                                  : pass.textures[i] ? pass.textures[i]
                                                     : fallback;
         glActiveTexture(GL_TEXTURE0 + i);
@@ -624,6 +635,29 @@ bool ImageRenderer::render(int width, int height, const ImageFrame& frame, bool 
         return false;
     if ((width != targetWidth || height != targetHeight) && !resize(width, height))
         return false;
+    if (advance || imageDirty)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, keyboardTexture);
+        GLint unpackBuffer = 0, alignment = 0, rowLength = 0, skipPixels = 0, skipRows = 0;
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels);
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+        glTexSubImage2D(
+            GL_TEXTURE_2D, 0, 0, 0, KeyboardWidth, KeyboardRows, GL_RED, GL_UNSIGNED_BYTE, frame.keyboard.data());
+        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
+    }
     if (advance)
     {
         if (resetPending)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -8,6 +9,9 @@
 
 namespace render
 {
+
+inline constexpr int KeyboardWidth = 256;
+inline constexpr int KeyboardRows = 3;
 
 struct ImageChannel
 {
@@ -20,6 +24,7 @@ struct ImageChannel
     Filter filter = Filter::Linear;
     bool repeat = true;
     bool cube = false;
+    bool keyboard = false;
     int buffer = -1;
     int width = 0, height = 0;
     std::array<std::vector<unsigned char>, 6> pixels;
@@ -43,6 +48,7 @@ struct ImageFrame
     float time = 0, delta = 1.0f / 60.0f, rate = 60;
     int frame = 0;
     std::array<float, 4> mouse{}, date{};
+    std::array<std::uint8_t, KeyboardWidth * KeyboardRows> keyboard{};
 };
 
 } // namespace render

@@ -567,3 +567,51 @@ void mainImage(out vec4 color, in vec2 p) {
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 50, 255, 255}));
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
+
+TEST_F(ImageRendererTest, KeyboardSnapshotIsSharedAcrossPassesAndSurvivesFailedCompile)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.buffers[0].emplace();
+    project.buffers[0]->channels[0].keyboard = true;
+    project.buffers[0]->source = R"(
+void mainImage(out vec4 color, in vec2 p) {
+    color = vec4(texelFetch(iChannel0, ivec2(65, 0), 0).r,
+                 texelFetch(iChannel0, ivec2(65, 1), 0).r,
+                 texelFetch(iChannel0, ivec2(65, 2), 0).r, 1.0);
+})";
+    project.image.channels[0].keyboard = true;
+    project.image.channels[1].buffer = 0;
+    project.image.source = R"(
+void mainImage(out vec4 color, in vec2 p) {
+    vec3 keys = vec3(texelFetch(iChannel0, ivec2(65, 0), 0).r,
+                     texelFetch(iChannel0, ivec2(65, 1), 0).r,
+                     texelFetch(iChannel0, ivec2(65, 2), 0).r);
+    vec3 difference = abs(keys - texelFetch(iChannel1, ivec2(0), 0).rgb);
+    color = vec4(difference, iChannelResolution[0].xy == vec2(256, 3) ? 1.0 : 0.0);
+})";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ImageFrame frame;
+    for (int state = 0; state < 3; ++state)
+    {
+        frame.keyboard[65] = state == 2 ? 0 : 255;
+        frame.keyboard[render::KeyboardWidth + 65] = state == 0 ? 255 : 0;
+        frame.keyboard[2 * render::KeyboardWidth + 65] = 255;
+        ASSERT_TRUE(renderer.render(1, 1, frame));
+        const auto buffer = texturePixel(renderer.getBufferTexture(0));
+        EXPECT_FLOAT_EQ(buffer[0], state == 2 ? 0.0f : 1.0f);
+        EXPECT_FLOAT_EQ(buffer[1], state == 0 ? 1.0f : 0.0f);
+        EXPECT_FLOAT_EQ(buffer[2], 1.0f);
+        const auto image = texturePixel(renderer.getTexture());
+        EXPECT_NEAR(image[0], 0.0f, 1.0f / 255.0f);
+        EXPECT_NEAR(image[1], 0.0f, 1.0f / 255.0f);
+        EXPECT_NEAR(image[2], 0.0f, 1.0f / 255.0f);
+        EXPECT_NEAR(image[3], 1.0f, 1.0f / 255.0f);
+    }
+    project.image.source = "invalid shader";
+    EXPECT_FALSE(renderer.compile(project, error));
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    EXPECT_NEAR(texturePixel(renderer.getTexture())[3], 1.0f, 1.0f / 255.0f);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
