@@ -43,8 +43,34 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC third_party/imgui third_party/imgui/backends third_party/imgui/misc/cpp)
 target_link_libraries(imgui PUBLIC glfw)
 
-add_library(imgui_text_editor STATIC third_party/ImGuiColorTextEdit/TextEditor.cpp)
-target_include_directories(imgui_text_editor PUBLIC third_party/ImGuiColorTextEdit)
+find_package(Git REQUIRED)
+set(text_editor_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ImGuiColorTextEdit")
+set(text_editor_build_dir "${CMAKE_CURRENT_BINARY_DIR}/patched-text-editor")
+set(text_editor_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ImGuiColorTextEdit-annotations.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${text_editor_source_dir}/TextEditor.cpp" "${text_editor_source_dir}/TextEditor.h" "${text_editor_patch}")
+file(MAKE_DIRECTORY "${text_editor_build_dir}")
+foreach(text_editor_file IN ITEMS TextEditor.cpp TextEditor.h)
+    file(READ "${text_editor_source_dir}/${text_editor_file}" text_editor_contents)
+    file(WRITE "${text_editor_build_dir}/${text_editor_file}" "${text_editor_contents}")
+endforeach()
+file(READ "${text_editor_patch}" text_editor_contents)
+file(WRITE "${text_editor_build_dir}/annotations.patch" "${text_editor_contents}")
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" apply --no-index --unsafe-paths "${text_editor_build_dir}/annotations.patch"
+    WORKING_DIRECTORY "${text_editor_build_dir}"
+    RESULT_VARIABLE text_editor_patch_result
+    ERROR_VARIABLE text_editor_patch_error)
+if(NOT text_editor_patch_result EQUAL 0)
+    message(FATAL_ERROR "Cannot apply text editor patch: ${text_editor_patch_error}")
+endif()
+file(STRINGS "${text_editor_build_dir}/TextEditor.h" text_editor_patch_marker REGEX "SetAnnotationRows")
+if(NOT text_editor_patch_marker)
+    message(FATAL_ERROR "Text editor patch was not applied")
+endif()
+
+add_library(imgui_text_editor STATIC "${text_editor_build_dir}/TextEditor.cpp")
+target_include_directories(imgui_text_editor PUBLIC "${text_editor_build_dir}" PRIVATE "${text_editor_source_dir}")
 target_link_libraries(imgui_text_editor PUBLIC imgui)
 
 add_library(stb STATIC third_party/stb/stb.cpp)
@@ -104,6 +130,10 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_editor_tests tests/ShaderEditorLayoutTest.cpp)
+    target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
+    add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)
+
     add_executable(fragmentoy_project_tests tests/ProjectFileTest.cpp)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)

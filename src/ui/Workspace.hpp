@@ -14,6 +14,7 @@
 #include "assets/ChannelAssets.hpp"
 #include "project/Project.hpp"
 #include "render/ImageInputs.hpp"
+#include "render/ShaderDiagnostic.hpp"
 
 
 namespace ui
@@ -43,7 +44,10 @@ struct WorkspaceFrame
     const std::vector<assets::ChannelAsset>& assets;
     std::size_t catalogSize;
     const std::filesystem::path& projectPath;
-    const std::string& diagnostic;
+    std::string& diagnostic;
+    std::vector<render::ShaderDiagnostic>& shaderDiagnostics;
+    double compileDuration;
+    bool& compileCurrent;
     const std::string& projectError;
     WorkspaceActions& actions;
     bool fullscreen;
@@ -91,6 +95,7 @@ private:
     std::array<TextEditor, 6> editors;
     int selected = 0;
     int requestedTab = -1;
+    bool sourceChanged = false;
 };
 
 } // namespace ui

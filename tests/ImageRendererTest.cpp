@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <string>
 #include <vector>
@@ -327,6 +328,140 @@ TEST_F(ImageRendererTest, FailedCompileKeepsPreviousProgram)
     EXPECT_FALSE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { broken }", channels, error));
     EXPECT_FALSE(error.empty());
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+}
+
+TEST_F(ImageRendererTest, CompilerDiagnosticsMapToAuthoredSourcesAndClearAfterSuccess)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) {\n c = missingValue;\n}\n";
+    std::string error;
+    std::vector<render::ShaderDiagnostic> diagnostics;
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    ASSERT_FALSE(diagnostics.empty()) << error;
+    EXPECT_EQ(diagnostics.front().source, render::ShaderSource::Image);
+    EXPECT_EQ(diagnostics.front().line, 2u);
+    EXPECT_FALSE(diagnostics.front().message.empty());
+
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    project.common = "float commonFunction() {\n return missingValue;\n}\n";
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    ASSERT_FALSE(diagnostics.empty()) << error;
+    EXPECT_EQ(diagnostics.front().source, render::ShaderSource::Common);
+    EXPECT_EQ(diagnostics.front().line, 2u);
+
+    project.common.clear();
+    ASSERT_TRUE(renderer.compile(project, error, &diagnostics)) << error;
+    EXPECT_TRUE(error.empty());
+    EXPECT_TRUE(diagnostics.empty());
+}
+
+TEST_F(ImageRendererTest, CompilerDiagnosticsIncludeEachFailingPass)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.buffers[1].emplace();
+    project.buffers[1]->source = "void mainImage(out vec4 c, in vec2 p) {\n c = bufferMissing;\n}";
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) {\n c = imageMissing;\n}";
+    std::string error;
+    std::vector<render::ShaderDiagnostic> diagnostics;
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    const auto contains = [&](const render::ShaderSource source)
+    {
+        return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const auto& diagnostic)
+        {
+            return diagnostic.source == source && diagnostic.line == 2u;
+        });
+    };
+    EXPECT_TRUE(contains(render::ShaderSource::BufferB)) << error;
+    EXPECT_TRUE(contains(render::ShaderSource::Image)) << error;
+    EXPECT_EQ(error.find('\0'), std::string::npos);
+
+    project.common = "float commonFunction() { return commonMissing; }";
+    project.buffers[1]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    project.image.source = project.buffers[1]->source;
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    ASSERT_FALSE(diagnostics.empty()) << error;
+    const auto commonCount = diagnostics.size();
+    for (const auto& diagnostic : diagnostics)
+    {
+        EXPECT_EQ(diagnostic.source, render::ShaderSource::Common);
+        EXPECT_EQ(diagnostic.line, 1u);
+    }
+    project.buffers[1].reset();
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    EXPECT_EQ(diagnostics.size(), commonCount);
+}
+
+TEST_F(ImageRendererTest, CompilerDiagnosticsIncludeMultipleErrorsInOnePass)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) {\n"
+                           " float x = missingAlpha + missingAlpha;\n"
+                           " float y = missingBeta;\n"
+                           " c = vec4(x+y);\n"
+                           "}";
+    std::string error;
+    std::vector<render::ShaderDiagnostic> diagnostics;
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    ASSERT_FALSE(diagnostics.empty()) << error;
+    for (const auto& diagnostic : diagnostics)
+    {
+        EXPECT_EQ(diagnostic.source, render::ShaderSource::Image);
+        EXPECT_NE(error.find(diagnostic.message), std::string::npos);
+    }
+    // Mesa reports two occurrences with the same text and distinct columns.
+    if (error.find("2:2(12): error: `missingAlpha' undeclared") != std::string::npos &&
+        error.find("2:2(27): error: `missingAlpha' undeclared") != std::string::npos)
+    {
+        const auto hasColumn = [&](const std::size_t column)
+        {
+            return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const auto& diagnostic)
+            {
+                return diagnostic.line == 2 && diagnostic.column == column &&
+                       diagnostic.message.find("missingAlpha") != std::string::npos;
+            });
+        };
+        EXPECT_TRUE(hasColumn(12));
+        EXPECT_TRUE(hasColumn(27));
+    }
+    if (error.find("2:3(12): error: `missingBeta' undeclared") != std::string::npos)
+        EXPECT_TRUE(std::any_of(diagnostics.begin(), diagnostics.end(), [](const auto& diagnostic)
+        {
+            return diagnostic.line == 3 && diagnostic.column == 12 &&
+                   diagnostic.message.find("missingBeta") != std::string::npos;
+        }));
+}
+
+TEST_F(ImageRendererTest, RepeatedCommonDiagnosticsAreRetainedOncePerCompilerOccurrence)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.common = "float commonFunction() { return missingAlpha + missingAlpha; }";
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    std::string error;
+    std::vector<render::ShaderDiagnostic> diagnostics;
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    ASSERT_FALSE(diagnostics.empty()) << error;
+
+    const auto message = std::string("error: `missingAlpha' undeclared");
+    auto rawCount = std::size_t{};
+    for (auto position = error.find(message); position != std::string::npos;
+         position = error.find(message, position + message.size()))
+        ++rawCount;
+    const auto mappedCount = std::count_if(diagnostics.begin(), diagnostics.end(), [&](const auto& diagnostic)
+    {
+        return diagnostic.source == render::ShaderSource::Common && diagnostic.line == 1 &&
+               diagnostic.message == message;
+    });
+    EXPECT_EQ(static_cast<std::size_t>(mappedCount), rawCount) << error;
+
+    const auto singlePassDiagnostics = diagnostics.size();
+    project.buffers[0].emplace();
+    project.buffers[0]->source = project.image.source;
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    EXPECT_EQ(diagnostics.size(), singlePassDiagnostics) << error;
 }
 
 TEST_F(ImageRendererTest, SamplesImageAndCubeFaces)

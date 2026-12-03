@@ -2,8 +2,10 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 #include "render/ImageInputs.hpp"
+#include "render/ShaderDiagnostic.hpp"
 
 
 namespace render
@@ -16,8 +18,12 @@ public:
     ~ImageRenderer();
     ImageRenderer(const ImageRenderer&) = delete;
     ImageRenderer& operator=(const ImageRenderer&) = delete;
-    bool compile(const ImageProject& project, std::string& error);
-    bool compile(const std::string& source, const std::array<ImageChannel, 4>& channels, std::string& error);
+    bool compile(const ImageProject& project, std::string& error, std::vector<ShaderDiagnostic>* diagnostics = nullptr);
+    bool compile(
+        const std::string& source,
+        const std::array<ImageChannel, 4>& channels,
+        std::string& error,
+        std::vector<ShaderDiagnostic>* diagnostics = nullptr);
     bool render(int width, int height, const ImageFrame& frame, bool advance = true);
     void restart();
     [[nodiscard]] unsigned getTexture() const;
@@ -52,7 +58,9 @@ private:
         const std::string& name,
         unsigned vertexShader,
         Pass& result,
-        std::string& error);
+        std::string& error,
+        ShaderSource passSource,
+        std::vector<ShaderDiagnostic>* diagnostics);
     bool createBuffer(int width, int height, Buffer& buffer);
     bool resize(int width, int height);
     void clearBuffers();

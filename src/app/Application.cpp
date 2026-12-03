@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "app/Playback.hpp"
 #include "app/ProjectSession.hpp"
@@ -28,6 +29,9 @@ void runApplication()
     Playback playback(desktop.getTime());
     ui::WorkspaceActions actions;
     std::string diagnostic;
+    std::vector<render::ShaderDiagnostic> shaderDiagnostics;
+    double compileDuration = 0.0;
+    bool compileCurrent = false;
     std::string projectError;
     bool compilePending = true;
     bool shortcutCompilePending = false;
@@ -88,15 +92,18 @@ void runApplication()
         playback.resetForProject(desktop.getTime());
         compilePending = true;
         diagnostic.clear();
+        shaderDiagnostics.clear();
+        compileCurrent = false;
     };
     const auto compile = [&]
     {
         try
         {
-            return renderer->compile(session.prepareRenderProject(), diagnostic);
+            return renderer->compile(session.prepareRenderProject(), diagnostic, &shaderDiagnostics);
         }
         catch (const std::exception& error)
         {
+            shaderDiagnostics.clear();
             diagnostic = error.what();
             std::cerr << diagnostic << '\n';
             return false;
@@ -141,6 +148,9 @@ void runApplication()
         .catalogSize = session.getCatalog().size(),
         .projectPath = session.getPath(),
         .diagnostic = diagnostic,
+        .shaderDiagnostics = shaderDiagnostics,
+        .compileDuration = compileDuration,
+        .compileCurrent = compileCurrent,
         .projectError = projectError,
         .actions = actions,
         .fullscreen = false,
@@ -201,7 +211,10 @@ void runApplication()
         }
         if (std::exchange(compilePending, false))
         {
+            const auto started = desktop.getTime();
             const auto success = compile();
+            compileDuration = desktop.getTime() - started;
+            compileCurrent = true;
             if (std::exchange(shortcutCompilePending, false))
             {
                 compileFlashSuccess = success;
@@ -229,6 +242,7 @@ void runApplication()
         }
 
         frame.fullscreen = fullscreen;
+        frame.compileDuration = compileDuration;
         frame.compileFlashSuccess = compileFlashSuccess;
         workspace.drawFrame(frame);
         ui::drawSaveFlash(saveFlashUntil - desktop.getTime());

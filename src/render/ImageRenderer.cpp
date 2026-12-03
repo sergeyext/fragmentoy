@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <charconv>
+#include <regex>
+#include <sstream>
 #include <utility>
 
 #include <GL/glew.h>
@@ -8,6 +11,56 @@
 
 namespace render
 {
+
+static void appendDiagnostics(
+    const std::string& log,
+    const ShaderSource passSource,
+    const std::string& common,
+    const std::string& pass,
+    std::vector<ShaderDiagnostic>& diagnostics)
+{
+    // Drivers use several formats for the source-string number and line.
+    static const std::regex colonFormat(
+        R"(^\s*(?:ERROR\s*:\s*)?([0-9]+):([0-9]+)(?:\(([0-9]+)\))?\s*:\s*)",
+        std::regex::icase);
+    static const std::regex parenthesisFormat(
+        R"(^\s*([0-9]+)\(([0-9]+)\)\s*:\s*)", std::regex::icase);
+    static const std::regex warning(R"(^\s*warning\b)", std::regex::icase);
+    auto lines = std::istringstream(log);
+    std::string line;
+    while (std::getline(lines, line))
+    {
+        std::smatch match;
+        const auto prefix = line.substr(0, 256);
+        if (!std::regex_search(prefix, match, colonFormat) && !std::regex_search(prefix, match, parenthesisFormat))
+            continue;
+        const auto sourceText = match[1].str();
+        const auto lineText = match[2].str();
+        auto sourceId = 0u;
+        std::size_t sourceLine = 0;
+        std::size_t sourceColumn = 0;
+        const auto sourceResult = std::from_chars(sourceText.data(), sourceText.data() + sourceText.size(), sourceId);
+        const auto lineResult = std::from_chars(lineText.data(), lineText.data() + lineText.size(), sourceLine);
+        if (match.size() > 3 && match[3].matched)
+        {
+            const auto columnText = match[3].str();
+            const auto columnResult = std::from_chars(
+                columnText.data(), columnText.data() + columnText.size(), sourceColumn);
+            if (columnResult.ec != std::errc{})
+                sourceColumn = 0;
+        }
+        auto message = line.substr(static_cast<std::size_t>(match.length()));
+        if (sourceResult.ec != std::errc{} || lineResult.ec != std::errc{} || sourceLine == 0 ||
+            (sourceId != 1 && sourceId != 2) || std::regex_search(message, warning))
+            continue;
+        const auto& authored = sourceId == 1 ? common : pass;
+        const auto lineCount = static_cast<std::size_t>(std::count(authored.begin(), authored.end(), '\n')) + 1;
+        if (sourceLine > lineCount)
+            continue;
+        const auto source = sourceId == 1 ? ShaderSource::Common : passSource;
+        diagnostics.emplace_back(source, sourceLine, std::move(message), sourceColumn);
+    }
+}
 
 static unsigned shader(unsigned type, const std::string& source, std::string& error)
 {
@@ -21,7 +74,9 @@ static unsigned shader(unsigned type, const std::string& source, std::string& er
     {
         glGetShaderiv(s, GL_INFO_LOG_LENGTH, &length);
         std::string log(std::max(length, 1), '\0');
-        glGetShaderInfoLog(s, length, nullptr, log.data());
+        int written = 0;
+        glGetShaderInfoLog(s, length, &written, log.data());
+        log.resize(static_cast<std::size_t>(written));
         error = log;
         glDeleteShader(s);
         return 0;
@@ -91,15 +146,22 @@ void ImageRenderer::Pass::release()
     samplers = {};
 }
 
-bool ImageRenderer::compile(const std::string& source, const std::array<ImageChannel, 4>& channels, std::string& error)
+bool ImageRenderer::compile(
+    const std::string& source,
+    const std::array<ImageChannel, 4>& channels,
+    std::string& error,
+    std::vector<ShaderDiagnostic>* diagnostics)
 {
     ImageProject project;
     project.image = {source, channels};
-    return compile(project, error);
+    return compile(project, error, diagnostics);
 }
 
-bool ImageRenderer::compile(const ImageProject& project, std::string& error)
+bool ImageRenderer::compile(const ImageProject& project, std::string& error, std::vector<ShaderDiagnostic>* diagnostics)
 {
+    error.clear();
+    if (diagnostics != nullptr)
+        diagnostics->clear();
     std::array<Pass, 5> candidates{};
     struct VertexShader
     {
@@ -117,17 +179,55 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error)
         error = "Vertex shader: " + error;
         return false;
     }
+    bool failed = false;
     for (int i = 0; i < 5; ++i)
     {
         const ImagePass* pass = i == 4 ? &project.image : project.buffers[i] ? &*project.buffers[i] : nullptr;
         if (!pass)
             continue;
         const auto name = i == 4 ? std::string("Image") : std::string("Buffer ") + char('A' + i);
-        if (!compilePass(project.common, *pass, name, vertex.id, candidates[i], error))
+        auto passError = std::string{};
+        const auto passSource = i == 4 ? ShaderSource::Image : static_cast<ShaderSource>(i + 1);
+        std::vector<ShaderDiagnostic> passDiagnostics;
+        auto* output = diagnostics != nullptr ? &passDiagnostics : nullptr;
+        if (!compilePass(project.common, *pass, name, vertex.id, candidates[i], passError, passSource, output))
         {
-            return false;
+            if (diagnostics != nullptr)
+            {
+                // Common is compiled once per pass. Match occurrences against prior passes so
+                // repeated messages within one compiler log are preserved.
+                std::vector<bool> matched(diagnostics->size());
+                for (auto& item : passDiagnostics)
+                {
+                    auto duplicate = false;
+                    if (item.source == ShaderSource::Common)
+                    {
+                        for (std::size_t index = 0; index < matched.size(); ++index)
+                        {
+                            const auto& existing = (*diagnostics)[index];
+                            if (!matched[index] && existing.source == item.source && existing.line == item.line &&
+                                existing.column == item.column && existing.message == item.message)
+                            {
+                                matched[index] = true;
+                                duplicate = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!duplicate)
+                        diagnostics->emplace_back(std::move(item));
+                }
+            }
+            if (!error.empty())
+                error += '\n';
+            error += passError;
+            failed = true;
+            if (diagnostics == nullptr)
+                return false;
         }
     }
+    if (failed)
+        return false;
     std::array<Buffer, 4> added{};
     if (targetWidth > 0)
     {
@@ -164,7 +264,9 @@ bool ImageRenderer::compilePass(
     const std::string& name,
     unsigned vertexShader,
     Pass& result,
-    std::string& error)
+    std::string& error,
+    const ShaderSource passSource,
+    std::vector<ShaderDiagnostic>* diagnostics)
 {
     const auto& channels = pass.channels;
     const auto& source = pass.source;
@@ -206,6 +308,8 @@ bool ImageRenderer::compilePass(
     auto fs = shader(GL_FRAGMENT_SHADER, frag, error);
     if (!fs)
     {
+        if (diagnostics != nullptr)
+            appendDiagnostics(error, passSource, common, source, *diagnostics);
         error = name + " (source 1: Common, source 2: " + name + "): " + error;
         return false;
     }
@@ -221,7 +325,9 @@ bool ImageRenderer::compilePass(
         int len = 0;
         glGetProgramiv(candidate, GL_INFO_LOG_LENGTH, &len);
         error.resize(std::max(len, 1));
-        glGetProgramInfoLog(candidate, len, nullptr, error.data());
+        int written = 0;
+        glGetProgramInfoLog(candidate, len, &written, error.data());
+        error.resize(static_cast<std::size_t>(written));
         error = name + ": " + error;
         glDeleteProgram(candidate);
         return false;
