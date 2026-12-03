@@ -52,7 +52,7 @@ private:
         std::array<bool, 2> mipDirty{{true, true}};
     };
 
-    bool compilePass(
+    static bool compilePass(
         const std::string& common,
         const ImagePass& pass,
         const std::string& name,
@@ -61,6 +61,7 @@ private:
         std::string& error,
         ShaderSource passSource,
         std::vector<ShaderDiagnostic>* diagnostics);
+
     bool createBuffer(int width, int height, Buffer& buffer);
     bool resize(int width, int height);
     void clearBuffers();
