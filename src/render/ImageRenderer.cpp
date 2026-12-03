@@ -441,7 +441,7 @@ bool ImageRenderer::compilePass(
         glSamplerParameteri(samplers[i],
                             GL_TEXTURE_MAG_FILTER,
                             !bound || c.keyboard || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST : GL_LINEAR);
-        const auto wrap = bound && !c.keyboard && c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+        const auto wrap = bound && !c.keyboard && !c.cube && c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_R, wrap);

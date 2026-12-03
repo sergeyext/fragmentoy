@@ -492,6 +492,31 @@ TEST_F(ImageRendererTest, SamplesImageAndCubeFaces)
     }
 }
 
+TEST_F(ImageRendererTest, CubemapSamplerAlwaysClamps)
+{
+    ImageRenderer renderer;
+    std::array<ImageChannel, 4> channels{};
+    channels[0].cube = true;
+    channels[0].repeat = true;
+    channels[0].width = channels[0].height = 1;
+    for (auto& face : channels[0].pixels)
+        face = {255, 0, 0, 255};
+    std::string error;
+    ASSERT_TRUE(renderer.compile(
+        "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec3(1,0,0)); }", channels, error))
+        << error;
+    pixel(renderer);
+    GLint sampler = 0;
+    glGetIntegeri_v(GL_SAMPLER_BINDING, 0, &sampler);
+    ASSERT_NE(sampler, 0);
+    for (const auto axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+    {
+        GLint wrap = 0;
+        glGetSamplerParameteriv(static_cast<GLuint>(sampler), axis, &wrap);
+        EXPECT_EQ(wrap, GL_CLAMP_TO_EDGE);
+    }
+}
+
 TEST(ChannelAssetsTest, BundledFilesDecode)
 {
     const auto assets = assets::channelAssets(FRAGMENTOY_RESOURCES);

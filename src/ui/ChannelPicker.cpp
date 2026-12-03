@@ -198,9 +198,12 @@ void drawChannelCards(
                 channel.sampler.filter = static_cast<project::ProjectSampler::Filter>(filter);
                 frame.compilePending = true;
             }
-            ImGui::SameLine();
-            if (ImGui::Checkbox("Repeat", &channel.sampler.repeat))
-                frame.compilePending = true;
+            if (channel.source != project::ChannelSource::Cubemap)
+            {
+                ImGui::SameLine();
+                if (ImGui::Checkbox("Repeat", &channel.sampler.repeat))
+                    frame.compilePending = true;
+            }
             ImGui::SameLine();
             ImGui::BeginDisabled(channel.source != project::ChannelSource::Texture2D);
             if (ImGui::Checkbox("Flip Y", &channel.sampler.flipY))
