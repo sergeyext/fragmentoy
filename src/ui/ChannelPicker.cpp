@@ -182,6 +182,16 @@ void drawChannelCards(
         }
         if (channel.source == project::ChannelSource::Keyboard)
             draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), "Keyboard");
+        else if (channel.source == project::ChannelSource::Buffer)
+        {
+            const auto label = std::string("Buffer ") + static_cast<char>('A' + channel.buffer);
+            draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), label.c_str());
+        }
+        else if (channel.source == project::ChannelSource::Texture2D)
+        {
+            const auto label = "Channel " + std::to_string(i);
+            draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), label.c_str());
+        }
         draw->AddRect(start, end, IM_COL32(88, 103, 122, 255), 4.0f);
         ImGui::Text("iChannel%d", i);
         if (channel.source == project::ChannelSource::Volume && ImGui::IsItemHovered())
