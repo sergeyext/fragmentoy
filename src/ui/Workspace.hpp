@@ -54,6 +54,7 @@ struct WorkspaceFrame
     const bool& paused;
     const render::ImageFrame& playbackFrame;
     const double& compileFlashUntil;
+    const double& saveFlashUntil;
     bool compileFlashSuccess;
     bool& compilePending;
     bool& toggleFullscreen;
@@ -76,7 +77,6 @@ struct WorkspaceShortcuts
 };
 
 WorkspaceShortcuts getWorkspaceShortcuts();
-void drawSaveFlash(double remaining);
 
 class Workspace
 {

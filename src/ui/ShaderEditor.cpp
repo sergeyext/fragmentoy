@@ -254,6 +254,13 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     }
     const ImVec2 editorMin = ImGui::GetItemRectMin();
     const ImVec2 editorMax = ImGui::GetItemRectMax();
+    if (const double remaining = frame.saveFlashUntil - frame.now(); remaining > 0)
+    {
+        const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
+        auto* draw = ImGui::GetForegroundDrawList();
+        assert(draw != nullptr);
+        draw->AddRect(editorMin, editorMax, IM_COL32(50, 135, 255, alpha), 0.0f, 5.0f);
+    }
     if (const double remaining = compileFlashUntil - frame.now(); remaining > 0)
     {
         const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);

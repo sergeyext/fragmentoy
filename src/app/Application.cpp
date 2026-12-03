@@ -157,6 +157,7 @@ void runApplication()
         .paused = playback.getPaused(),
         .playbackFrame = playback.getFrame(),
         .compileFlashUntil = compileFlashUntil,
+        .saveFlashUntil = saveFlashUntil,
         .compileFlashSuccess = compileFlashSuccess,
         .compilePending = compilePending,
         .toggleFullscreen = toggleFullscreen,
@@ -245,7 +246,6 @@ void runApplication()
         frame.compileDuration = compileDuration;
         frame.compileFlashSuccess = compileFlashSuccess;
         workspace.drawFrame(frame);
-        ui::drawSaveFlash(saveFlashUntil - desktop.getTime());
         desktop.present();
     }
 }

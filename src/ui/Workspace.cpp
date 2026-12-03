@@ -21,22 +21,6 @@ WorkspaceShortcuts getWorkspaceShortcuts()
         ImGui::IsKeyPressed(ImGuiKey_Escape, false)};
 }
 
-void drawSaveFlash(const double remaining)
-{
-    if (remaining <= 0)
-        return;
-    const auto* viewport = ImGui::GetMainViewport();
-    assert(viewport != nullptr);
-    const auto alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
-    auto* draw = ImGui::GetForegroundDrawList();
-    assert(draw != nullptr);
-    draw->AddRect(viewport->Pos,
-        {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y},
-        IM_COL32(50, 135, 255, alpha),
-        0.0f,
-        5.0f);
-}
-
 void Workspace::drawFrame(WorkspaceFrame& frame)
 {
     auto& pendingAction = frame.actions.pendingAction;
