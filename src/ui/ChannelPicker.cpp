@@ -56,6 +56,7 @@ static void drawChannelAssets(
 static void drawChannelSourceTabs(
     project::ProjectChannel& channel,
     const project::Project& project,
+    int consumerBuffer,
     std::span<const assets::ChannelAsset> assets,
     const std::function<unsigned(std::size_t)>& catalogPreview,
     bool& compilePending)
@@ -73,8 +74,8 @@ static void drawChannelSourceTabs(
     const ImVec2 bodySize(
         std::clamp(viewportSize.x - 32.0f, 120.0f, 370.0f), std::clamp(viewportSize.y - 130.0f, 72.0f, 220.0f));
 
-    const bool misc = source == project::ChannelSource::None || source == project::ChannelSource::Buffer ||
-                      source == project::ChannelSource::Keyboard;
+    const bool misc = source == project::ChannelSource::None || source == project::ChannelSource::Keyboard ||
+                      source == project::ChannelSource::Buffer;
     if (ImGui::BeginTabItem("Misc", nullptr, selectOnOpen(misc)))
     {
         if (ImGui::BeginChild("source list", bodySize))
@@ -90,8 +91,7 @@ static void drawChannelSourceTabs(
             }
             for (int buffer = 0; buffer < 4; ++buffer)
             {
-                if (!project.buffers[buffer])
-                    continue;
+                ImGui::BeginDisabled(!project.buffers[buffer]);
                 const auto label = std::string("Buffer ") + static_cast<char>('A' + buffer);
                 if (ImGui::Selectable(
                     label.c_str(), source == project::ChannelSource::Buffer && channel.buffer == buffer))
@@ -103,6 +103,12 @@ static void drawChannelSourceTabs(
                     compilePending = true;
                     ImGui::CloseCurrentPopup();
                 }
+                if (ImGui::IsItemHovered())
+                {
+                    const bool previousFrame = consumerBuffer >= 0 && buffer >= consumerBuffer;
+                    ImGui::SetTooltip("%s frame", previousFrame ? "Previous" : "Current");
+                }
+                ImGui::EndDisabled();
             }
             if (ImGui::Selectable("Keyboard", source == project::ChannelSource::Keyboard))
             {
@@ -147,6 +153,7 @@ static void drawChannelSourceTabs(
 void drawChannelCards(
     std::array<project::ProjectChannel, 4>& channels,
     const project::Project& project,
+    int consumerBuffer,
     const WorkspaceFrame& frame,
     ImVec2 size)
 {
@@ -202,6 +209,7 @@ void drawChannelCards(
             ImGui::EndDisabled();
             drawChannelSourceTabs(channel,
                 project,
+                consumerBuffer,
                 std::span(frame.assets).first(frame.catalogSize),
                 frame.catalogPreview,
                 frame.compilePending);

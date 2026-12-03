@@ -304,7 +304,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     if (selected != 5)
     {
         auto& pass = selected == 0 ? project.image : *project.buffers[selected - 1];
-        drawChannelCards(pass.channels, project, frame, cardSize);
+        drawChannelCards(pass.channels, project, selected - 1, frame, cardSize);
     }
     ImGui::EndChild();
 }
