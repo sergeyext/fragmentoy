@@ -14,11 +14,14 @@ Read `ARCHITECTURE.md` and the relevant existing code before changing anything. 
 - Use modern, portable C++20 and RAII. Avoid owning raw pointers, implicit global mutable state and hidden lifetime dependencies. Keep headers self-contained. Prefer clear names and straightforward control flow; comments explain non-obvious reasons and invariants.
 - Keep OpenGL calls in rendering/platform integration code, not project logic or UI widgets. Do not change the supported GL/GLSL versions, shader contract, asset format or dependency boundaries casually.
 - Use target-based CMake and pinned dependency revisions. Keep builds out of the source tree. Do not add dependencies, change toolchains or update unrelated libraries without justification and approval.
-- Follow existing formatting and naming. Make small, reviewable changes. Avoid unrelated refactoring, formatting churn and edits to generated/vendor code. Preserve user changes and other agents' work.
+- Use [the C++ style guide](doc/CPP_STYLE.md) for first-party C and C++. Make small, reviewable changes.
+  Keep formatting changes scoped to the work and preserve generated/vendor code, user changes, and other agents' work.
 
 ## Agent coordination
 
 The lead owns architecture, shared contracts, task decomposition and integration. Each task should specify scope, files/ownership where useful, dependencies and observable acceptance criteria. Parallel tasks must not independently modify the same shared contract. Implementers escalate contract changes instead of inventing alternatives. Review changes against requirements and actual behavior, not only style.
+
+Write agent handoffs in English and keep the complete specification in the handoff. Use in-session tasks for subagents. When the user requests a GitHub Issues handoff for an external coder, use `[agent] <short task name>` and apply `agent-task` plus `architecture` for architectural work. Keep temporary task notes outside tracked sources.
 
 When assigning a milestone to multiple agents, name one owner for each shared fixture, test file and CMake change. Give QA the milestone’s observable acceptance criteria so it can verify the integrated result.
 
@@ -43,7 +46,7 @@ ctest --test-dir build -C Debug --output-on-failure
 ## Reference documentation
 
 - `ARCHITECTURE.md` — authoritative architecture and project requirements. Read before making architectural or implementation decisions.
-- `docs/SHADERTOY_COMPATIBILITY.md` — reference for Shadertoy runtime behavior, compatibility requirements, edge cases, and test scenarios. Consult relevant sections when implementing, modifying, reviewing, or testing Shadertoy-related functionality.
+- `doc/SHADERTOY_COMPATIBILITY.md` — reference for Shadertoy runtime behavior, compatibility requirements, edge cases, and test scenarios. Consult relevant sections when implementing, modifying, reviewing, or testing Shadertoy-related functionality.
 - `doc/SHADERTOY_REFERENCE_ADDENDUM.md` — supplementary
     Shadertoy API, uniform, asset and compatibility details.
     Consult when relevant to the current task.
