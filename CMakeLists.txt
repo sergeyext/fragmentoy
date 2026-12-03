@@ -130,6 +130,11 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_keyboard_tests tests/KeyboardTest.cpp tests/PlaybackInputTest.cpp src/app/Playback.cpp)
+    target_include_directories(fragmentoy_keyboard_tests PRIVATE src)
+    target_link_libraries(fragmentoy_keyboard_tests PRIVATE glfw GTest::gtest_main)
+    add_test(NAME fragmentoy_keyboard_tests COMMAND fragmentoy_keyboard_tests)
+
     add_executable(fragmentoy_editor_tests tests/ShaderEditorLayoutTest.cpp)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)

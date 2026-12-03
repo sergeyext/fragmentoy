@@ -115,6 +115,16 @@ Desktop::Desktop(const float codeFontSize)
     codeFont = io.Fonts->AddFontFromFileTTF(fontPath, codeFontSize);
     if (!codeFont)
         throw std::runtime_error("Cannot load JetBrains Mono Regular");
+    glfwSetWindowUserPointer(lifetime.window.get(), this);
+    glfwSetKeyCallback(lifetime.window.get(), [](GLFWwindow* window, int key, int, int action, int)
+    {
+        static_cast<Desktop*>(glfwGetWindowUserPointer(window))->keyboard.key(key, action);
+    });
+    glfwSetWindowFocusCallback(lifetime.window.get(), [](GLFWwindow* window, int focused)
+    {
+        if (!focused)
+            static_cast<Desktop*>(glfwGetWindowUserPointer(window))->keyboard.clearHeld();
+    });
     lifetime.imguiPlatform = ImGui_ImplGlfw_InitForOpenGL(lifetime.window.get(), true);
     if (!lifetime.imguiPlatform)
         throw std::runtime_error("Cannot initialize ImGui GLFW backend");
@@ -126,6 +136,11 @@ Desktop::Desktop(const float codeFontSize)
 void Desktop::pollEvents() const
 {
     glfwPollEvents();
+}
+
+bool Desktop::focused() const
+{
+    return glfwGetWindowAttrib(lifetime.window.get(), GLFW_FOCUSED) == GLFW_TRUE;
 }
 
 bool Desktop::shouldClose() const

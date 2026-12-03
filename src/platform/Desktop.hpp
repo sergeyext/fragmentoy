@@ -6,6 +6,8 @@
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 
+#include "Keyboard.hpp"
+
 
 namespace platform
 {
@@ -17,6 +19,9 @@ public:
     Desktop& operator=(const Desktop&) = delete;
 
     void pollEvents() const;
+    [[nodiscard]] const Keyboard& getKeyboard() const { return keyboard; }
+    void clearPressedKeys() { keyboard.clearPressed(); }
+    [[nodiscard]] bool focused() const;
     [[nodiscard]] bool shouldClose() const;
     void clearCloseRequest() const;
     [[nodiscard]] bool isFullscreen() const;
@@ -46,6 +51,7 @@ private:
         ~Lifetime();
     };
 
+    Keyboard keyboard;
     Lifetime lifetime;
     ImFont* codeFont = nullptr;
     int windowX = 0;

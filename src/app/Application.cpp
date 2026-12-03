@@ -111,11 +111,15 @@ void runApplication()
     };
     const auto renderPreview = [&](const PreviewInput input) -> unsigned
     {
+        playback.setKeyboard(desktop.getKeyboard().snapshot());
         const auto& frame = playback.prepareFrame(input, desktop.getTime());
         if (input.width <= 0 || input.height <= 0)
             return 0;
         if (renderer->render(input.width, input.height, frame, !playback.getPaused()))
+        {
             playback.advanceFrame();
+            desktop.clearPressedKeys();
+        }
         return renderer->getTexture();
     };
     const auto channelPreview = [&](const project::ProjectChannel& channel) -> unsigned
@@ -178,6 +182,8 @@ void runApplication()
     while (true)
     {
         desktop.pollEvents();
+        if (!desktop.focused())
+            playback.finishDrag();
         if (std::exchange(toggleFullscreen, false))
         {
             desktop.toggleFullscreen();

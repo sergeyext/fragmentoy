@@ -172,6 +172,8 @@ render::ImageProject ProjectSession::prepareRenderProject() const
                 const auto asset = assets::resolveChannelAsset(selection, getCatalog(), path);
                 channel = assets::decodeChannel(asset, selection.sampler.flipY);
             }
+            if (selection.source == project::ChannelSource::Keyboard)
+                channel.keyboard = true;
             if (selection.source == project::ChannelSource::Buffer)
                 channel.buffer = selection.buffer;
             channel.filter = static_cast<render::ImageChannel::Filter>(selection.sampler.filter);

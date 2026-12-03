@@ -104,8 +104,15 @@ static void drawChannelSourceTabs(
                     ImGui::CloseCurrentPopup();
                 }
             }
-            if (source == project::ChannelSource::Keyboard)
-                ImGui::TextDisabled("Keyboard input is unavailable.");
+            if (ImGui::Selectable("Keyboard", source == project::ChannelSource::Keyboard))
+            {
+                channel.source = project::ChannelSource::Keyboard;
+                channel.assetId.clear();
+                channel.assetPath.clear();
+                channel.buffer = -1;
+                compilePending = true;
+                ImGui::CloseCurrentPopup();
+            }
         }
         ImGui::EndChild();
         ImGui::EndTabItem();
@@ -166,17 +173,17 @@ void drawChannelCards(
             const ImVec2 uv1 = flipPreview ? ImVec2(1, 0) : ImVec2(1, 1);
             draw->AddImage(static_cast<ImTextureID>(texture), start, end, uv0, uv1);
         }
+        if (channel.source == project::ChannelSource::Keyboard)
+            draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), "Keyboard");
         draw->AddRect(start, end, IM_COL32(88, 103, 122, 255), 4.0f);
         ImGui::Text("iChannel%d", i);
-        if (channel.source == project::ChannelSource::Keyboard || channel.source == project::ChannelSource::Volume)
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip(
-                    "Unsupported %s channel",
-                    channel.source == project::ChannelSource::Keyboard ? "keyboard" : "volume");
+        if (channel.source == project::ChannelSource::Volume && ImGui::IsItemHovered())
+            ImGui::SetTooltip("Unsupported volume channel");
         if (ImGui::BeginPopup("Channel settings"))
         {
             ImGui::Text("iChannel%d", i);
-            ImGui::BeginDisabled(channel.source == project::ChannelSource::None);
+            ImGui::BeginDisabled(channel.source == project::ChannelSource::None ||
+                                 channel.source == project::ChannelSource::Keyboard);
             ImGui::SetNextItemWidth(100);
             int filter = static_cast<int>(channel.sampler.filter);
             if (ImGui::Combo("Filter", &filter, "Nearest\0Linear\0Mipmap\0"))

@@ -25,6 +25,7 @@ public:
     void togglePause(double now);
     void finishDrag();
     void advanceFrame();
+    void setKeyboard(const decltype(render::ImageFrame::keyboard)& keyboard);
 
     [[nodiscard]] const render::ImageFrame& prepareFrame(PreviewInput input, double now);
     [[nodiscard]] const render::ImageFrame& getFrame() const;

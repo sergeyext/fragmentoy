@@ -36,6 +36,13 @@ void Playback::togglePause(const double now)
 void Playback::finishDrag()
 {
     dragging = false;
+    frame.mouse[2] = -std::abs(frame.mouse[2]);
+    frame.mouse[3] = -std::abs(frame.mouse[3]);
+}
+
+void Playback::setKeyboard(const decltype(render::ImageFrame::keyboard)& keyboard)
+{
+    frame.keyboard = keyboard;
 }
 
 void Playback::advanceFrame()

@@ -34,9 +34,10 @@ Save As updates relative paths to keep pointing to the same assets.
 An object channel may contain a `sampler` object with `filter` set to
 `nearest`, `linear`, or `mipmap`, `wrap` set to `repeat` or `clamp`,
 and `flipY` set to a boolean. Omitted fields default to `linear`,
-`repeat`, and `true`. Volume and keyboard channels are reserved for future
-runtime support. They are retained when a project is opened and saved, and
-produce a warning in stderr. Non-default flip settings for source types
+`repeat`, and `true`. Volume channels are reserved for future runtime support. They are retained
+when a project is opened and saved, and produce a warning in stderr. Keyboard
+channels use nearest filtering and clamp-to-edge at runtime while preserving
+the saved sampler preferences. Non-default flip settings for source types
 without flip support also produce a warning.
 
 ## Example project
