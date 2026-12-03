@@ -43,7 +43,6 @@ struct WorkspaceFrame
 {
     const std::vector<assets::ChannelAsset>& assets;
     std::size_t catalogSize;
-    const std::filesystem::path& projectPath;
     std::string& diagnostic;
     std::vector<render::ShaderDiagnostic>& shaderDiagnostics;
     double compileDuration;
@@ -59,7 +58,6 @@ struct WorkspaceFrame
     bool& compilePending;
     bool& toggleFullscreen;
     std::function<bool(bool)> save;
-    std::function<bool()> isDirty;
     std::function<unsigned(app::PreviewInput)> renderPreview;
     std::function<unsigned(const project::ProjectChannel&)> channelPreview;
     std::function<unsigned(std::size_t)> catalogPreview;

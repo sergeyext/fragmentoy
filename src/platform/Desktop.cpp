@@ -177,6 +177,17 @@ void Desktop::toggleFullscreen()
     }
 }
 
+void Desktop::setProjectTitle(const std::filesystem::path& path, const bool dirty)
+{
+    const auto name = path.empty() ? std::string("Untitled") : project::pathUtf8(path.filename());
+    const auto title = name + (dirty ? " *" : "") + " - Fragmentoy";
+    if (title != windowTitle)
+    {
+        glfwSetWindowTitle(lifetime.window.get(), title.c_str());
+        windowTitle = title;
+    }
+}
+
 ImFont* Desktop::getCodeFont() const
 {
     return codeFont;

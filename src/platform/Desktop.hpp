@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <string>
 
 #include <GLFW/glfw3.h>
 #include <imgui.h>
@@ -26,6 +27,7 @@ public:
     void clearCloseRequest() const;
     [[nodiscard]] bool isFullscreen() const;
     void toggleFullscreen();
+    void setProjectTitle(const std::filesystem::path& path, bool dirty);
 
     [[nodiscard]] ImFont* getCodeFont() const;
     [[nodiscard]] std::filesystem::path chooseProjectPath(bool save, const std::filesystem::path& currentPath) const;
@@ -54,6 +56,7 @@ private:
     Keyboard keyboard;
     Lifetime lifetime;
     ImFont* codeFont = nullptr;
+    std::string windowTitle;
     int windowX = 0;
     int windowY = 0;
     int windowWidth = 0;

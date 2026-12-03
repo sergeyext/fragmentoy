@@ -5,8 +5,6 @@
 
 #include <imgui.h>
 
-#include "project/ProjectPaths.hpp"
-
 #include "Workspace.hpp"
 
 
@@ -30,7 +28,6 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     auto& showError = frame.actions.showError;
     auto& projectErrorOpen = frame.actions.projectErrorOpen;
     const auto& projectError = frame.projectError;
-    const auto& projectPath = frame.projectPath;
     const auto& fullscreen = frame.fullscreen;
     auto& save = frame.save;
     const auto* viewport = ImGui::GetMainViewport();
@@ -64,8 +61,6 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                 save(true);
             ImGui::EndMenu();
         }
-        const auto name = projectPath.empty() ? std::string("Untitled") : project::pathUtf8(projectPath.filename());
-        ImGui::Text("%s%s", name.c_str(), !frame.isDirty() ? "" : " *");
         ImGui::EndMenuBar();
     }
     if (showConfirm)

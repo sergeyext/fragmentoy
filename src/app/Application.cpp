@@ -150,7 +150,6 @@ void runApplication()
     ui::WorkspaceFrame frame {
         .assets = session.getAssets(),
         .catalogSize = session.getCatalog().size(),
-        .projectPath = session.getPath(),
         .diagnostic = diagnostic,
         .shaderDiagnostics = shaderDiagnostics,
         .compileDuration = compileDuration,
@@ -166,7 +165,6 @@ void runApplication()
         .compilePending = compilePending,
         .toggleFullscreen = toggleFullscreen,
         .save = save,
-        .isDirty = [&] { return session.isDirty(); },
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },
@@ -252,6 +250,7 @@ void runApplication()
         frame.compileDuration = compileDuration;
         frame.compileFlashSuccess = compileFlashSuccess;
         workspace.drawFrame(frame);
+        desktop.setProjectTitle(session.getPath(), session.isDirty());
         desktop.present();
     }
 }
