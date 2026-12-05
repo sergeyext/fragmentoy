@@ -19,3 +19,6 @@
 [submodule "third_party/glew-cmake"]
 	path = third_party/glew-cmake
 	url = https://github.com/Perlmint/glew-cmake.git
+[submodule "third_party/cxxmcp"]
+	path = third_party/cxxmcp
+	url = https://github.com/caomengxuan666/cxxmcp.git
