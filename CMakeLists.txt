@@ -26,6 +26,7 @@ set(NFD_INSTALL OFF CACHE BOOL "" FORCE)
 set(glew-cmake_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(glew-cmake_BUILD_STATIC ON CACHE BOOL "" FORCE)
 set(ONLY_LIBS ON CACHE BOOL "" FORCE)
+set(CXXMCP_ENABLE_HTTP ON CACHE BOOL "" FORCE)
 set(CXXMCP_BUILD_SDK OFF CACHE BOOL "" FORCE)
 set(CXXMCP_BUILD_CLIENT OFF CACHE BOOL "" FORCE)
 set(CXXMCP_BUILD_SERVER ON CACHE BOOL "" FORCE)
@@ -35,7 +36,7 @@ add_subdirectory(third_party/glfw EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/glew-cmake EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
-add_subdirectory(third_party/cxxmcp EXCLUDE_FROM_ALL)
+add_subdirectory(third_party/cxxmcp EXCLUDE_FROM_ALL SYSTEM)
 if(BUILD_TESTING)
     add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
 endif()
@@ -95,6 +96,7 @@ set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRende
 add_executable(fragmentoy
     main.cpp
     src/app/Application.cpp
+    src/mcp/Service.cpp
     src/app/Playback.cpp
     src/app/ProjectSession.cpp
     src/platform/ChannelThumbnails.cpp
@@ -136,6 +138,12 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp src/mcp/Service.cpp)
+    target_include_directories(fragmentoy_mcp_tests PRIVATE src)
+    target_link_libraries(fragmentoy_mcp_tests PRIVATE cxxmcp::server GTest::gtest_main)
+    add_test(NAME fragmentoy_mcp_tests COMMAND fragmentoy_mcp_tests)
+    set_tests_properties(fragmentoy_mcp_tests PROPERTIES TIMEOUT 15)
+
     add_executable(fragmentoy_keyboard_tests tests/KeyboardTest.cpp tests/PlaybackInputTest.cpp src/app/Playback.cpp)
     target_include_directories(fragmentoy_keyboard_tests PRIVATE src)
     target_link_libraries(fragmentoy_keyboard_tests PRIVATE glfw GTest::gtest_main)

@@ -19,6 +19,7 @@ These are responsibilities within the executable. Introduce files and targets as
 | Persistence | Maps versioned JSON and project-relative paths to the core model. Resolves stable asset IDs through a separate catalog and decodes media into CPU pixels with dimensions and format. |
 | Rendering | Consumes project values, decoded pixels and frame inputs. Owns programs, samplers, textures and framebuffers. Has no dependency on persistence or UI. |
 | UI | Presents and edits the application’s authored state, including source that fails compilation. Reports preview bounds and borrows the Image texture for display. |
+| MCP | Optional inbound local adapter. SDK request threads do not own or mutate application state; project, UI, playback, renderer and GL operations remain on the main thread. |
 | Platform and main | Own GLFW, the window, context and event loop. Main wires the concrete dependencies. ImGui backend integration owns its own GL objects. |
 
 Use one GL context on the main thread. Make the context current before initializing GLEW, the renderer and the ImGui GL backend. Lay out the preview before sizing its target. Keep the displayed texture valid until ImGui submits its draw data. On shutdown or partial initialization failure, release backend and renderer resources with the context current, then destroy the window and terminate GLFW. Use move-only RAII for owned GL objects.

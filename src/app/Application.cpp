@@ -9,6 +9,7 @@
 
 #include "app/Playback.hpp"
 #include "app/ProjectSession.hpp"
+#include "mcp/Service.hpp"
 #include "platform/ChannelThumbnails.hpp"
 #include "platform/Desktop.hpp"
 #include "render/ImageRenderer.hpp"
@@ -19,7 +20,7 @@
 
 namespace app
 {
-void runApplication(const char* projectPath)
+void runApplication(const char* projectPath, const int mcpPort, const std::string& mcpToken)
 {
     platform::Desktop desktop(ui::codeFontSize);
     auto renderer = std::make_unique<render::ImageRenderer>();
@@ -41,6 +42,10 @@ void runApplication(const char* projectPath)
     bool compileFlashSuccess = false;
     double saveFlashUntil = 0;
     bool toggleFullscreen = false;
+
+    std::unique_ptr<mcp::Service> service;
+    if (mcpPort != 0)
+        service = std::make_unique<mcp::Service>(mcpPort, mcpToken);
 
     const auto reportProjectError = [&](const std::exception& error)
     {
