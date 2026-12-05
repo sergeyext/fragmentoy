@@ -3,12 +3,14 @@
 #include <iostream>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "app/Playback.hpp"
 #include "app/ProjectSession.hpp"
+#include "mcp/Dispatcher.hpp"
 #include "mcp/Service.hpp"
 #include "platform/ChannelThumbnails.hpp"
 #include "platform/Desktop.hpp"
@@ -43,9 +45,10 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
     double saveFlashUntil = 0;
     bool toggleFullscreen = false;
 
+    mcp::Dispatcher dispatcher;
     std::unique_ptr<mcp::Service> service;
     if (mcpPort != 0)
-        service = std::make_unique<mcp::Service>(mcpPort, mcpToken);
+        service = std::make_unique<mcp::Service>(mcpPort, mcpToken, dispatcher);
 
     const auto reportProjectError = [&](const std::exception& error)
     {
@@ -221,6 +224,14 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             session.create();
             resetForProject();
         }
+        dispatcher.drain([&](const mcp::Command command) -> std::string
+        {
+            if (actions.confirmAction != ui::ProjectAction::None || actions.showConfirm || actions.projectErrorOpen)
+                throw std::runtime_error("Application has a modal operation in progress");
+            if (command == mcp::Command::Status)
+                return "Fragmentoy is running";
+            throw std::runtime_error("Unknown command");
+        });
         if (std::exchange(compilePending, false))
         {
             const auto started = desktop.getTime();

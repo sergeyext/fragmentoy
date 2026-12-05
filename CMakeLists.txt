@@ -96,6 +96,7 @@ set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRende
 add_executable(fragmentoy
     main.cpp
     src/app/Application.cpp
+    src/mcp/Dispatcher.cpp
     src/mcp/Service.cpp
     src/app/Playback.cpp
     src/app/ProjectSession.cpp
@@ -138,7 +139,7 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp src/mcp/Service.cpp)
+    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp)
     target_include_directories(fragmentoy_mcp_tests PRIVATE src)
     target_link_libraries(fragmentoy_mcp_tests PRIVATE cxxmcp::server GTest::gtest_main)
     add_test(NAME fragmentoy_mcp_tests COMMAND fragmentoy_mcp_tests)

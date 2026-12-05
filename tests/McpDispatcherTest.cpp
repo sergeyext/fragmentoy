@@ -1,0 +1,81 @@
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include "mcp/Dispatcher.hpp"
+
+using namespace std::chrono_literals;
+
+TEST(McpDispatcherTest, ExecutesOnDrainingThreadAndReturnsResult)
+{
+    mcp::Dispatcher queue(4);
+    auto future = std::async(std::launch::async, [&] { return queue.submit(mcp::Command::Status, 2s); });
+    while (queue.pending() == 0) std::this_thread::yield();
+    const auto thread = std::this_thread::get_id();
+    queue.drain([&](mcp::Command) { EXPECT_EQ(std::this_thread::get_id(), thread); return std::string("done"); });
+    EXPECT_EQ(future.get().value, "done");
+}
+
+TEST(McpDispatcherTest, QueueFullAndShutdownResolveWaiters)
+{
+    mcp::Dispatcher queue(1);
+    auto first = std::async(std::launch::async, [&] { return queue.submit(mcp::Command::Status, 2s); });
+    while (queue.pending() == 0) std::this_thread::yield();
+    EXPECT_FALSE(queue.submit(mcp::Command::Status, 2s).error.empty());
+    queue.shutdown();
+    EXPECT_FALSE(first.get().error.empty());
+    EXPECT_FALSE(queue.submit(mcp::Command::Status, 2s).error.empty());
+}
+
+TEST(McpDispatcherTest, ExpiredAndCancelledCommandsDoNotExecute)
+{
+    mcp::Dispatcher queue(2);
+    auto timed = std::async(std::launch::async, [&] { return queue.submit(mcp::Command::Status, 10ms); });
+    EXPECT_FALSE(timed.get().error.empty());
+    std::atomic_bool cancelled = false;
+    auto stopped = std::async(std::launch::async, [&] { return queue.submit(mcp::Command::Status, 2s, [&] { return cancelled.load(); }); });
+    while (queue.pending() == 0) std::this_thread::yield();
+    cancelled = true;
+    EXPECT_FALSE(stopped.get().error.empty());
+    int count = 0;
+    queue.drain([&](mcp::Command) { ++count; return std::string(); });
+    EXPECT_EQ(count, 0);
+}
+
+TEST(McpDispatcherTest, PreservesOrderingAndPropagatesErrors)
+{
+    mcp::Dispatcher queue(2);
+    auto a = std::async(std::launch::async, [&] { return queue.submit(mcp::Command::Status, 2s); });
+    while (queue.pending() < 1) std::this_thread::yield();
+    auto b = std::async(std::launch::async, [&] { return queue.submit(mcp::Command::Status, 2s); });
+    while (queue.pending() < 2) std::this_thread::yield();
+    int count = 0;
+    queue.drain([&](mcp::Command) -> std::string { if (++count == 1) return "first"; throw std::runtime_error("bad"); });
+    EXPECT_EQ(a.get().value, "first");
+    EXPECT_EQ(b.get().error, "bad");
+}
+
+TEST(McpDispatcherTest, RunningRequestCanTimeOutWithoutBlockingOtherSubmissions)
+{
+    mcp::Dispatcher queue(2);
+    auto request = std::async(std::launch::async, [&] { return queue.submit(mcp::Command::Status, 40ms); });
+    while (queue.pending() == 0) std::this_thread::yield();
+    std::promise<void> started;
+    std::promise<void> release;
+    auto gate = release.get_future();
+    auto drainer = std::async(std::launch::async, [&] {
+        queue.drain([&](mcp::Command) { started.set_value(); gate.wait(); return std::string("finished"); });
+    });
+    started.get_future().wait();
+    EXPECT_EQ(request.get().error, "Request started; outcome is unknown");
+    auto second = std::async(std::launch::async, [&] { return queue.submit(mcp::Command::Status, 1s); });
+    while (queue.pending() == 0) std::this_thread::yield();
+    queue.shutdown();
+    EXPECT_FALSE(second.get().error.empty());
+    release.set_value();
+    drainer.get();
+}

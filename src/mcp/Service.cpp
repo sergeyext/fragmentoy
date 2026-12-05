@@ -5,12 +5,13 @@
 
 #include <cxxmcp/server/http_transport.hpp>
 
+#include "Dispatcher.hpp"
 #include "Service.hpp"
 
 
 namespace mcp
 {
-Service::Service(const int port, const std::string& token)
+Service::Service(const int port, const std::string& token, Dispatcher& dispatcher) : dispatcher(dispatcher)
 {
     if (token.empty())
         throw std::invalid_argument("FRAGMENTOY_MCP_TOKEN must be set when MCP is enabled");
@@ -25,16 +26,23 @@ Service::Service(const int port, const std::string& token)
     protocol::ToolDefinition smoke;
     smoke.name = "fragmentoy_status";
     smoke.description = "Check that Fragmentoy is running";
-    smoke.input_schema = {{"type", "object"}};
+    smoke.input_schema = {{"type", "object"}, {"additionalProperties", false}};
     auto http = std::make_unique<server::HttpTransport>(std::move(options));
     transport = http.get();
     auto result = server::ServerBuilder()
         .name("Fragmentoy")
         .version("1.0")
         .with_transport(std::move(http))
-        .add_tool(std::move(smoke), [](const server::ToolContext&) -> core::Result<protocol::ToolResult>
+        .add_tool(std::move(smoke), [&dispatcher](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {
-            return protocol::ToolResult::text("Fragmentoy is running");
+            if (!context.arguments.is_object() || !context.arguments.empty())
+                return protocol::ToolResult::error_text("fragmentoy_status takes no arguments");
+            const auto token = context.cancellation;
+            auto result = dispatcher.submit(Command::Status, std::chrono::seconds(5),
+                [token] { return token.cancelled(); });
+            if (!result.error.empty())
+                return protocol::ToolResult::error_text(std::move(result.error));
+            return protocol::ToolResult::text(std::move(result.value));
         })
         .build();
     if (!result)
@@ -57,6 +65,7 @@ void Service::stop()
 {
     if (worker.joinable())
     {
+        dispatcher.shutdown();
         // The SDK stop can precede listen; wait for bind success or failure first.
         transport->wait_until_ready();
         server->stop();
