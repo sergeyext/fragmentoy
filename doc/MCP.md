@@ -1,0 +1,52 @@
+# Local MCP access
+
+MCP is disabled by default. Start Fragmentoy with a bearer token in its environment:
+
+```sh
+export FRAGMENTOY_MCP_TOKEN='replace-with-a-private-random-token'
+./fragmentoy --mcp
+```
+
+The endpoint is `http://127.0.0.1:8765/mcp`; use `--mcp-port 9000` to choose another port. The token must be a nonempty valid bearer token and is required on every HTTP request. Keep it private and out of project files, command history and version control. A port conflict is reported on standard error while the editor continues running. Stop the server by closing Fragmentoy.
+
+For Codex CLI, make the same token available in Codex's environment and register the HTTP endpoint:
+
+```sh
+codex mcp add fragmentoy --url http://127.0.0.1:8765/mcp --bearer-token-env-var FRAGMENTOY_MCP_TOKEN
+```
+
+Run the command in the environment where Codex is configured; the token itself is not stored in the command. Restart or start a Codex session with the environment variable set. Port overrides must match the URL. The endpoint accepts the configured IPv4 Host and rejects browser origins.
+
+## Tools
+
+- `open_project(path, discard_unsaved=false)` opens an absolute native project path. Unsaved edits are refused unless discard is true. Opening does not imply successful shader compilation.
+- `save_project(path?)` saves to the current file, or to the supplied absolute path. An unnamed project requires a path.
+- `get_project()` returns `project` in native version 2 format, plus `path` and `dirty`. It includes unsaved edits.
+- `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, or `bufferA` through `bufferD` pass. It does not compile or save.
+- `compile()` returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. A shader error is a successful tool response with `success: false`; authored source and the last working preview remain available.
+- `fragmentoy_status()` is a read-only connectivity check.
+
+Project operations return `success`, `path` and `dirty`; invalid arguments, absent passes, dirty refusal, I/O errors and busy or shutting-down application state are tool errors. Requests wait up to five seconds; a cancelled or expired queued request will not run. If a request has already started when its wait ends, its outcome is unknown and it may complete.
+
+A typical session opens an absolute project path, reads `get_project`, replaces Image source with `set_shader_code`, calls `compile`, checks its result, and calls `save_project` after a successful edit. Use a separate Save As path if the original should be retained.
+
+## Smoke check
+
+On a machine with a working desktop and OpenGL context, run:
+
+```sh
+python3 tests/mcp_smoke.py cmake-build-debug/fragmentoy
+```
+
+The script starts a disposable GUI instance with a temporary token and port, uses temporary project files, exercises authentication and the editing workflow, and terminates the instance. It is a small HTTP protocol smoke client; it does not replace the CTest suite, visual editor checks, or checks with an actual MCP SDK client. Its process termination does not test graceful window-close shutdown.
+
+## Verification record
+
+On Linux, the commands below passed with a desktop and GL context available:
+
+```sh
+ctest --test-dir cmake-build-debug --output-on-failure
+python3 tests/mcp_smoke.py cmake-build-debug/fragmentoy
+```
+
+CTest passed 5/5 tests, including GPU tests. A separate temporary cxxmcp SDK `ClientPeer` session initialized, listed tools and completed save, open, edit, compile, save and reopen, including dirty refusal, failed compilation and explicit discard. A controlled service/dispatcher harness also verified an HTTP cancellation while a request was queued and a queued request resolved during service shutdown. Those two temporary harnesses are not part of the repeatable smoke script. Codex-specific interaction, interactive visual editor behavior and Windows were not verified in that run.
