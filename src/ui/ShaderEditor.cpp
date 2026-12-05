@@ -64,6 +64,17 @@ void Workspace::resetEditors()
     sourceChanged = false;
 }
 
+void Workspace::syncEditor(const int index)
+{
+    assert(index >= 0 && index < 6);
+    if (index == 0)
+        editors[index].SetText(project.image.source);
+    else if (index == 5)
+        editors[index].SetText(*project.common);
+    else
+        editors[index].SetText(project.buffers[index - 1]->source);
+}
+
 void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, const float horizontalMargin)
 {
     assert(viewport != nullptr);

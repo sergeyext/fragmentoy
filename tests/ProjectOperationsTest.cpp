@@ -4,6 +4,7 @@
 #include <cxxmcp/protocol/tool.hpp>
 #include "app/ProjectOperations.hpp"
 #include "app/ProjectSession.hpp"
+#include "project/ProjectFile.hpp"
 
 namespace fs = std::filesystem;
 
@@ -95,4 +96,39 @@ TEST(ProjectOperationsTest, SaveWithoutPathAcceptsExistingRelativeSessionPath)
     EXPECT_FALSE(session.isDirty());
     EXPECT_THROW(app::saveProject(session, relative), std::runtime_error);
     fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SetShaderSourceRequiresExistingPass)
+{
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto& project = session.getProject();
+    app::setShaderSource(project, "image", "new image");
+    EXPECT_EQ(project.image.source, "new image");
+    EXPECT_THROW(app::setShaderSource(project, "common", "bad"), std::runtime_error);
+    EXPECT_THROW(app::setShaderSource(project, "bufferA", "bad"), std::runtime_error);
+    EXPECT_THROW(app::setShaderSource(project, "unknown", "bad"), std::runtime_error);
+    EXPECT_FALSE(project.common.has_value());
+    EXPECT_FALSE(project.buffers[0].has_value());
+    project.common = "common";
+    project.buffers[0].emplace();
+    app::setShaderSource(project, "common", "new common");
+    app::setShaderSource(project, "bufferA", "new buffer");
+    EXPECT_EQ(*project.common, "new common");
+    EXPECT_EQ(project.buffers[0]->source, "new buffer");
+}
+
+TEST(ProjectOperationsTest, SnapshotUsesNativeFormatAndIncludesUnsavedChanges)
+{
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto& project = session.getProject();
+    project.image.source = "unsaved shader";
+    project.metadata.title = "unsaved title";
+    project.image.channels[1].source = project::ChannelSource::Keyboard;
+    auto json = mcp::protocol::Json::parse(project::serializeProject(project));
+    EXPECT_EQ(json["format"], "fragmentoy");
+    EXPECT_EQ(json["version"], 2);
+    EXPECT_EQ(json["metadata"]["title"], "unsaved title");
+    EXPECT_EQ(json["passes"]["image"]["source"], "unsaved shader");
+    EXPECT_EQ(json["passes"]["image"]["channels"][1]["type"], "keyboard");
+    EXPECT_TRUE(session.isDirty());
 }

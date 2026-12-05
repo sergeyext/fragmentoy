@@ -81,6 +81,7 @@ class Workspace
 public:
     Workspace(project::Project& authoredProject, ImFont* editorFont);
     void resetEditors();
+    void syncEditor(int index);
     void drawFrame(WorkspaceFrame& frame);
 
 private:

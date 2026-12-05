@@ -506,6 +506,15 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
     }
 }
 
+std::string serializeProject(const Project& project)
+{
+    try { return writeProject(project).dump(2) + "\n"; }
+    catch (const Json::exception& error)
+    {
+        throw std::runtime_error("Cannot encode project JSON: " + std::string(error.what()));
+    }
+}
+
 void saveProject(const std::filesystem::path& path, const Project& project)
 {
     try

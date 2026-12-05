@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -15,6 +16,7 @@
 #include "mcp/Service.hpp"
 #include "platform/ChannelThumbnails.hpp"
 #include "platform/Desktop.hpp"
+#include "project/ProjectFile.hpp"
 #include "render/ImageRenderer.hpp"
 #include "ui/Workspace.hpp"
 
@@ -231,17 +233,47 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
                 throw std::runtime_error("Application has a modal operation in progress");
             if (command.type == mcp::Command::Status)
                 return std::string("Fragmentoy is running");
-            const auto path = std::filesystem::path(std::u8string(command.path.begin(), command.path.end()));
-            if (command.type == mcp::Command::Open)
+            mcp::DispatchResult result;
+            if (command.type == mcp::Command::GetProject)
+                result.value = project::serializeProject(session.getProject());
+            else if (command.type == mcp::Command::SetShaderCode)
             {
-                openProject(session, path, command.discardUnsaved);
-                resetForProject();
+                const auto index = setShaderSource(session.getProject(), command.pass, command.code);
+                workspace.syncEditor(index);
+                diagnostic.clear();
+                shaderDiagnostics.clear();
+                compileCurrent = false;
+                compilePending = false;
+                shortcutCompilePending = false;
             }
-            else if (command.type == mcp::Command::Save)
-                saveProject(session, path);
+            else if (command.type == mcp::Command::Compile)
+            {
+                const auto started = desktop.getTime();
+                result.success = compile();
+                compileDuration = desktop.getTime() - started;
+                compileCurrent = true;
+                compilePending = false;
+                shortcutCompilePending = false;
+                result.value = diagnostic;
+                constexpr std::array<const char*, 6> names {
+                    "image", "bufferA", "bufferB", "bufferC", "bufferD", "common"};
+                for (const auto& item : shaderDiagnostics)
+                    result.diagnostics.push_back(
+                        {names[static_cast<std::size_t>(item.source)], item.line, item.column, item.message});
+            }
+            else if (command.type == mcp::Command::Open || command.type == mcp::Command::Save)
+            {
+                const auto path = std::filesystem::path(std::u8string(command.path.begin(), command.path.end()));
+                if (command.type == mcp::Command::Open)
+                {
+                    openProject(session, path, command.discardUnsaved);
+                    resetForProject();
+                }
+                else
+                    saveProject(session, path);
+            }
             else
                 throw std::runtime_error("Unknown command");
-            mcp::DispatchResult result;
             const auto pathBytes = session.getPath().generic_u8string();
             result.path.assign(pathBytes.begin(), pathBytes.end());
             result.dirty = session.isDirty();

@@ -9,23 +9,35 @@
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace mcp
 {
 struct Command
 {
-    enum Type { Status, Open, Save } type;
+    enum Type { Status, Open, Save, GetProject, SetShaderCode, Compile } type;
     std::string path;
+    std::string pass;
+    std::string code;
     bool discardUnsaved = false;
     Command(Type type) : type(type) {}
 };
 
 struct DispatchResult
 {
+    struct Diagnostic
+    {
+        std::string source;
+        std::size_t line = 0;
+        std::size_t column = 0;
+        std::string message;
+    };
     std::string value;
     std::string error;
     std::string path;
     bool dirty = false;
+    bool success = false;
+    std::vector<Diagnostic> diagnostics;
     DispatchResult() = default;
     DispatchResult(std::string value) : value(std::move(value)) {}
     DispatchResult(std::string value, std::string error) : value(std::move(value)), error(std::move(error)) {}

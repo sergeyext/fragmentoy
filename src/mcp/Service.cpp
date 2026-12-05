@@ -37,6 +37,19 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     save.description = "Save the project, optionally to an absolute path";
     save.input_schema = {{"type", "object"}, {"properties", {{"path", {{"type", "string"}}}}},
         {"additionalProperties", false}};
+    protocol::ToolDefinition getProject;
+    getProject.name = "get_project";
+    getProject.description = "Read the authored project, including unsaved changes";
+    getProject.input_schema = {{"type", "object"}, {"additionalProperties", false}};
+    protocol::ToolDefinition setShader;
+    setShader.name = "set_shader_code";
+    setShader.description = "Replace the source of an existing shader pass";
+    setShader.input_schema = {{"type", "object"}, {"properties", {{"pass", {{"type", "string"}}},
+        {"code", {{"type", "string"}}}}}, {"required", {"pass", "code"}}, {"additionalProperties", false}};
+    protocol::ToolDefinition compile;
+    compile.name = "compile";
+    compile.description = "Compile the authored shader and return diagnostics";
+    compile.input_schema = {{"type", "object"}, {"additionalProperties", false}};
     const auto dispatch = [&dispatcher](Command command, const server::ToolContext& context)
     {
         const auto token = context.cancellation;
@@ -95,6 +108,47 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
                     return protocol::ToolResult::error_text("Project path must be a nonempty absolute UTF-8 path");
             }
             return projectResult(dispatch(std::move(command), context));
+        })
+        .add_tool(std::move(getProject), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
+        {
+            if (!context.arguments.is_object() || !context.arguments.empty())
+                return protocol::ToolResult::error_text("get_project takes no arguments");
+            auto result = dispatch(Command::GetProject, context);
+            if (!result.error.empty())
+                return protocol::ToolResult::error_text(std::move(result.error));
+            protocol::Json state = {{"project", protocol::Json::parse(result.value)},
+                {"path", result.path}, {"dirty", result.dirty}};
+            auto response = protocol::ToolResult::text(state.dump());
+            response.structured_content = std::move(state);
+            return response;
+        })
+        .add_tool(std::move(setShader), [dispatch, projectResult](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
+        {
+            const auto& args = context.arguments;
+            if (!args.is_object() || args.size() != 2 || !args.contains("pass") || !args["pass"].is_string() ||
+                !args.contains("code") || !args["code"].is_string())
+                return protocol::ToolResult::error_text("Expected pass and code strings");
+            Command command = Command::SetShaderCode;
+            command.pass = args["pass"].get<std::string>();
+            command.code = args["code"].get<std::string>();
+            return projectResult(dispatch(std::move(command), context));
+        })
+        .add_tool(std::move(compile), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
+        {
+            if (!context.arguments.is_object() || !context.arguments.empty())
+                return protocol::ToolResult::error_text("compile takes no arguments");
+            auto result = dispatch(Command::Compile, context);
+            if (!result.error.empty())
+                return protocol::ToolResult::error_text(std::move(result.error));
+            protocol::Json diagnostics = protocol::Json::array();
+            for (const auto& item : result.diagnostics)
+                diagnostics.push_back({{"source", item.source}, {"line", item.line},
+                    {"column", item.column}, {"message", item.message}});
+            protocol::Json state = {{"success", result.success}, {"raw_diagnostic", result.value},
+                {"diagnostics", std::move(diagnostics)}};
+            auto response = protocol::ToolResult::text(state.dump());
+            response.structured_content = std::move(state);
+            return response;
         })
         .build();
     if (!result)

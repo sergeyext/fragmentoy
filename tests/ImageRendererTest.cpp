@@ -640,3 +640,16 @@ void mainImage(out vec4 color, in vec2 p) {
     EXPECT_NEAR(texturePixel(renderer.getTexture())[3], 1.0f, 1.0f / 255.0f);
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
+
+TEST_F(ImageRendererTest, SourceOnlyCompilePublishesNewPixelAndRetainsLastSuccess)
+{
+    ImageRenderer renderer;
+    std::array<ImageChannel, 4> channels{};
+    std::string error;
+    ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = vec4(1, 0, 0, 1); }", channels, error));
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+    ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = vec4(0, 1, 0, 1); }", channels, error));
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 255, 0, 255}));
+    EXPECT_FALSE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { broken }", channels, error));
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 255, 0, 255}));
+}
