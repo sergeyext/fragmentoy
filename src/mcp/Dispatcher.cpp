@@ -8,7 +8,7 @@ namespace mcp
 {
 struct Dispatcher::Request
 {
-    Command command;
+    Command command = Command::Status;
     std::chrono::steady_clock::time_point deadline;
     std::function<bool()> cancelled;
     DispatchResult result;
@@ -47,7 +47,7 @@ DispatchResult Dispatcher::submit(const Command command, const std::chrono::mill
     return request->result;
 }
 
-void Dispatcher::drain(const std::function<std::string(Command)>& execute)
+void Dispatcher::drain(const std::function<DispatchResult(Command)>& execute)
 {
     // Bound work per frame even if producers keep adding requests while draining.
     const auto limit = pending();
@@ -71,7 +71,7 @@ void Dispatcher::drain(const std::function<std::string(Command)>& execute)
             request->running = true;
         }
         DispatchResult result;
-        try { result.value = execute(request->command); }
+        try { result = execute(request->command); }
         catch (const std::exception& error) { result.error = error.what(); }
         catch (...) { result.error = "Unknown application error"; }
         {

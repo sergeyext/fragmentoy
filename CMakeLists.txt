@@ -37,6 +37,11 @@ add_subdirectory(third_party/glew-cmake EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/cxxmcp EXCLUDE_FROM_ALL SYSTEM)
+# Both copies report JSON 3.12 but have incompatible internal layouts. Use the
+# project's pinned headers everywhere in the executable, including the SDK.
+target_include_directories(mcp_core BEFORE INTERFACE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/include>")
+target_include_directories(mcp_protocol BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/include")
+target_include_directories(mcp_server BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/include")
 if(BUILD_TESTING)
     add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
 endif()
@@ -96,6 +101,7 @@ set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRende
 add_executable(fragmentoy
     main.cpp
     src/app/Application.cpp
+    src/app/ProjectOperations.cpp
     src/mcp/Dispatcher.cpp
     src/mcp/Service.cpp
     src/app/Playback.cpp
@@ -154,7 +160,10 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)
 
-    add_executable(fragmentoy_project_tests tests/ProjectFileTest.cpp)
+    add_executable(fragmentoy_project_tests tests/ProjectFileTest.cpp tests/ProjectOperationsTest.cpp src/app/ProjectOperations.cpp src/app/ProjectSession.cpp src/assets/ChannelAssets.cpp)
+    target_include_directories(fragmentoy_project_tests PRIVATE src)
+    target_compile_definitions(fragmentoy_project_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
+    target_link_libraries(fragmentoy_project_tests PRIVATE stb cxxmcp::server)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)
 

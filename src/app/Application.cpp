@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "app/Playback.hpp"
+#include "app/ProjectOperations.hpp"
 #include "app/ProjectSession.hpp"
 #include "mcp/Dispatcher.hpp"
 #include "mcp/Service.hpp"
@@ -66,7 +67,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
                 : session.getPath();
             if (path.empty())
                 return false;
-            session.save(path);
+            saveProject(session, path, false);
             return true;
         }
         catch (const std::exception& error)
@@ -82,7 +83,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             const auto path = desktop.chooseProjectPath(false, session.getPath());
             if (path.empty())
                 return false;
-            session.open(path);
+            openProject(session, path, true, false);
             return true;
         }
         catch (const std::exception& error)
@@ -224,13 +225,27 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             session.create();
             resetForProject();
         }
-        dispatcher.drain([&](const mcp::Command command) -> std::string
+        dispatcher.drain([&](const mcp::Command command) -> mcp::DispatchResult
         {
             if (actions.confirmAction != ui::ProjectAction::None || actions.showConfirm || actions.projectErrorOpen)
                 throw std::runtime_error("Application has a modal operation in progress");
-            if (command == mcp::Command::Status)
-                return "Fragmentoy is running";
-            throw std::runtime_error("Unknown command");
+            if (command.type == mcp::Command::Status)
+                return std::string("Fragmentoy is running");
+            const auto path = std::filesystem::path(std::u8string(command.path.begin(), command.path.end()));
+            if (command.type == mcp::Command::Open)
+            {
+                openProject(session, path, command.discardUnsaved);
+                resetForProject();
+            }
+            else if (command.type == mcp::Command::Save)
+                saveProject(session, path);
+            else
+                throw std::runtime_error("Unknown command");
+            mcp::DispatchResult result;
+            const auto pathBytes = session.getPath().generic_u8string();
+            result.path.assign(pathBytes.begin(), pathBytes.end());
+            result.dirty = session.isDirty();
+            return result;
         });
         if (std::exchange(compilePending, false))
         {
