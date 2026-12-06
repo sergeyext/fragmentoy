@@ -22,3 +22,6 @@
 [submodule "third_party/cxxmcp"]
 	path = third_party/cxxmcp
 	url = https://github.com/sergeyext/cxxmcp.git
+[submodule "third_party/libgit2"]
+	path = third_party/libgit2
+	url = https://github.com/libgit2/libgit2.git
