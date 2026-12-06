@@ -2,14 +2,17 @@
 
 A Fragmentoy project is a UTF-8 JSON file with the suggested extension
 `.fragmentoy.json`. Use the File menu to create, open, or save it.
-The root object contains `format`
-equal to `"fragmentoy"`, the integer `version` equal to `2`, and `passes`.
-Fragmentoy also reads version 1 files, assigning empty metadata, and writes
-version 2 when they are saved.
+The root object contains `format` equal to `"fragmentoy"`, the integer
+`version` equal to `3`, and `passes`. Earlier versions are not supported.
 `passes.image` is required. `passes.common` and `passes.bufferA` through
 `passes.bufferD` are optional. Their presence enables the corresponding
-source. Common contains a `source` string. Each rendering pass contains a
-`source` string and exactly four entries in `channels`.
+source. Each pass has a `sourceFile` field containing a UTF-8 path relative
+to the project file's directory. Rendering passes also contain exactly four
+entries in `channels`. Source paths must be distinct from one another and
+from the project file. The default names are `image.glsl`, `common.glsl`,
+and `buffer-a.glsl` through `buffer-d.glsl`. Saving writes the source files
+alongside the project or at their specified relative paths. Save As copies
+sources to those paths relative to the new project directory.
 
 The optional `metadata` object has string fields `title`, `author`,
 `description`, and `createdDate`. Omitted fields default to empty strings.
@@ -45,7 +48,7 @@ without flip support also produce a warning.
 ```json
 {
   "format": "fragmentoy",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "title": "Example",
     "author": "Artist",
@@ -54,7 +57,7 @@ without flip support also produce a warning.
   },
   "passes": {
     "image": {
-      "source": "void mainImage(out vec4 color, in vec2 p) { color = texture(iChannel0, p / iResolution.xy); }",
+      "sourceFile": "image.glsl",
       "channels": [
         {"type": "buffer", "buffer": "A", "sampler": {"filter": "linear", "wrap": "clamp", "flipY": true}},
         {"type": "texture2d", "asset": {"path": "textures/image.png"}},
@@ -62,9 +65,9 @@ without flip support also produce a warning.
         null
       ]
     },
-    "common": {"source": "// Shared GLSL"},
+    "common": {"sourceFile": "common.glsl"},
     "bufferA": {
-      "source": "void mainImage(out vec4 color, in vec2 p) { color = vec4(1.0); }",
+      "sourceFile": "buffer-a.glsl",
       "channels": [null, null, null, null]
     }
   }

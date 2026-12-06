@@ -113,13 +113,14 @@ TEST_F(ProjectFileTest, ReadsDefaultsAndRejectsInvalidDocuments)
 {
     const auto path = directory / "input.json";
     const std::string valid =
-        R"({"format":"fragmentoy","version":1,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})";
+        R"({"format":"fragmentoy","version":3,"passes":{"image":{"sourceFile":"image.glsl","channels":[null,null,null,null]}}})";
+    write(directory / "image.glsl", "x");
     write(path, valid);
     std::vector<std::string> warnings;
     EXPECT_NO_THROW(project::loadProject(path, warnings));
     write(path,
-          R"({"format":"fragmentoy","version":1,)"
-          R"("passes":{"image":{"source":"x","channels":[{"type":"texture2d",)"
+          R"({"format":"fragmentoy","version":3,)"
+          R"("passes":{"image":{"sourceFile":"image.glsl","channels":[{"type":"texture2d",)"
           R"("asset":{"path":"../foo.png"}},null,null,null]}}})");
     const auto defaults = project::loadProject(path, warnings);
     EXPECT_EQ(defaults.image.channels[0].sampler.filter, project::ProjectSampler::Filter::Linear);
@@ -127,28 +128,28 @@ TEST_F(ProjectFileTest, ReadsDefaultsAndRejectsInvalidDocuments)
     EXPECT_TRUE(defaults.image.channels[0].sampler.flipY);
     const std::vector<std::string> invalid = {
         "{",
-        R"({"format":"fragmentoy","version":3,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})",
-        R"({"format":"wrong","version":1,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,"passes":{"image":{"source":"x","channels":[null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,"passes":{"image":{"source":1,"channels":[null,null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,)"
-        R"("passes":{"image":{"source":"x","channels":[{"type":"buffer","buffer":"A"},null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,)"
-        R"("passes":{"image":{"source":"x","channels":[{"type":"texture2d",)"
+        R"({"format":"fragmentoy","version":1,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})",
+        R"({"format":"wrong","version":3,"passes":{"image":{"sourceFile":"image.glsl","channels":[null,null,null,null]}}})",
+        R"({"format":"fragmentoy","version":3,"passes":{"image":{"sourceFile":"image.glsl","channels":[null,null,null]}}})",
+        R"({"format":"fragmentoy","version":3,"passes":{"image":{"sourceFile":1,"channels":[null,null,null,null]}}})",
+        R"({"format":"fragmentoy","version":3,)"
+        R"("passes":{"image":{"sourceFile":"image.glsl","channels":[{"type":"buffer","buffer":"A"},null,null,null]}}})",
+        R"({"format":"fragmentoy","version":3,)"
+        R"("passes":{"image":{"sourceFile":"image.glsl","channels":[{"type":"texture2d",)"
         R"("asset":{"path":"/tmp/image.png"}},null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,)"
-        R"("passes":{"image":{"source":"x","channels":[{"type":"unknown"},null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,)"
-        R"("passes":{"image":{"source":"x","channels":[{"type":"texture2d",)"
+        R"({"format":"fragmentoy","version":3,)"
+        R"("passes":{"image":{"sourceFile":"image.glsl","channels":[{"type":"unknown"},null,null,null]}}})",
+        R"({"format":"fragmentoy","version":3,)"
+        R"("passes":{"image":{"sourceFile":"image.glsl","channels":[{"type":"texture2d",)"
         R"("asset":{"id":"first","id":"second"}},null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,)"
-        R"("passes":{"image":{"source":"x","channels":[{"type":"texture2d",)"
+        R"({"format":"fragmentoy","version":3,)"
+        R"("passes":{"image":{"sourceFile":"image.glsl","channels":[{"type":"texture2d",)"
         R"("asset":{"id":"a","path":"a.png"}},null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,)"
-        R"("passes":{"image":{"source":"x","channels":[{"type":"keyboard",)"
+        R"({"format":"fragmentoy","version":3,)"
+        R"("passes":{"image":{"sourceFile":"image.glsl","channels":[{"type":"keyboard",)"
         R"("sampler":{"filter":"invalid"}},null,null,null]}}})",
-        R"({"format":"fragmentoy","version":1,"version":1,)"
-        R"("passes":{"image":{"source":"x","channels":[null,null,null,null]}}})"
+        R"({"format":"fragmentoy","version":3,"version":3,)"
+        R"("passes":{"image":{"sourceFile":"image.glsl","channels":[null,null,null,null]}}})"
     };
     for (const auto& contents : invalid)
     {
@@ -159,7 +160,7 @@ TEST_F(ProjectFileTest, ReadsDefaultsAndRejectsInvalidDocuments)
     }
 }
 
-TEST_F(ProjectFileTest, MetadataRoundTripsInVersionTwo)
+TEST_F(ProjectFileTest, MetadataRoundTripsInVersionThree)
 {
     project::Project project;
     project.image.source = "unfinished GLSL";
@@ -171,35 +172,28 @@ TEST_F(ProjectFileTest, MetadataRoundTripsInVersionTwo)
     project.metadata.createdDate = "2024-02-29";
     const auto path = directory / "metadata.json";
     ASSERT_NO_THROW(project::saveProject(path, project));
-    EXPECT_TRUE(std::regex_search(read(path), std::regex(R"("version"\s*:\s*2\b)")));
+    EXPECT_TRUE(std::regex_search(read(path), std::regex(R"("version"\s*:\s*3\b)")));
     std::vector<std::string> warnings;
     EXPECT_EQ(project::loadProject(path, warnings), project);
     EXPECT_TRUE(warnings.empty());
 }
 
-TEST_F(ProjectFileTest, VersionOneAndMissingVersionTwoMetadataDefaultToEmpty)
+TEST_F(ProjectFileTest, RejectsOldVersionsAndLoadsOptionalMetadata)
 {
-    const auto path = directory / "old.json";
+    const auto path = directory / "project.json";
     std::vector<std::string> warnings;
     for (const int version : { 1, 2 })
     {
-        write(path,
-              "{\"format\":\"fragmentoy\",\"version\":" + std::to_string(version) +
-                  R"(,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})");
-        const auto loaded = project::loadProject(path, warnings);
-        EXPECT_TRUE(loaded.metadata.title.empty());
-        EXPECT_TRUE(loaded.metadata.author.empty());
-        EXPECT_TRUE(loaded.metadata.description.empty());
-        EXPECT_TRUE(loaded.metadata.createdDate.empty());
+        write(path, "{\"format\":\"fragmentoy\",\"version\":" + std::to_string(version) +
+                        R"(,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})");
+        EXPECT_THROW(project::loadProject(path, warnings), std::runtime_error);
     }
-    write(path,
-          R"({"format":"fragmentoy","version":2,"metadata":{"title":"Title"},)"
-          R"("passes":{"image":{"source":"x","channels":[null,null,null,null]}}})");
-    const auto partial = project::loadProject(path, warnings);
-    EXPECT_EQ(partial.metadata.title, "Title");
-    EXPECT_TRUE(partial.metadata.author.empty());
-    EXPECT_TRUE(partial.metadata.description.empty());
-    EXPECT_TRUE(partial.metadata.createdDate.empty());
+    write(directory / "image.glsl", "x");
+    write(path, R"({"format":"fragmentoy","version":3,"metadata":{"title":"Title"},)"
+                R"("passes":{"image":{"sourceFile":"image.glsl","channels":[null,null,null,null]}}})");
+    const auto loaded = project::loadProject(path, warnings);
+    EXPECT_EQ(loaded.metadata.title, "Title");
+    EXPECT_TRUE(loaded.metadata.author.empty());
 }
 
 TEST_F(ProjectFileTest, RejectsInvalidMetadataOnLoadAndSave)
@@ -221,8 +215,9 @@ TEST_F(ProjectFileTest, RejectsInvalidMetadataOnLoadAndSave)
     {
         SCOPED_TRACE(metadata);
         write(path,
-              "{\"format\":\"fragmentoy\",\"version\":2," + metadata +
-                  R"(,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})");
+              "{\"format\":\"fragmentoy\",\"version\":3," + metadata +
+                  R"(,"passes":{"image":{"sourceFile":"image.glsl","channels":[null,null,null,null]}}})");
+        write(directory / "image.glsl", "x");
         std::vector<std::string> warnings;
         EXPECT_ANY_THROW(project::loadProject(path, warnings));
     }
@@ -247,4 +242,51 @@ TEST_F(ProjectFileTest, FailedSavePreservesExistingDestination)
     invalid.image.channels[0].assetPath = "/tmp/absolute.png";
     EXPECT_ANY_THROW(project::saveProject(path, invalid));
     EXPECT_EQ(read(path), "original bytes");
+}
+
+TEST_F(ProjectFileTest, StoresSourcesInSeparateFiles)
+{
+    project::Project project;
+    project.image.source = "image source\n";
+    project.common = "common source\n";
+    project.buffers[0].emplace();
+    project.buffers[0]->source = "buffer source\n";
+    const auto path = directory / "project.json";
+    ASSERT_NO_THROW(project::saveProject(path, project));
+    EXPECT_EQ(read(directory / "image.glsl"), "image source\n");
+    EXPECT_EQ(read(directory / "common.glsl"), "common source\n");
+    EXPECT_EQ(read(directory / "buffer-a.glsl"), "buffer source\n");
+    EXPECT_EQ(read(path).find("image source"), std::string::npos);
+    std::vector<std::string> warnings;
+    EXPECT_EQ(project::loadProject(path, warnings), project);
+}
+
+TEST_F(ProjectFileTest, PreservesCustomSourcePathsAndReportsMissingSource)
+{
+    project::Project project;
+    project.image.source = "custom source";
+    project.sourceFiles[0] = "shaders/custom.glsl";
+    const auto path = directory / "project.json";
+    ASSERT_NO_THROW(project::saveProject(path, project));
+    EXPECT_EQ(read(directory / "shaders/custom.glsl"), "custom source");
+    std::vector<std::string> warnings;
+    EXPECT_EQ(project::loadProject(path, warnings), project);
+    fs::remove(directory / "shaders/custom.glsl");
+    EXPECT_THROW(project::loadProject(path, warnings), std::runtime_error);
+}
+
+TEST_F(ProjectFileTest, SaveAsCopiesCustomSourcesToNewDirectory)
+{
+    project::Project project;
+    project.image.source = "original";
+    project.sourceFiles[0] = "shaders/image.glsl";
+    const auto original = directory / "original";
+    const auto copy = directory / "copy";
+    fs::create_directory(original);
+    fs::create_directory(copy);
+    project::saveProject(original / "project.json", project);
+    project.image.source = "modified";
+    project::saveProject(copy / "project.json", project);
+    EXPECT_EQ(read(original / "shaders/image.glsl"), "original");
+    EXPECT_EQ(read(copy / "shaders/image.glsl"), "modified");
 }

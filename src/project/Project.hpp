@@ -60,6 +60,8 @@ struct ProjectMetadata
 struct Project
 {
     ProjectMetadata metadata;
+    std::array<std::string, 6> sourceFiles { "image.glsl", "common.glsl", "buffer-a.glsl",
+                                             "buffer-b.glsl", "buffer-c.glsl", "buffer-d.glsl" };
     std::optional<std::string> common;
     std::array<std::optional<ProjectPass>, 4> buffers {};
     ProjectPass image;

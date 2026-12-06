@@ -15,11 +15,12 @@
 #define NOMINMAX
 #include <windows.h>
 #else
-#include <fcntl.h>
 #include <unistd.h>
 #endif
 
 #include <nlohmann/json.hpp>
+
+#include "ProjectPaths.hpp"
 
 #include "ProjectFile.hpp"
 
@@ -496,7 +497,41 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
             });
         if (file.bad())
             throw std::runtime_error("Cannot read project file: " + path.string());
+        if (!root.contains("version") || root["version"] != 3)
+            invalid("$.version", "unsupported project version");
+        if (!root.contains("passes") || !root["passes"].is_object())
+            invalid("$.passes", "expected object");
+        static constexpr std::array<const char*, 6> names { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD" };
+        std::array<std::string, 6> sourceFiles { "image.glsl", "common.glsl", "buffer-a.glsl",
+                                                  "buffer-b.glsl", "buffer-c.glsl", "buffer-d.glsl" };
+        std::set<std::filesystem::path> usedPaths;
+        for (std::size_t i = 0; i < names.size(); ++i)
+        {
+            auto it = root["passes"].find(names[i]);
+            if (it == root["passes"].end())
+                continue;
+            const auto where = std::string("$.passes.") + names[i];
+            if (!it->is_object() || it->contains("source"))
+                invalid(where, "expected sourceFile");
+            const auto sourceFile = stringValue(required(*it, "sourceFile", where), where + ".sourceFile");
+            validatePath(sourceFile, where + ".sourceFile");
+            const auto sourcePath = (path.parent_path() / utf8Path(sourceFile)).lexically_normal();
+            if (!usedPaths.insert(std::filesystem::absolute(sourcePath)).second ||
+                std::filesystem::absolute(sourcePath) == std::filesystem::absolute(path).lexically_normal())
+                invalid(where + ".sourceFile", "source paths must be distinct from each other and the project file");
+            std::ifstream source(sourcePath, std::ios::binary);
+            if (!source)
+                throw std::runtime_error("Cannot open shader source: " + sourcePath.string());
+            std::string contents((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
+            if (source.bad())
+                throw std::runtime_error("Cannot read shader source: " + sourcePath.string());
+            sourceFiles[i] = sourceFile;
+            it->erase("sourceFile");
+            (*it)["source"] = std::move(contents);
+        }
+        root["version"] = 2;
         auto project = readProject(root, newWarnings);
+        project.sourceFiles = std::move(sourceFiles);
         warnings.insert(warnings.end(), newWarnings.begin(), newWarnings.end());
         return project;
     }
@@ -522,7 +557,38 @@ void saveProject(const std::filesystem::path& path, const Project& project)
         const auto root = writeProject(project);
         std::vector<std::string> ignored;
         static_cast<void>(readProject(root, ignored));
-        writeAtomically(path, root.dump(2) + "\n");
+        if (!path.parent_path().empty() && !std::filesystem::is_directory(path.parent_path()))
+            throw std::runtime_error("Project directory does not exist: " + path.parent_path().string());
+        auto stored = root;
+        stored["version"] = 3;
+        static constexpr std::array<const char*, 6> names { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD" };
+        std::set<std::filesystem::path> usedPaths;
+        for (std::size_t i = 0; i < names.size(); ++i)
+        {
+            auto it = stored["passes"].find(names[i]);
+            if (it == stored["passes"].end())
+                continue;
+            const auto& sourceFile = project.sourceFiles[i];
+            validatePath(sourceFile, std::string("$.passes.") + names[i] + ".sourceFile");
+            const auto sourcePath = (path.parent_path() / utf8Path(sourceFile)).lexically_normal();
+            if (!usedPaths.insert(std::filesystem::absolute(sourcePath)).second ||
+                std::filesystem::absolute(sourcePath) == std::filesystem::absolute(path).lexically_normal())
+                throw std::runtime_error("Shader source paths must be distinct from each other and the project file");
+            it->erase("source");
+            (*it)["sourceFile"] = sourceFile;
+        }
+        for (const auto* name : names)
+        {
+            const auto it = stored["passes"].find(name);
+            if (it != stored["passes"].end())
+            {
+                const auto sourcePath = path.parent_path() / utf8Path((*it)["sourceFile"].get<std::string>());
+                if (!sourcePath.parent_path().empty())
+                    std::filesystem::create_directories(sourcePath.parent_path());
+                writeAtomically(sourcePath, root["passes"][name]["source"].get<std::string>());
+            }
+        }
+        writeAtomically(path, stored.dump(2) + "\n");
     }
     catch (const Json::exception& error)
     {
