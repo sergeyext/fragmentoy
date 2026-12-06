@@ -1,3 +1,4 @@
+#include <cstring>
 #include <algorithm>
 #include <array>
 #include <string>
@@ -492,6 +493,53 @@ TEST_F(ImageRendererTest, SamplesImageAndCubeFaces)
     }
 }
 
+TEST_F(ImageRendererTest, UploadsPackedLogicalFormatsAndRestoresUnpackState)
+{
+    ImageRenderer renderer;
+    std::array<ImageChannel, 4> channels{};
+    auto& channel = channels[0];
+    channel.width = 3;
+    channel.height = 2;
+    channel.filter = ImageChannel::Filter::Nearest;
+    channel.format.channels = 1;
+    channel.pixels[0] = {10, 20, 30, 40, 50, 60};
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 7);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 1);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 2);
+    glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_TRUE);
+    std::string error;
+    const auto shader = "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec2(0.5, 0.75)); }";
+    ASSERT_TRUE(renderer.compile(shader, channels, error)) << error;
+    GLint state = 0;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &state); EXPECT_EQ(state, 8);
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &state); EXPECT_EQ(state, 7);
+    glGetIntegerv(GL_UNPACK_SKIP_ROWS, &state); EXPECT_EQ(state, 1);
+    glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &state); EXPECT_EQ(state, 2);
+    glGetIntegerv(GL_UNPACK_SWAP_BYTES, &state); EXPECT_EQ(state, GL_TRUE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{50, 0, 0, 255}));
+    channel.width = channel.height = 1;
+    channel.format.channels = 3;
+    channel.pixels[0] = {11, 22, 33};
+    ASSERT_TRUE(renderer.compile(shader, channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{11, 22, 33, 255}));
+    channel.format.channels = 2;
+    channel.format.componentType = render::PixelFormat::ComponentType::UInt16;
+    const std::array<std::uint16_t, 2> values = {65535, 32768};
+    channel.pixels[0].resize(sizeof(values));
+    std::memcpy(channel.pixels[0].data(), values.data(), sizeof(values));
+    ASSERT_TRUE(renderer.compile(shader, channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 128, 0, 255}));
+    channel.pixels[0].pop_back();
+    EXPECT_FALSE(renderer.compile(shader, channels, error));
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 128, 0, 255}));
+}
+
 TEST_F(ImageRendererTest, CubemapSamplerAlwaysClamps)
 {
     ImageRenderer renderer;
@@ -532,7 +580,8 @@ TEST(ChannelAssetsTest, BundledFilesDecode)
         {
             foundCube = true;
             for (const auto& face : channel.pixels)
-                EXPECT_EQ(face.size(), static_cast<std::size_t>(channel.width) * channel.height * 4);
+                EXPECT_EQ(face.size(), static_cast<std::size_t>(channel.width) * channel.height * channel.format.channels *
+                    (channel.format.componentType == render::PixelFormat::ComponentType::UInt16 ? 2 : 1));
         }
         else
         {

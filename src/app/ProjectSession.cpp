@@ -88,6 +88,11 @@ std::span<const assets::ChannelAsset> ProjectSession::getCatalog() const
     return std::span(assets).first(catalogSize);
 }
 
+void ProjectSession::setAssetDimensions(const std::size_t index, std::optional<std::array<int, 2>> dimensions)
+{
+    assets.at(index).dimensions = dimensions;
+}
+
 void ProjectSession::create()
 {
     auto candidate = project::Project {};

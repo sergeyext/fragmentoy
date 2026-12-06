@@ -1,0 +1,112 @@
+#include <cstring>
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+
+#include <gtest/gtest.h>
+#include <stb_image_write.h>
+
+#include "assets/ChannelAssets.hpp"
+
+TEST(ChannelAssets, ManifestProvidesLogicalFormats)
+{
+    const auto catalog = assets::channelAssets(FRAGMENTOY_RESOURCES);
+    const auto find = [&](const char* name) {
+        return std::ranges::find_if(catalog, [&](const auto& asset) { return asset.name == name; });
+    };
+    const auto pebbles = find("Pebbles");
+    ASSERT_NE(pebbles, catalog.end());
+    EXPECT_EQ(pebbles->format.channels, 1);
+    const auto image = assets::decodeChannel(*pebbles, false);
+    EXPECT_EQ(image.pixels[0].size(), static_cast<std::size_t>(image.width) * image.height);
+    const auto font = find("Font 1");
+    ASSERT_NE(font, catalog.end());
+    EXPECT_EQ(font->format.channels, 4);
+    const auto cube = find("Forest Blurred");
+    ASSERT_NE(cube, catalog.end());
+    EXPECT_TRUE(cube->cube);
+    EXPECT_EQ(cube->format.channels, 3);
+}
+
+TEST(ChannelAssets, RedComponentIsNotLuminance)
+{
+    const auto path = std::filesystem::temp_directory_path() / "fragmentoy-channel-red.png";
+    const unsigned char source[] = {10, 100, 200, 20, 110, 210, 30, 120, 220};
+    ASSERT_TRUE(stbi_write_png(path.string().c_str(), 3, 1, 3, source, 9));
+    assets::ChannelAsset asset{path, false};
+    asset.format.channels = 1;
+    const auto image = assets::decodeChannel(asset, false);
+    EXPECT_EQ(image.pixels[0], (std::vector<unsigned char>{10, 20, 30}));
+    std::filesystem::remove(path);
+}
+
+TEST(ChannelAssets, RejectsMissingManifestRecord)
+{
+    const auto root = std::filesystem::temp_directory_path() / "fragmentoy-channel-manifest-test";
+    std::filesystem::create_directories(root / "textures");
+    std::ofstream(root / "textures" / "missing.png") << "x";
+    std::ofstream(root / "assets.json") << R"({"textures":{},"cubemaps":{}})";
+    EXPECT_THROW(assets::channelAssets(root), std::runtime_error);
+    std::filesystem::remove_all(root);
+}
+
+TEST(ChannelAssets, PackedFormatsAndGrayscale)
+{
+    const auto path = std::filesystem::temp_directory_path() / "fragmentoy-channel-formats.png";
+    const unsigned char rgba[] = {1, 2, 3, 4, 10, 20, 30, 40, 100, 110, 120, 130};
+    ASSERT_TRUE(stbi_write_png(path.string().c_str(), 3, 1, 4, rgba, 12));
+    assets::ChannelAsset asset{path, false};
+    for (int channels = 1; channels <= 4; ++channels)
+    {
+        asset.format.channels = channels;
+        const auto image = assets::decodeChannel(asset, false);
+        ASSERT_EQ(image.pixels[0].size(), static_cast<std::size_t>(3 * channels));
+        for (int x = 0; x < 3; ++x)
+            for (int c = 0; c < channels; ++c)
+                EXPECT_EQ(image.pixels[0][x * channels + c], rgba[x * 4 + c]);
+    }
+    const unsigned char gray[] = {11, 120, 220};
+    ASSERT_TRUE(stbi_write_png(path.string().c_str(), 3, 1, 1, gray, 3));
+    asset.format.channels = 3;
+    auto image = assets::decodeChannel(asset, false);
+    EXPECT_EQ(image.pixels[0], (std::vector<unsigned char>{11, 11, 11, 120, 120, 120, 220, 220, 220}));
+    asset.format.componentType = render::PixelFormat::ComponentType::UInt16;
+    image = assets::decodeChannel(asset, false);
+    ASSERT_EQ(image.pixels[0].size(), 18);
+    std::uint16_t first = 0;
+    std::memcpy(&first, image.pixels[0].data(), sizeof(first));
+    EXPECT_EQ(first, 11 * 257);
+    std::filesystem::remove(path);
+}
+
+TEST(ChannelAssets, ValidatesCategoryAndMetadata)
+{
+    const auto root = std::filesystem::temp_directory_path() / "fragmentoy-channel-invalid-test";
+    std::filesystem::create_directories(root / "textures");
+    std::ofstream(root / "textures" / "same.png") << "x";
+    const auto check = [&](const char* json) {
+        std::ofstream(root / "assets.json") << json;
+        EXPECT_THROW(assets::channelAssets(root), std::runtime_error);
+    };
+    check(R"({"textures":{},"cubemaps":{"same":{"name":"Cube","channels":3,"componentType":"uint8"}}})");
+    check(R"({"textures":{"same":{"name":"Bad","channels":0,"componentType":"uint8"}}})");
+    check(R"({"textures":{"same":{"name":"Bad","channels":3,"componentType":"float"}}})");
+    check(R"({"textures":{"same":{"name":"","channels":3,"componentType":"uint8"}}})");
+    std::filesystem::remove_all(root);
+}
+
+TEST(ChannelAssets, NativeSixteenBitComponentsArePreserved)
+{
+    const unsigned char png[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,3,0,0,0,1,16,0,0,0,0,110,27,151,43,0,0,0,15,73,68,65,84,120,156,99,16,50,89,125,246,223,29,0,9,98,3,153,252,167,22,82,0,0,0,0,73,69,78,68,174,66,96,130};
+    const auto path = std::filesystem::temp_directory_path() / "fragmentoy-channel-16.png";
+    { std::ofstream file(path, std::ios::binary); file.write(reinterpret_cast<const char*>(png), sizeof(png)); }
+    assets::ChannelAsset asset{path, false};
+    asset.format.channels = 1;
+    asset.format.componentType = render::PixelFormat::ComponentType::UInt16;
+    const auto image = assets::decodeChannel(asset, false);
+    ASSERT_EQ(image.pixels[0].size(), 6);
+    std::array<std::uint16_t, 3> values{};
+    std::memcpy(values.data(), image.pixels[0].data(), 6);
+    EXPECT_EQ(values, (std::array<std::uint16_t, 3>{0x1234, 0xabcd, 0xfedc}));
+    std::filesystem::remove(path);
+}

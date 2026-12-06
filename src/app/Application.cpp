@@ -32,7 +32,9 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
     ProjectSession session(FRAGMENTOY_RESOURCES);
     if (projectPath != nullptr)
         session.open(projectPath);
-    platform::ChannelThumbnails thumbnails(session.getAssets());
+    platform::ChannelThumbnails thumbnails;
+    for (std::size_t i = 0; i < session.getAssets().size(); ++i)
+        session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
     ui::Workspace workspace(session.getProject(), desktop.getCodeFont());
     Playback playback(desktop.getTime());
     ui::WorkspaceActions actions;
@@ -98,8 +100,8 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
     {
         const auto catalogSize = session.getCatalog().size();
         thumbnails.truncate(catalogSize);
-        for (const auto& asset : std::span(session.getAssets()).subspan(catalogSize))
-            thumbnails.add(asset);
+        for (std::size_t i = catalogSize; i < session.getAssets().size(); ++i)
+            session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
         workspace.resetEditors();
         renderer = std::make_unique<render::ImageRenderer>();
         playback.resetForProject(desktop.getTime());

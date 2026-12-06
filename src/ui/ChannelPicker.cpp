@@ -22,24 +22,62 @@ static void drawChannelAssets(
     bool& compilePending)
 {
     const bool cube = source == project::ChannelSource::Cubemap;
-    constexpr ImVec2 previewSize(76, 56);
     const auto& style = ImGui::GetStyle();
     const float spacing = style.ItemSpacing.x;
-    const float cellWidth = previewSize.x + style.FramePadding.x * 2.0f + spacing;
-    const int columns = std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + spacing) / cellWidth));
+    const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    constexpr float initWidth = 230.0f;
+    const int columns = std::max(1, static_cast<int>((available + spacing) / (initWidth + spacing)));
+    assert(columns > 0);
+    const float width = std::max(1.0f, (available - spacing * (columns - 1)) / columns);
     int visible = 0;
     for (std::size_t i = 0; i < assets.size(); ++i)
     {
+        constexpr float height = 100.0f;
         const auto& asset = assets[i];
         if (asset.cube != cube)
             continue;
         ImGui::PushID(static_cast<int>(i));
         if (visible++ % columns != 0)
             ImGui::SameLine();
+        const auto start = ImGui::GetCursorScreenPos();
+        const ImVec2 end(start.x + width, start.y + height);
+        const bool selected = ImGui::InvisibleButton("asset", ImVec2(width, height));
+        const bool hovered = ImGui::IsItemHovered();
+        auto* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(start, end, ImGui::GetColorU32(ImGui::IsItemActive() ? ImGuiCol_HeaderActive :
+            hovered ? ImGuiCol_HeaderHovered : ImGuiCol_FrameBg), 4.0f);
+        draw->PushClipRect(start, end, true);
+        const float preview = std::min(80.0f, std::max(0.0f, width - 16.0f));
+        const ImVec2 previewStart(start.x + 8.0f, start.y + 10.0f);
         const auto texture = catalogPreview(i);
-        const bool selected = texture
-            ? ImGui::ImageButton("asset", static_cast<ImTextureID>(texture), previewSize)
-            : ImGui::Button("Unavailable", previewSize);
+        if (texture && preview > 0.0f)
+        {
+            float w = preview, h = preview;
+            if (asset.dimensions && (*asset.dimensions)[0] > 0 && (*asset.dimensions)[1] > 0)
+            {
+                const float ratio = static_cast<float>((*asset.dimensions)[0]) / (*asset.dimensions)[1];
+                if (ratio > 1.0f) h /= ratio; else w *= ratio;
+            }
+            const ImVec2 p(previewStart.x + (preview - w) / 2, previewStart.y + (preview - h) / 2);
+            draw->AddImage(static_cast<ImTextureID>(texture), p, ImVec2(p.x + w, p.y + h));
+        }
+        else
+            draw->AddText(previewStart, ImGui::GetColorU32(ImGuiCol_TextDisabled), "Unavailable");
+        const float textX = previewStart.x + preview + 8.0f;
+        const ImVec4 clip(textX, start.y, end.x - 4.0f, end.y);
+        if (clip.z > clip.x)
+        {
+            const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+            const std::string dimensions = asset.dimensions
+                ? std::to_string((*asset.dimensions)[0]) + " x " + std::to_string((*asset.dimensions)[1]) : "Unknown size";
+            const std::string format = asset.name.empty() ? "Unknown format" : std::to_string(asset.format.channels) +
+                " channels, " + (asset.format.componentType == render::PixelFormat::ComponentType::UInt16 ? "uint16" : "uint8");
+            draw->AddText(nullptr, 0, ImVec2(textX, start.y + 10), color,
+                asset.name.empty() ? "Unknown" : asset.name.c_str(), nullptr, 0, &clip);
+            draw->AddText(nullptr, 0, ImVec2(textX, start.y + 35), color, dimensions.c_str(), nullptr, 0, &clip);
+            draw->AddText(nullptr, 0, ImVec2(textX, start.y + 55), color, format.c_str(), nullptr, 0, &clip);
+        }
+        draw->PopClipRect();
         if (selected)
         {
             channel.source = source;
@@ -48,8 +86,8 @@ static void drawChannelAssets(
             channel.buffer = -1;
             compilePending = true;
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", project::pathUtf8(asset.path.filename()).c_str());
+        if (hovered)
+            ImGui::SetTooltip("%s", asset.name.c_str());
         ImGui::PopID();
     }
 }
@@ -159,6 +197,8 @@ static bool beginChannelSettingsPopup()
     ImGui::SetNextWindowSizeConstraints(minSize, maxSize);
     ImGui::SetNextWindowSize(
         ImVec2(std::min(386.0f, maxSize.x), std::min(298.0f, maxSize.y)), ImGuiCond_FirstUseEver);
+    // Explicitly allow all four borders and corners for this popup.
+    ImGui::SetNextWindowAllowResizeFlags(0xff);
 
     // BeginPopup always enables auto-resizing. Keep non-modal popup behavior but allow manual resizing.
     return ImGui::BeginPopupEx(ImGui::GetID("Channel settings"),

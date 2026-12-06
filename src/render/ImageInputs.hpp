@@ -13,6 +13,14 @@ namespace render
 inline constexpr int KeyboardWidth = 256;
 inline constexpr int KeyboardRows = 3;
 
+struct PixelFormat
+{
+    enum class ComponentType { UInt8, UInt16 };
+    int channels = 4;
+    ComponentType componentType = ComponentType::UInt8;
+};
+
+// Pixels are tightly packed, interleaved components in RGBA order; UInt16 is native endian.
 struct ImageChannel
 {
     enum class Filter
@@ -27,6 +35,7 @@ struct ImageChannel
     bool keyboard = false;
     int buffer = -1;
     int width = 0, height = 0;
+    PixelFormat format;
     std::array<std::vector<unsigned char>, 6> pixels;
 };
 

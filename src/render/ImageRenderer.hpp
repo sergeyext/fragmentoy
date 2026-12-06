@@ -62,7 +62,7 @@ private:
         ShaderSource passSource,
         std::vector<ShaderDiagnostic>* diagnostics);
 
-    bool createBuffer(int width, int height, Buffer& buffer);
+    bool createBuffer(int width, int height, Buffer& buffer) const;
     bool resize(int width, int height);
     void clearBuffers();
     void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame);

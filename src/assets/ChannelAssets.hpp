@@ -15,6 +15,9 @@ struct ChannelAsset
 {
     std::filesystem::path path;
     bool cube = false;
+    std::string name;
+    render::PixelFormat format;
+    std::optional<std::array<int, 2>> dimensions;
 };
 
 std::vector<ChannelAsset> channelAssets(const std::filesystem::path& root);

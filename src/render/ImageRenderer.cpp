@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <charconv>
+#include <limits>
 #include <regex>
 #include <sstream>
 #include <utility>
@@ -54,7 +55,7 @@ static void appendDiagnostics(
             (sourceId != 1 && sourceId != 2) || std::regex_search(message, warning))
             continue;
         const auto& authored = sourceId == 1 ? common : pass;
-        const auto lineCount = static_cast<std::size_t>(std::count(authored.begin(), authored.end(), '\n')) + 1;
+        const auto lineCount = static_cast<std::size_t>(std::ranges::count(authored, '\n')) + 1;
         if (sourceLine > lineCount)
             continue;
         const auto source = sourceId == 1 ? ShaderSource::Common : passSource;
@@ -97,7 +98,7 @@ ImageRenderer::ImageRenderer()
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    const unsigned char black[] = {0, 0, 0, 255};
+    static constexpr unsigned char black[] = {0, 0, 0, 255};
     glBindTexture(GL_TEXTURE_2D, fallback);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, black);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -294,10 +295,25 @@ bool ImageRenderer::compilePass(
             error = name + ": Invalid image dimensions";
             return false;
         }
+        if (c.width && (c.format.channels < 1 || c.format.channels > 4 ||
+            (c.format.componentType != PixelFormat::ComponentType::UInt8 &&
+             c.format.componentType != PixelFormat::ComponentType::UInt16)))
+        {
+            error = name + ": Invalid image format";
+            return false;
+        }
+        const auto bytesPerPixel = static_cast<std::size_t>(c.format.channels) *
+            (c.format.componentType == PixelFormat::ComponentType::UInt16 ? 2u : 1u);
+        if (c.width && (static_cast<std::size_t>(c.width) >
+            std::numeric_limits<std::size_t>::max() / static_cast<std::size_t>(c.height) / bytesPerPixel))
+        {
+            error = name + ": Invalid image dimensions";
+            return false;
+        }
         if (c.width)
             for (int f = 0; f < (c.cube ? 6 : 1); ++f)
                 if ((c.cube && c.width != c.height) ||
-                    c.pixels[f].size() != static_cast<size_t>(c.width) * c.height * 4)
+                    c.pixels[f].size() != static_cast<size_t>(c.width) * c.height * bytesPerPixel)
                 {
                     error = name + ": Invalid image pixels";
                     return false;
@@ -406,6 +422,19 @@ bool ImageRenderer::compilePass(
     while (glGetError() != GL_NO_ERROR)
     {
     }
+    GLint unpackBuffer = 0, alignment = 0, rowLength = 0, skipPixels = 0, skipRows = 0, swapBytes = 0;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+    glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels);
+    glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows);
+    glGetIntegerv(GL_UNPACK_SWAP_BYTES, &swapBytes);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
     std::array<unsigned, 4> uploaded{};
     std::array<unsigned, 4> samplers{};
     glGenSamplers(4, samplers.data());
@@ -416,19 +445,29 @@ bool ImageRenderer::compilePass(
             auto target = c.cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
             glGenTextures(1, &uploaded[i]);
             glBindTexture(target, uploaded[i]);
+            constexpr GLenum external[] = {GL_RED, GL_RG, GL_RGB, GL_RGBA};
+            constexpr GLint internal8[] = {GL_R8, GL_RG8, GL_RGB8, GL_RGBA8};
+            constexpr GLint internal16[] = {GL_R16, GL_RG16, GL_RGB16, GL_RGBA16};
+            const bool is16 = c.format.componentType == PixelFormat::ComponentType::UInt16;
             for (int f = 0; f < (c.cube ? 6 : 1); ++f)
                 glTexImage2D(c.cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + f : GL_TEXTURE_2D,
                              0,
-                             GL_RGBA8,
+                             is16 ? internal16[c.format.channels - 1] : internal8[c.format.channels - 1],
                              c.width,
                              c.height,
                              0,
-                             GL_RGBA,
-                             GL_UNSIGNED_BYTE,
+                             external[c.format.channels - 1],
+                             is16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE,
                              c.pixels[f].data());
             if (c.filter == ImageChannel::Filter::Mipmap)
                 glGenerateMipmap(target);
         }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
+    glPixelStorei(GL_UNPACK_SWAP_BYTES, swapBytes);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
     for (int i = 0; i < 4; ++i)
     {
         const auto& c = channels[i];
@@ -469,7 +508,7 @@ bool ImageRenderer::compilePass(
     return true;
 }
 
-bool ImageRenderer::createBuffer(int width, int height, Buffer& buffer)
+bool ImageRenderer::createBuffer(const int width, const int height, Buffer& buffer) const
 {
     while (glGetError() != GL_NO_ERROR)
     {
@@ -478,9 +517,9 @@ bool ImageRenderer::createBuffer(int width, int height, Buffer& buffer)
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    const float zero[] = {0, 0, 0, 0};
+    constexpr float zero[] = {0, 0, 0, 0};
     bool valid = true;
-    for (auto texture : buffer.textures)
+    for (const auto texture : buffer.textures)
     {
         glBindTexture(GL_TEXTURE_2D, texture);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
@@ -504,7 +543,7 @@ bool ImageRenderer::createBuffer(int width, int height, Buffer& buffer)
     return valid;
 }
 
-bool ImageRenderer::resize(int width, int height)
+bool ImageRenderer::resize(const int width, const int height)
 {
     int maxSize = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
@@ -553,14 +592,14 @@ void ImageRenderer::clearBuffers()
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    const float zero[] = {0, 0, 0, 0};
+    constexpr float zero[] = {0, 0, 0, 0};
     for (auto& buffer : buffers)
     {
         if (!buffer.textures[0])
             continue;
         buffer.current = 0;
         buffer.mipDirty = {true, true};
-        for (auto texture : buffer.textures)
+        for (const auto texture : buffer.textures)
         {
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
             glClearBufferfv(GL_COLOR, 0, zero);
@@ -629,7 +668,7 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-bool ImageRenderer::render(int width, int height, const ImageFrame& frame, bool advance)
+bool ImageRenderer::render(const int width, const int height, const ImageFrame& frame, const bool advance)
 {
     if (!passes[4].program || width <= 0 || height <= 0)
         return false;
@@ -694,7 +733,7 @@ unsigned ImageRenderer::getTexture() const
     return passes[4].program && targetWidth > 0 ? imageOutput : 0;
 }
 
-unsigned ImageRenderer::getBufferTexture(int index) const
+unsigned ImageRenderer::getBufferTexture(const int index) const
 {
     if (index < 0 || index >= 4 || !targetWidth || !passes[index].program)
         return 0;
