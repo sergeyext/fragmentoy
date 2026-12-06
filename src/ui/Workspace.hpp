@@ -94,6 +94,7 @@ private:
     std::array<TextEditor, 6> editors;
     int selected = 0;
     int requestedTab = -1;
+    float previewFraction = 0.5f;
     bool sourceChanged = false;
 };
 

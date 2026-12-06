@@ -42,7 +42,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, fullscreen ? 0.0f : ImGui::GetStyle().WindowBorderSize);
     if (fullscreen)
         ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 255));
-    const auto windowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+    constexpr auto windowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
     ImGui::Begin("Fragmentoy", nullptr, windowFlags | (fullscreen ? 0 : ImGuiWindowFlags_MenuBar));
     if (fullscreen)
         ImGui::PopStyleColor();
@@ -124,9 +124,25 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::End();
         return;
     }
-    drawPreviewColumn(frame, std::floor((available.x - columnGap) * 0.5f));
-    ImGui::SameLine(0, columnGap);
-
+    const float panelWidth = std::max(0.0f, available.x - columnGap);
+    const float minimumWidth = std::min(160.0f, panelWidth * 0.5f);
+    const float previewWidth = std::clamp(std::floor(panelWidth * previewFraction), minimumWidth, panelWidth - minimumWidth);
+    drawPreviewColumn(frame, previewWidth);
+    ImGui::SameLine(0, 0);
+    const ImVec2 splitterPos = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("Panel splitter", {columnGap, std::max(1.0f, available.y)});
+    const bool splitterHovered = ImGui::IsItemHovered();
+    const bool splitterActive = ImGui::IsItemActive();
+    if (splitterHovered || splitterActive)
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    if (splitterActive && panelWidth > 0.0f)
+        previewFraction = std::clamp((previewWidth + ImGui::GetIO().MouseDelta.x) / panelWidth,
+            minimumWidth / panelWidth, 1.0f - minimumWidth / panelWidth);
+    const ImU32 splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive :
+        splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator);
+    ImGui::GetWindowDrawList()->AddLine({splitterPos.x + columnGap * 0.5f, splitterPos.y},
+        {splitterPos.x + columnGap * 0.5f, splitterPos.y + available.y}, splitterColor);
+    ImGui::SameLine(0, 0);
     drawEditorColumn(frame, viewport, horizontalMargin);
     ImGui::End();
 }
