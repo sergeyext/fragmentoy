@@ -284,6 +284,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     ImGui::PopFont();
     if (ImGui::Button("Compile"))
         compilePending = true;
+    ImGui::SetItemTooltip("Alt+Enter");
     ImGui::SameLine();
     if (!frame.compileCurrent)
         ImGui::TextUnformatted("Edited");
