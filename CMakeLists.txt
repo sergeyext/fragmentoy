@@ -46,6 +46,29 @@ if(BUILD_TESTING)
     add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
 endif()
 
+# Local Git access only; keep libgit2's generic CMake options scoped to its subtree.
+block()
+    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+    set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+    set(BUILD_TESTS OFF)
+    set(BUILD_CLI OFF)
+    set(BUILD_EXAMPLES OFF)
+    set(USE_SSH OFF)
+    set(USE_HTTPS OFF)
+    set(USE_NTLMCLIENT OFF)
+    set(USE_BUNDLED_ZLIB ON)
+    set(REGEX_BACKEND builtin)
+    if(MSVC)
+        # Match the application's default dynamic MSVC runtime.
+        set(STATIC_CRT OFF)
+    endif()
+    add_subdirectory(third_party/libgit2 EXCLUDE_FROM_ALL SYSTEM)
+endblock()
+# The upstream package target includes the complete static archive, not just
+# the libgit2 object library. Its generated public headers are in the build tree.
+target_include_directories(libgit2package SYSTEM INTERFACE
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/third_party/libgit2/include>")
+
 add_library(imgui STATIC
     third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
     third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
@@ -114,7 +137,7 @@ add_executable(fragmentoy
     src/ui/Workspace.cpp
     ${fragmentoy_render_sources})
 target_compile_definitions(fragmentoy PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
-target_link_libraries(fragmentoy PRIVATE fragmentoy_project glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server)
+target_link_libraries(fragmentoy PRIVATE fragmentoy_project glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server libgit2package)
 if(WIN32)
     target_compile_definitions(fragmentoy PRIVATE NOMINMAX)
 endif()
