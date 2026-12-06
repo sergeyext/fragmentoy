@@ -32,6 +32,11 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     open.description = "Open an absolute project path";
     open.input_schema = {{"type", "object"}, {"properties", {{"path", {{"type", "string"}}},
         {"discard_unsaved", {{"type", "boolean"}}}}}, {"required", {"path"}}, {"additionalProperties", false}};
+    protocol::ToolDefinition reload;
+    reload.name = "reload_project";
+    reload.description = "Reload the current project and its shader files";
+    reload.input_schema = {{"type", "object"}, {"properties", {{"discard_unsaved", {{"type", "boolean"}}}}},
+        {"additionalProperties", false}};
     protocol::ToolDefinition save;
     save.name = "save_project";
     save.description = "Save the project, optionally to an absolute path";
@@ -91,6 +96,16 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             command.path = args["path"].get<std::string>();
             if (command.path.empty() || command.path.find('\0') != std::string::npos)
                 return protocol::ToolResult::error_text("Project path must be a nonempty absolute UTF-8 path");
+            command.discardUnsaved = args.value("discard_unsaved", false);
+            return projectResult(dispatch(std::move(command), context));
+        })
+        .add_tool(std::move(reload), [dispatch, projectResult](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
+        {
+            const auto& args = context.arguments;
+            if (!args.is_object() || args.size() > 1 || (args.size() == 1 &&
+                (!args.contains("discard_unsaved") || !args["discard_unsaved"].is_boolean())))
+                return protocol::ToolResult::error_text("Expected optional discard_unsaved boolean");
+            auto command = Command(Command::Type::Reload);
             command.discardUnsaved = args.value("discard_unsaved", false);
             return projectResult(dispatch(std::move(command), context));
         })

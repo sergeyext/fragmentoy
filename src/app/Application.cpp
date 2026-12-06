@@ -274,12 +274,16 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
                     result.diagnostics.push_back(
                         {names[static_cast<std::size_t>(item.source)], item.line, item.column, item.message});
             }
-            else if (command.type == mcp::Command::Type::Open || command.type == mcp::Command::Type::Save)
+            else if (command.type == mcp::Command::Type::Open || command.type == mcp::Command::Type::Reload ||
+                     command.type == mcp::Command::Type::Save)
             {
                 const auto path = std::filesystem::path(std::u8string(command.path.begin(), command.path.end()));
-                if (command.type == mcp::Command::Type::Open)
+                if (command.type == mcp::Command::Type::Open || command.type == mcp::Command::Type::Reload)
                 {
-                    openProject(session, path, command.discardUnsaved);
+                    if (command.type == mcp::Command::Type::Open)
+                        openProject(session, path, command.discardUnsaved);
+                    else
+                        reloadProject(session, command.discardUnsaved);
                     resetForProject();
                 }
                 else

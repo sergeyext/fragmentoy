@@ -48,6 +48,40 @@ TEST(ProjectOperationsTest, FailedOperationsPreserveSession)
     fs::remove_all(dir);
 }
 
+TEST(ProjectOperationsTest, ReloadUsesDiskAndPreservesDirtyStateOnFailure)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-reload-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    EXPECT_THROW(app::reloadProject(session, false), std::runtime_error);
+    session.getProject().image.source = "saved";
+    session.save(dir / "project.json");
+    { std::ofstream(dir / "image.glsl") << "external"; }
+    app::reloadProject(session, false);
+    EXPECT_EQ(session.getProject().image.source, "external");
+    EXPECT_FALSE(session.isDirty());
+    session.getProject().image.source = "unsaved";
+    { std::ofstream(dir / "image.glsl") << "new external"; }
+    EXPECT_THROW(app::reloadProject(session, false), std::runtime_error);
+    EXPECT_EQ(session.getProject().image.source, "unsaved");
+    EXPECT_TRUE(session.isDirty());
+    fs::remove(dir / "image.glsl");
+    EXPECT_THROW(app::reloadProject(session, true), std::runtime_error);
+    EXPECT_EQ(session.getProject().image.source, "unsaved");
+    EXPECT_EQ(session.getPath(), dir / "project.json");
+    EXPECT_TRUE(session.isDirty());
+    { std::ofstream(dir / "image.glsl") << "new external"; }
+    app::reloadProject(session, true);
+    EXPECT_EQ(session.getProject().image.source, "new external");
+    EXPECT_FALSE(session.isDirty());
+    { std::ofstream(dir / "project.json") << "invalid"; }
+    EXPECT_THROW(app::reloadProject(session, false), std::runtime_error);
+    EXPECT_EQ(session.getProject().image.source, "new external");
+    EXPECT_FALSE(session.isDirty());
+    fs::remove_all(dir);
+}
+
 TEST(ProjectOperationsTest, SaveKeyboardChannelWithSdkLinked)
 {
     // Exercise JSON code from both dependencies in the same executable.

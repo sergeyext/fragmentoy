@@ -19,6 +19,7 @@ struct Command
     {
         Status,
         Open,
+        Reload,
         Save,
         GetProject,
         SetShaderCode,

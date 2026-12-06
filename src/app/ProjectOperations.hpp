@@ -11,6 +11,7 @@ namespace app
 class ProjectSession;
 void openProject(ProjectSession& session, const std::filesystem::path& path, bool discardUnsaved,
     bool requireAbsolute = true);
+void reloadProject(ProjectSession& session, bool discardUnsaved);
 void saveProject(ProjectSession& session, const std::filesystem::path& path = {}, bool requireAbsolute = true);
 int setShaderSource(project::Project& project, std::string_view pass, std::string code);
 } // namespace app

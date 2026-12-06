@@ -67,8 +67,11 @@ def main():
         assert request("POST", extra={**headers, "Host": "invalid.example"})[0] == 403
         status, _, body = request("POST", {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         assert status == 200 and {t["name"] for t in json.loads(body)["result"]["tools"]} >= {
-            "open_project", "save_project", "get_project", "set_shader_code", "compile"}
+            "open_project", "reload_project", "save_project", "get_project", "set_shader_code", "compile"}
         call("save_project", error=True)
+        call("reload_project", error=True)
+        call("reload_project", {"discard_unsaved": "true"}, error=True)
+        call("reload_project", {"path": "/tmp/anything"}, error=True)
         with tempfile.TemporaryDirectory(prefix="fragmentoy-mcp-") as directory:
             path = str(Path(directory) / "проект.json")
             copy = str(Path(directory) / "copy.json")
@@ -90,6 +93,25 @@ def main():
             call("set_shader_code", {"pass": "common", "code": "x"}, error=True)
             call("open_project", {"path": copy, "discard_unsaved": True})
             assert call("get_project")["structuredContent"]["project"]["passes"]["image"]["source"] == code
+            manifest = json.loads(Path(copy).read_text())
+            source_path = Path(copy).parent / manifest["passes"]["image"]["sourceFile"]
+            source_path.write_text(bad)
+            call("reload_project")
+            assert not call("compile")["structuredContent"]["success"]
+            external = "void mainImage(out vec4 c, in vec2 p) { c=vec4(1); }"
+            source_path.write_text(external)
+            manifest["metadata"]["title"] = "external title"
+            Path(copy).write_text(json.dumps(manifest))
+            call("reload_project")
+            snapshot = call("get_project")["structuredContent"]
+            assert snapshot["project"]["passes"]["image"]["source"] == external
+            assert snapshot["project"]["metadata"]["title"] == "external title" and not snapshot["dirty"]
+            assert call("compile")["structuredContent"]["success"]
+            call("set_shader_code", {"pass": "image", "code": code})
+            call("reload_project", error=True)
+            assert call("get_project")["structuredContent"]["project"]["passes"]["image"]["source"] == code
+            call("reload_project", {"discard_unsaved": True})
+            assert call("get_project")["structuredContent"]["project"]["passes"]["image"]["source"] == external
         print("MCP HTTP smoke passed: authentication, workflow, errors and dirty discard")
     finally:
         process.terminate()

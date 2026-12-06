@@ -36,8 +36,16 @@ void openProject(ProjectSession& session, const std::filesystem::path& path, con
     if (requireAbsolute && !path.is_absolute())
         throw std::runtime_error("Project path must be absolute");
     if (session.isDirty() && !discardUnsaved)
-        throw std::runtime_error("Project has unsaved changes; set discard_unsaved to true to open another project");
+        throw std::runtime_error("Project has unsaved changes; set discard_unsaved to true to continue");
     session.open(path);
+}
+
+void reloadProject(ProjectSession& session, const bool discardUnsaved)
+{
+    const auto path = session.getPath();
+    if (path.empty())
+        throw std::runtime_error("Project has no path; save or open a project before reloading");
+    openProject(session, path, discardUnsaved, false);
 }
 
 void saveProject(ProjectSession& session, const std::filesystem::path& path, const bool requireAbsolute)
