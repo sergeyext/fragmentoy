@@ -703,3 +703,170 @@ TEST_F(ImageRendererTest, SourceOnlyCompilePublishesNewPixelAndRetainsLastSucces
     EXPECT_FALSE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { broken }", channels, error));
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 255, 0, 255}));
 }
+
+TEST_F(ImageRendererTest, VolumeTexelsAndResolution)
+{
+    ImageRenderer renderer;
+    std::array<ImageChannel, 4> channels{};
+    auto& volume = channels[0];
+    volume.kind = render::StaticMediaKind::Volume;
+    volume.width = 3;
+    volume.height = 2;
+    volume.depth = 2;
+    volume.format.channels = 1;
+    volume.pixels[0] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    std::string error;
+    ASSERT_TRUE(renderer.compile(R"(
+void mainImage(out vec4 color, in vec2 p) {
+    vec4 v = texelFetch(iChannel0, ivec3(1, 1, 1), 0);
+    color = vec4(v.r, v.g, iChannelResolution[0] == vec3(3, 2, 2) ? v.a : 0.0, 1.0);
+})", channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{11, 0, 255, 255}));
+}
+
+TEST_F(ImageRendererTest, VolumeSamplerStateAndUnpackState)
+{
+    ImageRenderer renderer;
+    std::array<ImageChannel, 4> channels{};
+    auto& volume = channels[0];
+    volume.kind = render::StaticMediaKind::Volume;
+    volume.width = 3;
+    volume.height = 1;
+    volume.depth = 2;
+    volume.format.channels = 4;
+    volume.pixels[0] = {0, 0, 0, 40, 0, 0, 0, 40, 0, 0, 0, 40,
+                        200, 0, 0, 120, 200, 0, 0, 120, 200, 0, 0, 120};
+    volume.filter = ImageChannel::Filter::Nearest;
+    channels[1] = volume;
+    channels[1].filter = ImageChannel::Filter::Linear;
+    channels[1].repeat = false;
+    channels[2] = volume;
+    channels[2].filter = ImageChannel::Filter::Mipmap;
+    GLuint unpackBuffer = 0;
+    glGenBuffers(1, &unpackBuffer);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
+    glBufferData(GL_PIXEL_UNPACK_BUFFER, 4, nullptr, GL_STATIC_DRAW);
+    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 5);
+    glPixelStorei(GL_UNPACK_SKIP_IMAGES, 2);
+    std::string error;
+    ASSERT_TRUE(renderer.compile(R"(
+void mainImage(out vec4 color, in vec2 p) {
+    color = vec4(texture(iChannel0, vec3(0.5, 0.5, 1.25)).r,
+                 texture(iChannel1, vec3(0.5, 0.5, 0.5)).r,
+                 textureLod(iChannel2, vec3(0.5), 1.0).r,
+                 texture(iChannel0, vec3(0.5, 0.5, 0.75)).a);
+})", channels, error)) << error;
+    GLint state = 0;
+    glGetIntegerv(GL_UNPACK_IMAGE_HEIGHT, &state); EXPECT_EQ(state, 5);
+    glGetIntegerv(GL_UNPACK_SKIP_IMAGES, &state); EXPECT_EQ(state, 2);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &state); EXPECT_EQ(state, unpackBuffer);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glDeleteBuffers(1, &unpackBuffer);
+    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
+    glPixelStorei(GL_UNPACK_SKIP_IMAGES, 0);
+    const auto result = pixel(renderer);
+    EXPECT_EQ(result[0], 0);
+    EXPECT_NEAR(result[1], 100, 1);
+    EXPECT_NEAR(result[2], 100, 1);
+    // Output alpha is forced opaque for presentation; verify source alpha via RGB below.
+    ASSERT_TRUE(renderer.compile(R"(
+void mainImage(out vec4 color, in vec2 p) {
+    color = vec4(texture(iChannel0, vec3(0.5, 0.5, 0.75)).a,
+                 texture(iChannel1, vec3(0.5, 0.5, 1.25)).r, 0, 1);
+})", channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{120, 200, 0, 255}));
+}
+
+TEST_F(ImageRendererTest, MixedVolumeAndFailedVolumeEditsRetainProgram)
+{
+    ImageRenderer renderer;
+    std::array<ImageChannel, 4> channels{};
+    channels[0].kind = render::StaticMediaKind::Volume;
+    channels[0].width = 3;
+    channels[0].height = 1;
+    channels[0].depth = 2;
+    channels[0].format.channels = 1;
+    channels[0].pixels[0] = {1, 2, 3, 4, 5, 6};
+    channels[1].width = channels[1].height = 1;
+    channels[1].pixels[0] = {20, 0, 0, 255};
+    channels[2].kind = render::StaticMediaKind::Cubemap;
+    channels[2].width = channels[2].height = 1;
+    for (auto& face : channels[2].pixels)
+        face = {30, 0, 0, 255};
+    const std::string shader = R"(
+void mainImage(out vec4 color, in vec2 p) {
+    color = vec4(texelFetch(iChannel0, ivec3(2, 0, 1), 0).r,
+                 texture(iChannel1, vec2(0.5)).r, texture(iChannel2, vec3(1, 0, 0)).r, 1);
+})";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(shader, channels, error)) << error;
+    const auto expected = std::array<unsigned char, 4>{6, 20, 30, 255};
+    EXPECT_EQ(pixel(renderer), expected);
+    channels[0].pixels[0].pop_back();
+    EXPECT_FALSE(renderer.compile(shader, channels, error));
+    EXPECT_EQ(pixel(renderer), expected);
+    channels[0].pixels[0].push_back(6);
+    channels[0].kind = render::StaticMediaKind::Texture2D;
+    channels[0].pixels[0].resize(3);
+    EXPECT_FALSE(renderer.compile(shader, channels, error));
+    EXPECT_EQ(pixel(renderer), expected);
+    channels[0].kind = render::StaticMediaKind::Volume;
+    channels[0].pixels[0] = {1, 2, 3, 4, 5, 6};
+    channels[0].depth = 0;
+    EXPECT_FALSE(renderer.compile(shader, channels, error));
+    EXPECT_EQ(pixel(renderer), expected);
+    channels[0].depth = 2;
+    channels[0].format.channels = 2;
+    EXPECT_FALSE(renderer.compile(shader, channels, error));
+    EXPECT_EQ(pixel(renderer), expected);
+    channels[0].format.channels = 1;
+    GLint maxSize = 0;
+    glGetIntegerv(GL_MAX_3D_TEXTURE_SIZE, &maxSize);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        channels[0].width = channels[0].height = channels[0].depth = 1;
+        if (axis == 0)
+            channels[0].width = maxSize + 1;
+        else if (axis == 1)
+            channels[0].height = maxSize + 1;
+        else
+            channels[0].depth = maxSize + 1;
+        channels[0].pixels[0].resize(static_cast<std::size_t>(maxSize) + 1);
+        EXPECT_FALSE(renderer.compile(shader, channels, error));
+        EXPECT_NE(error.find("exceeds device limits"), std::string::npos);
+        EXPECT_EQ(pixel(renderer), expected);
+    }
+}
+
+TEST_F(ImageRendererTest, VolumeRgbaThroughBuffer)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.buffers[0].emplace();
+    auto& volume = project.buffers[0]->channels[0];
+    volume.kind = render::StaticMediaKind::Volume;
+    volume.width = 3;
+    volume.height = 2;
+    volume.depth = 2;
+    volume.pixels[0].resize(3 * 2 * 2 * 4);
+    const std::size_t offset = ((1 * 2 + 1) * 3 + 2) * 4;
+    volume.pixels[0][offset] = 17;
+    volume.pixels[0][offset + 1] = 83;
+    volume.pixels[0][offset + 2] = 169;
+    volume.pixels[0][offset + 3] = 231;
+    project.buffers[0]->source = R"(
+void mainImage(out vec4 color, in vec2 p) { color = texelFetch(iChannel0, ivec3(2, 1, 1), 0); }
+)";
+    project.image.channels[0].buffer = 0;
+    project.image.source = R"(
+void mainImage(out vec4 color, in vec2 p) {
+    vec4 value = texelFetch(iChannel0, ivec2(0), 0);
+    color = vec4(value.rgb, 1);
+}
+)";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{17, 83, 169, 255}));
+    const auto bufferPixel = texturePixel(renderer.getBufferTexture(0));
+    EXPECT_NEAR(bufferPixel[3], 231.0f / 255.0f, 0.001f);
+}

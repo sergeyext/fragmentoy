@@ -40,8 +40,9 @@ private:
         Pass& operator=(Pass&& other) noexcept;
         unsigned program = 0;
         std::array<unsigned, 4> textures{}, samplers{};
-        std::array<bool, 4> cubes{}, mipmaps{}, keyboards{};
-        std::array<int, 4> widths{}, heights{}, buffers{{-1, -1, -1, -1}};
+        std::array<unsigned, 4> targets{};
+        std::array<bool, 4> mipmaps{}, keyboards{};
+        std::array<int, 4> widths{}, heights{}, depths{}, buffers{{-1, -1, -1, -1}};
         void release();
     };
 
