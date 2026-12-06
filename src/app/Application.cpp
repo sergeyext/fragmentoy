@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/ApplicationSettings.hpp"
 #include "app/GitGutter.hpp"
 #include "app/Playback.hpp"
 #include "app/ProjectOperations.hpp"
@@ -53,6 +54,24 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
     bool compileFlashSuccess = false;
     double saveFlashUntil = 0;
     bool toggleFullscreen = false;
+
+    std::filesystem::path settingsPath;
+    try
+    {
+        settingsPath = defaultSettingsPath();
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Cannot resolve application settings: " << error.what() << '\n';
+    }
+    ApplicationSettingsStorage settingsStorage(settingsPath);
+    if (!settingsStorage.getError().empty())
+    {
+        projectError = settingsStorage.getError();
+        std::cerr << projectError << '\n';
+        actions.showError = true;
+        actions.projectErrorOpen = true;
+    }
 
     mcp::Dispatcher dispatcher;
     std::unique_ptr<mcp::Service> service;

@@ -141,6 +141,8 @@ add_library(stb STATIC third_party/stb/stb.cpp)
 target_include_directories(stb PUBLIC third_party/stb)
 
 add_library(fragmentoy_project STATIC
+    src/project/AtomicFile.cpp
+    src/project/AtomicFile.hpp
     src/project/Project.hpp
     src/project/ProjectFile.cpp
     src/project/ProjectFile.hpp
@@ -157,6 +159,7 @@ set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRende
 add_executable(fragmentoy
     main.cpp
     src/app/Application.cpp
+    src/app/ApplicationSettings.cpp
     src/app/GitGutter.cpp
     src/app/ProjectOperations.cpp
     src/mcp/Dispatcher.cpp
@@ -231,7 +234,7 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)
 
-    add_executable(fragmentoy_project_tests tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ProjectOperationsTest.cpp src/app/ProjectOperations.cpp src/app/ProjectSession.cpp src/assets/ChannelAssets.cpp)
+    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/app/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ProjectOperationsTest.cpp src/app/ProjectOperations.cpp src/app/ProjectSession.cpp src/assets/ChannelAssets.cpp)
     target_include_directories(fragmentoy_project_tests PRIVATE src)
     target_compile_definitions(fragmentoy_project_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(fragmentoy_project_tests PRIVATE stb cxxmcp::server nlohmann_json::nlohmann_json)
