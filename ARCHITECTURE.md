@@ -20,6 +20,7 @@ These are responsibilities within the executable. Introduce files and targets as
 | Rendering | Consumes project values, decoded pixels and frame inputs. Owns programs, samplers, textures and framebuffers. Has no dependency on persistence or UI. |
 | UI | Presents and edits the application’s authored state, including source that fails compilation. Reports preview bounds and borrows the Image texture for display. |
 | MCP | Optional inbound local adapter. SDK request threads do not own or mutate application state; project, UI, playback, renderer and GL operations remain on the main thread. |
+| Git | Concrete read-only repository access and in-memory line diff. The application coordinates an owned worker and cached baselines; UI receives plain marker values. Git does not depend on UI, rendering or the shader compiler. |
 | Platform and main | Own GLFW, the window, context and event loop. Main wires the concrete dependencies. ImGui backend integration owns its own GL objects. |
 
 Use one GL context on the main thread. Make the context current before initializing GLEW, the renderer and the ImGui GL backend. Lay out the preview before sizing its target. Keep the displayed texture valid until ImGui submits its draw data. On shutdown or partial initialization failure, release backend and renderer resources with the context current, then destroy the window and terminate GLFW. Use move-only RAII for owned GL objects.
@@ -35,6 +36,7 @@ Use one GL context on the main thread. Make the context current before initializ
 | `src/render/` | Owns shader programs, pass targets and rendering. `ImageInputs.hpp` defines the CPU-only contract for decoded inputs and frames. |
 | `src/assets/` | Resolves channel sources and decodes media into rendering input values. |
 | `src/project/` | Defines the authored model, paths and [native JSON storage](doc/PROJECT_FORMAT.md). The `fragmentoy_project` CMake target keeps its JSON dependency private. |
+| `src/git/` | Reads shader baselines from Git HEAD and calculates line changes without exposing libgit2 types. |
 
 The application borrows the platform context and destroys the renderer and thumbnail cache before the context. The media decoder uses the CPU input contract. The workspace receives the authored project and borrows textures for the duration of the frame.
 

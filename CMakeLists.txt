@@ -47,9 +47,12 @@ if(BUILD_TESTING)
 endif()
 
 # Local Git access only; keep libgit2's generic CMake options scoped to its subtree.
+get_property(fragmentoy_c_standard_cached CACHE CMAKE_C_STANDARD PROPERTY TYPE SET)
 block()
     set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
     set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+    # Prevent libgit2 from placing its C90 default in the shared cache.
+    set(CMAKE_C_STANDARD 99)
     set(BUILD_TESTS OFF)
     set(BUILD_CLI OFF)
     set(BUILD_EXAMPLES OFF)
@@ -64,6 +67,9 @@ block()
     endif()
     add_subdirectory(third_party/libgit2 EXCLUDE_FROM_ALL SYSTEM)
 endblock()
+if(NOT fragmentoy_c_standard_cached)
+    unset(CMAKE_C_STANDARD CACHE)
+endif()
 # The upstream package target includes the complete static archive, not just
 # the libgit2 object library. Its generated public headers are in the build tree.
 target_include_directories(libgit2package SYSTEM INTERFACE
@@ -120,6 +126,10 @@ add_library(fragmentoy_project STATIC
 target_include_directories(fragmentoy_project PUBLIC src)
 target_link_libraries(fragmentoy_project PRIVATE nlohmann_json::nlohmann_json)
 
+add_library(fragmentoy_git STATIC src/git/GitRepository.cpp src/git/GitRepository.hpp)
+target_include_directories(fragmentoy_git PUBLIC src)
+target_link_libraries(fragmentoy_git PRIVATE libgit2package)
+
 set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRenderer.cpp)
 add_executable(fragmentoy
     main.cpp
@@ -137,7 +147,7 @@ add_executable(fragmentoy
     src/ui/Workspace.cpp
     ${fragmentoy_render_sources})
 target_compile_definitions(fragmentoy PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
-target_link_libraries(fragmentoy PRIVATE fragmentoy_project glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json libgit2package)
+target_link_libraries(fragmentoy PRIVATE fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
 if(WIN32)
     target_compile_definitions(fragmentoy PRIVATE NOMINMAX)
 endif()
@@ -156,11 +166,14 @@ endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
     target_compile_options(fragmentoy PRIVATE -Wall -Wextra -Werror -pedantic)
     target_compile_options(fragmentoy_project PRIVATE -Wall -Wextra -Werror -pedantic)
+    target_compile_options(fragmentoy_git PRIVATE -Wall -Wextra -Werror -pedantic)
     if(SANITIZE)
         target_compile_options(fragmentoy PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
         target_compile_options(fragmentoy_project PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
+        target_compile_options(fragmentoy_git PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
         target_link_options(fragmentoy PRIVATE -fsanitize=address,undefined)
         target_link_options(fragmentoy_project INTERFACE -fsanitize=address,undefined)
+        target_link_options(fragmentoy_git INTERFACE -fsanitize=address,undefined)
         target_compile_definitions(fragmentoy PRIVATE FRAGMENTOY_UBSAN_ENABLED)
     endif()
 elseif(SANITIZE)
@@ -168,6 +181,10 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp)
+    target_link_libraries(fragmentoy_git_tests PRIVATE fragmentoy_git libgit2package GTest::gtest_main)
+    add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
+
     add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp)
     target_include_directories(fragmentoy_mcp_tests PRIVATE src)
     target_link_libraries(fragmentoy_mcp_tests PRIVATE cxxmcp::server GTest::gtest_main)
