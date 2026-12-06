@@ -11,6 +11,15 @@
 namespace render
 {
 
+enum class CaptureTarget { Image, BufferA, BufferB, BufferC, BufferD };
+
+struct CapturedImage
+{
+    int width = 0, height = 0;
+    // Tightly packed RGBA8, opaque alpha, top row first.
+    std::vector<unsigned char> pixels;
+};
+
 class ImageRenderer
 {
 public:
@@ -28,6 +37,7 @@ public:
     void restart();
     [[nodiscard]] unsigned getTexture() const;
     [[nodiscard]] unsigned getBufferTexture(int index) const;
+    bool capture(CaptureTarget target, double scale, CapturedImage& result, std::string& error);
 
 private:
     struct Pass
@@ -70,6 +80,9 @@ private:
     std::array<Pass, 5> passes{};
     std::array<Buffer, 4> buffers{};
     unsigned vao = 0, framebuffer = 0, imageOutput = 0, fallback = 0, keyboardTexture = 0;
+    unsigned captureReadFramebuffer = 0, captureDrawFramebuffer = 0, captureTexture = 0;
+    int captureWidth = 0, captureHeight = 0;
+    std::array<bool, 5> captureValid{};
     int targetWidth = 0, targetHeight = 0;
     bool resetPending = false, imageDirty = true;
 };

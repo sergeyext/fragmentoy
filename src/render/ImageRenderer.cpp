@@ -1,8 +1,11 @@
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <limits>
+#include <new>
 #include <regex>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
 #include <GL/glew.h>
@@ -145,6 +148,9 @@ ImageRenderer::ImageRenderer()
 
 ImageRenderer::~ImageRenderer()
 {
+    glDeleteTextures(1, &captureTexture);
+    glDeleteFramebuffers(1, &captureReadFramebuffer);
+    glDeleteFramebuffers(1, &captureDrawFramebuffer);
     for (auto& buffer : buffers)
         glDeleteTextures(2, buffer.textures.data());
     glDeleteTextures(1, &keyboardTexture);
@@ -293,6 +299,7 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
     {
         if (!candidates[i].program || !passes[i].program)
         {
+            captureValid[i] = false;
             glDeleteTextures(2, buffers[i].textures.data());
             buffers[i] = added[i];
         }
@@ -642,6 +649,7 @@ bool ImageRenderer::resize(const int width, const int height)
     buffers = replacements;
     targetWidth = width;
     targetHeight = height;
+    captureValid.fill(false);
     resetPending = false;
     imageDirty = true;
     return true;
@@ -774,12 +782,14 @@ bool ImageRenderer::render(const int width, const int height, const ImageFrame& 
             drawPass(passes[i], buffer.textures[next], frame);
             buffer.current = next;
             buffer.mipDirty[next] = true;
+            captureValid[i] = true;
         }
     }
     if (advance || imageDirty)
     {
         drawPass(passes[4], imageOutput, frame);
         imageDirty = false;
+        captureValid[4] = true;
     }
     return advance;
 }
@@ -787,6 +797,7 @@ bool ImageRenderer::render(const int width, const int height, const ImageFrame& 
 void ImageRenderer::restart()
 {
     resetPending = true;
+    captureValid.fill(false);
 }
 
 unsigned ImageRenderer::getTexture() const
@@ -800,6 +811,146 @@ unsigned ImageRenderer::getBufferTexture(const int index) const
         return 0;
     const auto& buffer = buffers[index];
     return buffer.textures[buffer.current];
+}
+
+bool ImageRenderer::capture(
+    const CaptureTarget target, const double scale, CapturedImage& result, std::string& error)
+{
+    result = {};
+    error.clear();
+    const auto value = static_cast<int>(target);
+    if (value < 0 || value > 4)
+    {
+        error = "Unknown capture target";
+        return false;
+    }
+    if (!std::isfinite(scale) || scale <= 0.0 || scale > 1.0)
+    {
+        error = "Capture scale must be finite and in (0, 1]";
+        return false;
+    }
+    const auto index = value == 0 ? 4 : value - 1;
+    if (!passes[index].program || !captureValid[index] || targetWidth <= 0 || targetHeight <= 0)
+    {
+        error = "Capture target is disabled or has not been rendered";
+        return false;
+    }
+    const auto width = std::max(1, static_cast<int>(std::floor(targetWidth * scale)));
+    const auto height = std::max(1, static_cast<int>(std::floor(targetHeight * scale)));
+    const auto rowSize = static_cast<std::size_t>(width) * 4;
+    if (rowSize / 4 != static_cast<std::size_t>(width) ||
+        static_cast<std::size_t>(height) > std::numeric_limits<std::size_t>::max() / rowSize)
+    {
+        error = "Capture dimensions are too large";
+        return false;
+    }
+    struct State
+    {
+        GLint read = 0, draw = 0, texture = 0, packBuffer = 0, unpackBuffer = 0;
+        GLint alignment = 0, rowLength = 0, skipPixels = 0, skipRows = 0;
+        GLboolean scissor = GL_FALSE, srgb = GL_FALSE;
+        State()
+        {
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
+            glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer);
+            glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+            glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+            glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
+            glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
+            scissor = glIsEnabled(GL_SCISSOR_TEST);
+            srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+        }
+        ~State()
+        {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw));
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(packBuffer));
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
+            glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+            glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+            glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
+            glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
+            if (scissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+            if (srgb) glEnable(GL_FRAMEBUFFER_SRGB); else glDisable(GL_FRAMEBUFFER_SRGB);
+        }
+    } state;
+    while (glGetError() != GL_NO_ERROR) {}
+    if (!captureReadFramebuffer) glGenFramebuffers(1, &captureReadFramebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, captureReadFramebuffer);
+    const auto source = index == 4 ? imageOutput : buffers[index].textures[buffers[index].current];
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, source, 0);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    {
+        error = "Capture source framebuffer is incomplete";
+        return false;
+    }
+    if (scale < 1.0)
+    {
+        if (!captureDrawFramebuffer) glGenFramebuffers(1, &captureDrawFramebuffer);
+        if (!captureTexture) glGenTextures(1, &captureTexture);
+        glBindTexture(GL_TEXTURE_2D, captureTexture);
+        if (width != captureWidth || height != captureHeight)
+        {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            captureWidth = width;
+            captureHeight = height;
+        }
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, captureDrawFramebuffer);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, captureTexture, 0);
+        glDrawBuffer(GL_COLOR_ATTACHMENT0);
+        if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || glGetError() != GL_NO_ERROR)
+        {
+            captureWidth = captureHeight = 0;
+            error = "Cannot create reduced capture target";
+            return false;
+        }
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_FRAMEBUFFER_SRGB);
+        glBlitFramebuffer(0, 0, targetWidth, targetHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, captureDrawFramebuffer);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+    }
+    std::vector<unsigned char> pixels;
+    try
+    {
+        pixels.resize(rowSize * static_cast<std::size_t>(height));
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = "Cannot allocate capture pixels";
+        return false;
+    }
+    catch (const std::length_error&)
+    {
+        error = "Capture dimensions are too large";
+        return false;
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    if (glGetError() != GL_NO_ERROR)
+    {
+        error = "OpenGL capture readback failed";
+        return false;
+    }
+    for (int y = 0; y < height / 2; ++y)
+    {
+        const auto top = pixels.begin() + static_cast<std::size_t>(y) * rowSize;
+        const auto bottom = pixels.begin() + static_cast<std::size_t>(height - 1 - y) * rowSize;
+        std::swap_ranges(top, top + rowSize, bottom);
+    }
+    for (std::size_t i = 3; i < pixels.size(); i += 4) pixels[i] = 255;
+    result = {width, height, std::move(pixels)};
+    return true;
 }
 
 } // namespace render

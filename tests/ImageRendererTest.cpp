@@ -1,4 +1,5 @@
 #include <cstring>
+#include <limits>
 #include <algorithm>
 #include <array>
 #include <string>
@@ -92,6 +93,168 @@ void mainImage(out vec4 color, in vec2 p) {
 })";
     project.image.channels[0].buffer = 1;
     return project;
+}
+
+TEST_F(ImageRendererTest, CaptureUsesCompletedTargetsAndPreservesFeedback)
+{
+    ImageRenderer renderer;
+    render::CapturedImage image;
+    std::string error;
+    EXPECT_FALSE(renderer.capture(render::CaptureTarget::Image, 1.0, image, error));
+    auto project = feedbackProject();
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(5, 3, {}));
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1.0, image, error)) << error;
+    EXPECT_EQ(image.width, 5);
+    EXPECT_EQ(image.height, 3);
+    ASSERT_EQ(image.pixels.size(), 60u);
+    EXPECT_EQ(image.pixels[0], 255);
+    EXPECT_EQ(image.pixels[3], 255);
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.5, image, error)) << error;
+    EXPECT_EQ(image.width, 2);
+    EXPECT_EQ(image.height, 1);
+    EXPECT_NEAR(image.pixels[0], 16, 1);
+    ASSERT_TRUE(renderer.render(5, 3, {}));
+    EXPECT_NEAR(texturePixel(renderer.getBufferTexture(0), 5, 3)[0], 4.0f, 0.001f);
+    renderer.restart();
+    EXPECT_FALSE(renderer.capture(render::CaptureTarget::Image, 1.0, image, error));
+}
+
+TEST_F(ImageRendererTest, CaptureOrientationScalingAndAvailableBuffers)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = R"(void mainImage(out vec4 c, in vec2 p) {
+        c = vec4(p.x / 5.0, p.y / 3.0, 0.25, 0.0);
+    })";
+    for (int i = 0; i < 4; ++i)
+    {
+        project.buffers[i].emplace();
+        project.buffers[i]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(" +
+            std::to_string((i + 1) * 0.2) + ", -1.0, 2.0, 0.0); }";
+    }
+    std::string error;
+    render::CapturedImage image;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_FALSE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error));
+    ASSERT_TRUE(renderer.render(5, 3, {}));
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 1, image, error)) << error;
+    ASSERT_EQ(image.pixels.size(), 60u);
+    EXPECT_NEAR(image.pixels[0], 26, 1);
+    EXPECT_NEAR(image.pixels[1], 213, 1);
+    EXPECT_NEAR(image.pixels[40], 26, 1);
+    EXPECT_NEAR(image.pixels[41], 43, 1);
+    EXPECT_EQ(image.pixels[3], 255);
+    for (int i = 0; i < 4; ++i)
+    {
+        ASSERT_TRUE(renderer.capture(static_cast<render::CaptureTarget>(i + 1), 1, image, error)) << error;
+        EXPECT_NEAR(image.pixels[0], (i + 1) * 51, 1);
+        EXPECT_EQ(image.pixels[1], 0);
+        EXPECT_EQ(image.pixels[2], 255);
+        EXPECT_EQ(image.pixels[3], 255);
+    }
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 0.5, image, error)) << error;
+    EXPECT_NEAR(image.pixels[0], 51, 1);
+    EXPECT_EQ(image.pixels[1], 0);
+    EXPECT_EQ(image.pixels[2], 255);
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.6, image, error)) << error;
+    EXPECT_EQ(image.width, 3);
+    EXPECT_EQ(image.height, 1);
+    EXPECT_NEAR(image.pixels[0], 43, 2);
+    EXPECT_NEAR(image.pixels[1], 128, 2);
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.00001, image, error)) << error;
+    EXPECT_EQ(image.width, 1);
+    EXPECT_EQ(image.height, 1);
+    EXPECT_NEAR(image.pixels[0], 128, 2);
+    for (const auto scale : {0.0, -1.0, 1.01, std::numeric_limits<double>::infinity(),
+             std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_FALSE(renderer.capture(render::CaptureTarget::Image, scale, image, error));
+    EXPECT_FALSE(renderer.capture(static_cast<render::CaptureTarget>(99), 1, image, error));
+    project.buffers[1].reset();
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_FALSE(renderer.capture(render::CaptureTarget::BufferB, 1, image, error));
+    project.buffers[1].emplace();
+    project.buffers[1]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(0.5); }";
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    renderer.render(5, 3, {}, false);
+    EXPECT_FALSE(renderer.capture(render::CaptureTarget::BufferB, 1, image, error));
+    project.image.source = "invalid";
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_TRUE(renderer.capture(render::CaptureTarget::Image, 1, image, error)) << error;
+    renderer.render(7, 3, {}, false);
+    EXPECT_FALSE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error));
+    EXPECT_TRUE(renderer.capture(render::CaptureTarget::Image, 1, image, error)) << error;
+}
+
+TEST_F(ImageRendererTest, CaptureRestoresGlState)
+{
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }", {}, error)) << error;
+    ASSERT_TRUE(renderer.render(5, 3, {}));
+    GLuint framebuffers[2]{}, texture = 0, buffers[2]{};
+    glGenFramebuffers(2, framebuffers);
+    glGenTextures(1, &texture);
+    glGenBuffers(2, buffers);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffers[0]);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffers[1]);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[0]);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffers[1]);
+    glPixelStorei(GL_PACK_ALIGNMENT, 8);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 9);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 2);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, 3);
+    glEnable(GL_SCISSOR_TEST);
+    glEnable(GL_FRAMEBUFFER_SRGB);
+    render::CapturedImage image;
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.5, image, error)) << error;
+    for (const auto [name, expected] : std::array<std::pair<GLenum, GLint>, 9>{{
+             {GL_READ_FRAMEBUFFER_BINDING, static_cast<GLint>(framebuffers[0])},
+             {GL_DRAW_FRAMEBUFFER_BINDING, static_cast<GLint>(framebuffers[1])},
+             {GL_TEXTURE_BINDING_2D, static_cast<GLint>(texture)},
+             {GL_PIXEL_PACK_BUFFER_BINDING, static_cast<GLint>(buffers[0])},
+             {GL_PIXEL_UNPACK_BUFFER_BINDING, static_cast<GLint>(buffers[1])},
+             {GL_PACK_ALIGNMENT, 8}, {GL_PACK_ROW_LENGTH, 9}, {GL_PACK_SKIP_ROWS, 2}, {GL_PACK_SKIP_PIXELS, 3}}})
+    {
+        GLint actual = 0;
+        glGetIntegerv(name, &actual);
+        EXPECT_EQ(actual, expected);
+    }
+    EXPECT_TRUE(glIsEnabled(GL_SCISSOR_TEST));
+    EXPECT_TRUE(glIsEnabled(GL_FRAMEBUFFER_SRGB));
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glDeleteBuffers(2, buffers);
+    glDeleteTextures(1, &texture);
+    glDeleteFramebuffers(2, framebuffers);
+}
+
+TEST_F(ImageRendererTest, CaptureReadsLatestPingPongSideWithoutAdvancing)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.buffers[0].emplace();
+    project.buffers[0]->channels[0].buffer = 0;
+    project.buffers[0]->source = R"(void mainImage(out vec4 c, in vec2 p) {
+        c = vec4(texelFetch(iChannel0, ivec2(0), 0).r + 0.2, 0, 0, 1);
+    })";
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(0); }";
+    std::string error;
+    render::CapturedImage image;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(2, 2, {}));
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error)) << error;
+    EXPECT_NEAR(image.pixels[0], 51, 1);
+    ASSERT_TRUE(renderer.render(2, 2, {}));
+    for (int i = 0; i < 2; ++i)
+    {
+        ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error)) << error;
+        EXPECT_NEAR(image.pixels[0], 102, 1);
+    }
+    ASSERT_TRUE(renderer.render(2, 2, {}));
+    ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error)) << error;
+    EXPECT_NEAR(image.pixels[0], 153, 1);
 }
 
 TEST_F(ImageRendererTest, FeedbackOrderResetResizeAndPause)
