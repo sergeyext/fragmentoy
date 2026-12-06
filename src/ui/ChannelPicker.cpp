@@ -5,6 +5,7 @@
 #include <string>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "project/ProjectPaths.hpp"
 
@@ -68,17 +69,12 @@ static void drawChannelSourceTabs(
     const auto selectOnOpen = [opening](const bool matches) -> ImGuiTabItemFlags
     { return opening && matches ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     const auto source = channel.source;
-    const auto* viewport = ImGui::GetMainViewport();
-    assert(viewport != nullptr);
-    const auto viewportSize = viewport->WorkSize;
-    const ImVec2 bodySize(
-        std::clamp(viewportSize.x - 32.0f, 120.0f, 370.0f), std::clamp(viewportSize.y - 130.0f, 72.0f, 220.0f));
 
     const bool misc = source == project::ChannelSource::None || source == project::ChannelSource::Keyboard ||
                       source == project::ChannelSource::Buffer;
     if (ImGui::BeginTabItem("Misc", nullptr, selectOnOpen(misc)))
     {
-        if (ImGui::BeginChild("source list", bodySize))
+        if (ImGui::BeginChild("source list", ImVec2(0.0f, 0.0f)))
         {
             if (ImGui::Selectable("None", source == project::ChannelSource::None))
             {
@@ -128,7 +124,7 @@ static void drawChannelSourceTabs(
         const char*const label = media == project::ChannelSource::Texture2D ? "Textures" : "Cubemaps";
         if (ImGui::BeginTabItem(label, nullptr, selectOnOpen(source == media)))
         {
-            if (ImGui::BeginChild("source list", bodySize))
+            if (ImGui::BeginChild("source list", ImVec2(0.0f, 0.0f)))
                 drawChannelAssets(channel, media, assets, catalogPreview, compilePending);
             ImGui::EndChild();
             ImGui::EndTabItem();
@@ -138,7 +134,7 @@ static void drawChannelSourceTabs(
     {
         if (ImGui::BeginTabItem(label, nullptr, selectOnOpen(matches)))
         {
-            if (ImGui::BeginChild("source list", bodySize))
+            if (ImGui::BeginChild("source list", ImVec2(0.0f, 0.0f)))
                 ImGui::TextWrapped("%s", message);
             ImGui::EndChild();
             ImGui::EndTabItem();
@@ -148,6 +144,25 @@ static void drawChannelSourceTabs(
     unavailableTab("Videos", "Video inputs are unavailable.");
     unavailableTab("Music", "Music inputs are unavailable.");
     ImGui::EndTabBar();
+}
+
+static bool beginChannelSettingsPopup()
+{
+    if (!ImGui::IsPopupOpen("Channel settings"))
+        return false;
+
+    const auto* viewport = ImGui::GetMainViewport();
+    assert(viewport != nullptr);
+    const auto viewportSize = viewport->WorkSize;
+    const ImVec2 maxSize(std::max(1.0f, viewportSize.x - 16.0f), std::max(1.0f, viewportSize.y - 16.0f));
+    const ImVec2 minSize(std::min(320.0f, maxSize.x), std::min(150.0f, maxSize.y));
+    ImGui::SetNextWindowSizeConstraints(minSize, maxSize);
+    ImGui::SetNextWindowSize(
+        ImVec2(std::min(386.0f, maxSize.x), std::min(298.0f, maxSize.y)), ImGuiCond_FirstUseEver);
+
+    // BeginPopup always enables auto-resizing. Keep non-modal popup behavior but allow manual resizing.
+    return ImGui::BeginPopupEx(ImGui::GetID("Channel settings"),
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
 }
 
 void drawChannelCards(
@@ -196,7 +211,7 @@ void drawChannelCards(
         ImGui::Text("iChannel%d", i);
         if (channel.source == project::ChannelSource::Volume && ImGui::IsItemHovered())
             ImGui::SetTooltip("Unsupported volume channel");
-        if (ImGui::BeginPopup("Channel settings"))
+        if (beginChannelSettingsPopup())
         {
             ImGui::Text("iChannel%d", i);
             ImGui::BeginDisabled(channel.source == project::ChannelSource::None ||
