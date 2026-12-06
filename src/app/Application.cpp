@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/GitGutter.hpp"
 #include "app/Playback.hpp"
 #include "app/ProjectOperations.hpp"
 #include "app/ProjectSession.hpp"
@@ -37,6 +38,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
     ui::Workspace workspace(session.getProject(), desktop.getCodeFont());
     Playback playback(desktop.getTime());
+    GitGutter gitGutter;
     ui::WorkspaceActions actions;
     std::string diagnostic;
     std::vector<render::ShaderDiagnostic> shaderDiagnostics;
@@ -71,7 +73,10 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
                 : session.getPath();
             if (path.empty())
                 return false;
+            const auto previousPath = session.getPath();
             saveProject(session, path, false);
+            if (session.getPath() != previousPath)
+                gitGutter.reset();
             return true;
         }
         catch (const std::exception& error)
@@ -103,6 +108,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         for (std::size_t i = catalogSize; i < session.getAssets().size(); ++i)
             session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
         workspace.resetEditors();
+        gitGutter.reset();
         renderer = std::make_unique<render::ImageRenderer>();
         playback.resetForProject(desktop.getTime());
         compilePending = true;
@@ -164,6 +170,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
 
     ui::WorkspaceFrame frame {
         .assets = session.getAssets(),
+        .gitMarkers = gitGutter.getMarkers(),
         .catalogSize = session.getCatalog().size(),
         .diagnostic = diagnostic,
         .shaderDiagnostics = shaderDiagnostics,
@@ -313,6 +320,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             }
         }
 
+        gitGutter.update(session.getPath(), session.getProject(), GitGutter::Clock::now(), desktop.focused());
         frame.fullscreen = fullscreen;
         frame.compileDuration = compileDuration;
         frame.compileFlashSuccess = compileFlashSuccess;

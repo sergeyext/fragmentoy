@@ -1,0 +1,308 @@
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <fstream>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include <git2.h>
+#include <gtest/gtest.h>
+
+#include "app/GitGutter.hpp"
+
+
+TEST(GitGutterTest, DebouncesEditsAndMapsPasses)
+{
+    using namespace std::chrono_literals;
+    git_libgit2_init();
+    const auto path = std::filesystem::temp_directory_path() / "fragmentoy-gutter-coordinator-test";
+    std::filesystem::remove_all(path);
+    std::filesystem::create_directories(path);
+    git_repository* repository = nullptr;
+    ASSERT_EQ(git_repository_init(&repository, path.string().c_str(), 0), 0);
+    project::Project project;
+    project.image.source = "image\n";
+    project.common = "common\n";
+    project.buffers[3] = project::ProjectPass {};
+    project.buffers[3]->source = "buffer\n";
+    project.sourceFiles[1] = "custom/common.glsl";
+    project.sourceFiles[5] = "custom/buffer-d.glsl";
+    const auto projectPath = path / "test.fragmentoy.json";
+    const auto initial = app::GitGutter::Clock::time_point {} + 1s;
+    {
+        app::GitGutter gutter;
+        gutter.update(projectPath, project, initial, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[4].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[5].size(), 1);
+        EXPECT_TRUE(gutter.getMarkers()[1].empty());
+        project.image.source = "one\ntwo\n";
+        gutter.update(projectPath, project, initial + 10ms, true);
+        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        gutter.update(projectPath, project, initial + 100ms, true);
+        gutter.waitForIdle();
+        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        gutter.update(projectPath, project, initial + 161ms, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial + 161ms, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[0][0].count, 2);
+        gutter.reset();
+        for (const auto& markers : gutter.getMarkers())
+            EXPECT_TRUE(markers.empty());
+        gutter.update(projectPath, project, initial + 162ms, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial + 162ms, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        gutter.update({}, project, initial + 163ms, true);
+        for (const auto& markers : gutter.getMarkers())
+            EXPECT_TRUE(markers.empty());
+        gutter.reset();
+    }
+    git_repository_free(repository);
+    git_libgit2_shutdown();
+    std::filesystem::remove_all(path);
+}
+
+TEST(GitGutterTest, RefreshesHeadAndEligibilityOnFocusAndPoll)
+{
+    using namespace std::chrono_literals;
+    git_libgit2_init();
+    const auto path = std::filesystem::temp_directory_path() / "fragmentoy-gutter-refresh-test";
+    std::filesystem::remove_all(path);
+    std::filesystem::create_directories(path);
+    git_repository* repository = nullptr;
+    ASSERT_EQ(git_repository_init(&repository, path.string().c_str(), 0), 0);
+    project::Project project;
+    project.image.source = "committed\n";
+    const auto projectPath = path / "test.fragmentoy.json";
+    const auto initial = app::GitGutter::Clock::time_point {} + 2s;
+    {
+        app::GitGutter gutter;
+        gutter.update(projectPath, project, initial, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        std::ofstream(path / "image.glsl", std::ios::binary) << "committed\n";
+        git_index* index = nullptr;
+        ASSERT_EQ(git_repository_index(&index, repository), 0);
+        ASSERT_EQ(git_index_add_bypath(index, "image.glsl"), 0);
+        ASSERT_EQ(git_index_write(index), 0);
+        git_oid treeId {};
+        ASSERT_EQ(git_index_write_tree(&treeId, index), 0);
+        git_index_free(index);
+        git_tree* tree = nullptr;
+        ASSERT_EQ(git_tree_lookup(&tree, repository, &treeId), 0);
+        git_signature* signature = nullptr;
+        ASSERT_EQ(git_signature_now(&signature, "Test", "test@example.com"), 0);
+        git_oid commitId {};
+        ASSERT_EQ(git_commit_create(&commitId, repository, "HEAD", signature, signature, nullptr,
+            "initial", tree, 0, nullptr), 0);
+        git_signature_free(signature);
+        git_tree_free(tree);
+        gutter.update(projectPath, project, initial + 100ms, false);
+        gutter.update(projectPath, project, initial + 101ms, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial + 101ms, true);
+        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        std::ofstream(path / "image.glsl", std::ios::binary) << "next commit\n";
+        ASSERT_EQ(git_repository_index(&index, repository), 0);
+        ASSERT_EQ(git_index_add_bypath(index, "image.glsl"), 0);
+        ASSERT_EQ(git_index_write(index), 0);
+        ASSERT_EQ(git_index_write_tree(&treeId, index), 0);
+        git_index_free(index);
+        ASSERT_EQ(git_tree_lookup(&tree, repository, &treeId), 0);
+        ASSERT_EQ(git_signature_now(&signature, "Test", "test@example.com"), 0);
+        git_commit* parent = nullptr;
+        ASSERT_EQ(git_commit_lookup(&parent, repository, &commitId), 0);
+        const git_commit* parents[] { parent };
+        git_oid nextCommit {};
+        ASSERT_EQ(git_commit_create(&nextCommit, repository, "HEAD", signature, signature, nullptr,
+            "second", tree, 1, parents), 0);
+        git_commit_free(parent);
+        git_signature_free(signature);
+        git_tree_free(tree);
+        gutter.update(projectPath, project, initial + 1102ms, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial + 1102ms, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[0][0].kind, git::LineChangeKind::Modified);
+        project.sourceFiles[0] = "new.glsl";
+        std::ofstream(path / ".gitignore") << "new.glsl\n";
+        gutter.update(projectPath, project, initial + 1103ms, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial + 1103ms, true);
+        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        std::filesystem::remove(path / ".gitignore");
+        gutter.update(projectPath, project, initial + 2200ms, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial + 2200ms, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[0][0].kind, git::LineChangeKind::Added);
+    }
+    git_repository_free(repository);
+    git_libgit2_shutdown();
+    std::filesystem::remove_all(path);
+}
+
+TEST(GitGutterTest, DiscardsQueuedResultsOnProjectResetAndStops)
+{
+    using namespace std::chrono_literals;
+    git_libgit2_init();
+    const auto path = std::filesystem::temp_directory_path() / "fragmentoy-gutter-reset-test";
+    std::filesystem::remove_all(path);
+    std::filesystem::create_directories(path);
+    git_repository* repository = nullptr;
+    ASSERT_EQ(git_repository_init(&repository, path.string().c_str(), 0), 0);
+    project::Project project;
+    project.image.source = "old\n";
+    const auto projectPath = path / "test.fragmentoy.json";
+    const auto initial = app::GitGutter::Clock::time_point {} + 1s;
+    {
+        app::GitGutter gutter;
+        gutter.update(projectPath, project, initial, true);
+        gutter.reset();
+        project.image.source = "new\nnew\n";
+        gutter.update(projectPath, project, initial, true);
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[0][0].count, 2);
+        project.image.source = "pending\n";
+        gutter.update(projectPath, project, initial + 1ms, true);
+    }
+    git_repository_free(repository);
+    git_libgit2_shutdown();
+    std::filesystem::remove_all(path);
+}
+
+TEST(GitGutterTest, RejectsInFlightOldGenerationAndJoinsActiveWorker)
+{
+    using namespace std::chrono_literals;
+    git_libgit2_init();
+    const auto path = std::filesystem::temp_directory_path() / "fragmentoy-gutter-inflight-test";
+    std::filesystem::remove_all(path);
+    std::filesystem::create_directories(path);
+    git_repository* repository = nullptr;
+    ASSERT_EQ(git_repository_init(&repository, path.string().c_str(), 0), 0);
+    project::Project project;
+    project.image.source = "old\n";
+    const auto projectPath = path / "test.fragmentoy.json";
+    const auto initial = app::GitGutter::Clock::time_point {} + 1s;
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool entered = false;
+    bool release = false;
+    auto beforeWork = [&]
+    {
+        std::unique_lock lock(mutex);
+        if (!entered)
+        {
+            entered = true;
+            changed.notify_all();
+            changed.wait(lock, [&] { return release; });
+        }
+    };
+    {
+        app::GitGutter gutter(beforeWork);
+        gutter.update(projectPath, project, initial, true);
+        {
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [&] { return entered; });
+        }
+        gutter.reset();
+        project.image.source = "new\nnew\n";
+        gutter.update(projectPath, project, initial, true);
+        {
+            std::lock_guard lock(mutex);
+            release = true;
+        }
+        changed.notify_all();
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[0][0].count, 2);
+    }
+    entered = false;
+    release = false;
+    {
+        project.image.source = "old\n";
+        app::GitGutter gutter(beforeWork);
+        gutter.update(projectPath, project, initial, true);
+        {
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [&] { return entered; });
+        }
+        project.image.source = "revised\nrevised\n";
+        gutter.update(projectPath, project, initial + 1ms, true);
+        gutter.update(projectPath, project, initial + 151ms, true);
+        {
+            std::lock_guard lock(mutex);
+            release = true;
+        }
+        changed.notify_all();
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial + 151ms, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[0][0].count, 2);
+    }
+    entered = false;
+    release = false;
+    {
+        project.image.source = "old\n";
+        project.sourceFiles[0] = "first.glsl";
+        app::GitGutter gutter(beforeWork);
+        gutter.update(projectPath, project, initial, true);
+        {
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [&] { return entered; });
+        }
+        project.image.source = "new\nnew\nnew\n";
+        project.sourceFiles[0] = "second.glsl";
+        gutter.update(projectPath, project, initial + 1ms, true);
+        {
+            std::lock_guard lock(mutex);
+            release = true;
+        }
+        changed.notify_all();
+        gutter.waitForIdle();
+        gutter.update(projectPath, project, initial + 1ms, true);
+        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[0][0].count, 3);
+    }
+    entered = false;
+    release = false;
+    auto gutter = std::make_unique<app::GitGutter>(beforeWork);
+    gutter->update(projectPath, project, initial, true);
+    {
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [&] { return entered; });
+    }
+    std::promise<void> started;
+    std::promise<void> finished;
+    auto startedFuture = started.get_future();
+    auto finishedFuture = finished.get_future();
+    std::thread destroyer([owned = std::move(gutter), &started, &finished]() mutable
+    {
+        started.set_value();
+        owned.reset();
+        finished.set_value();
+    });
+    startedFuture.wait();
+    EXPECT_EQ(finishedFuture.wait_for(0ms), std::future_status::timeout);
+    {
+        std::lock_guard lock(mutex);
+        release = true;
+    }
+    changed.notify_all();
+    destroyer.join();
+    EXPECT_EQ(finishedFuture.wait_for(0ms), std::future_status::ready);
+    git_repository_free(repository);
+    git_libgit2_shutdown();
+    std::filesystem::remove_all(path);
+}

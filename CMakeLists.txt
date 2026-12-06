@@ -134,6 +134,7 @@ set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRende
 add_executable(fragmentoy
     main.cpp
     src/app/Application.cpp
+    src/app/GitGutter.cpp
     src/app/ProjectOperations.cpp
     src/mcp/Dispatcher.cpp
     src/mcp/Service.cpp
@@ -181,7 +182,8 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp tests/LineDiffTest.cpp)
+    add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp tests/LineDiffTest.cpp
+        tests/GitGutterTest.cpp src/app/GitGutter.cpp)
     target_link_libraries(fragmentoy_git_tests PRIVATE fragmentoy_git libgit2package GTest::gtest_main)
     add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
 

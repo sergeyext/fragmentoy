@@ -12,6 +12,7 @@
 
 #include "app/Playback.hpp"
 #include "assets/ChannelAssets.hpp"
+#include "git/LineDiff.hpp"
 #include "project/Project.hpp"
 #include "render/ImageInputs.hpp"
 #include "render/ShaderDiagnostic.hpp"
@@ -42,6 +43,7 @@ struct WorkspaceActions
 struct WorkspaceFrame
 {
     const std::vector<assets::ChannelAsset>& assets;
+    const std::array<std::vector<git::LineChange>, 6>& gitMarkers;
     std::size_t catalogSize;
     std::string& diagnostic;
     std::vector<render::ShaderDiagnostic>& shaderDiagnostics;

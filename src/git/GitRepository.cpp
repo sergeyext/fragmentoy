@@ -50,7 +50,7 @@ GitRepository::~GitRepository()
         git_libgit2_shutdown();
 }
 
-Baseline GitRepository::readBaseline(const std::filesystem::path& shaderPath) const
+Baseline GitRepository::readBaseline(const std::filesystem::path& shaderPath, const Baseline* cached) const
 {
     if (!initialized)
         return failure();
@@ -125,6 +125,7 @@ Baseline GitRepository::readBaseline(const std::filesystem::path& shaderPath) co
     const auto path = toUtf8(resolvedRelative);
     Baseline result;
     result.repository = toUtf8(resolvedRoot);
+    result.path = path;
 
     git_object* rawHead = nullptr;
     const auto headStatus = git_revparse_single(&rawHead, repository.get(), "HEAD^{commit}");
@@ -136,6 +137,9 @@ Baseline GitRepository::readBaseline(const std::filesystem::path& shaderPath) co
         char id[GIT_OID_HEXSZ + 1] {};
         git_oid_tostr(id, sizeof(id), git_object_id(head.get()));
         result.head = id;
+        if (cached != nullptr && cached->status == BaselineStatus::Committed &&
+            cached->repository == result.repository && cached->path == result.path && cached->head == result.head)
+            return *cached;
         git_tree* rawTree = nullptr;
         if (git_commit_tree(&rawTree, reinterpret_cast<git_commit*>(head.get())) < 0)
             return failure();
@@ -144,8 +148,8 @@ Baseline GitRepository::readBaseline(const std::filesystem::path& shaderPath) co
              position = path.find('/', position + 1))
         {
             git_tree_entry* rawParent = nullptr;
-            const auto prefix = path.substr(0, position);
-            const auto parentStatus = git_tree_entry_bypath(&rawParent, tree.get(), prefix.c_str());
+            const auto treePrefix = path.substr(0, position);
+            const auto parentStatus = git_tree_entry_bypath(&rawParent, tree.get(), treePrefix.c_str());
             GitPtr<git_tree_entry, git_tree_entry_free> parent(rawParent, git_tree_entry_free);
             if (parentStatus != 0 && parentStatus != GIT_ENOTFOUND)
                 return failure();

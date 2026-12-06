@@ -21,6 +21,7 @@ struct Baseline
     std::string text;
     std::string repository;
     std::string head;
+    std::string path;
     std::string error;
 };
 
@@ -34,7 +35,7 @@ public:
     GitRepository& operator=(const GitRepository&) = delete;
 
     // Reads only HEAD. The index is consulted solely to determine new-file eligibility.
-    [[nodiscard]] Baseline readBaseline(const std::filesystem::path& shaderPath) const;
+    [[nodiscard]] Baseline readBaseline(const std::filesystem::path& shaderPath, const Baseline* cached = nullptr) const;
 
 private:
     bool initialized = false;

@@ -90,6 +90,23 @@ TEST_F(GitRepositoryTest, ReadsHeadInsteadOfWorkingTreeOrIndex)
     EXPECT_NE(reader.readBaseline(path / "nested/image.glsl").head, baseline.head);
 }
 
+TEST_F(GitRepositoryTest, CachedBaselineIsBoundToRepositoryPathAndHead)
+{
+    write("first.glsl", "first\n");
+    write("second.glsl", "second\n");
+    stage("first.glsl");
+    stage("second.glsl");
+    commit();
+    git::GitRepository reader;
+    const auto first = reader.readBaseline(path / "first.glsl");
+    EXPECT_EQ(reader.readBaseline(path / "first.glsl", &first).text, "first\n");
+    EXPECT_EQ(reader.readBaseline(path / "second.glsl", &first).text, "second\n");
+    write("first.glsl", "new head\n");
+    stage("first.glsl");
+    commit();
+    EXPECT_EQ(reader.readBaseline(path / "first.glsl", &first).text, "new head\n");
+}
+
 TEST_F(GitRepositoryTest, HandlesUnbornIgnoredStagedAndEmptyFiles)
 {
     write(".gitignore", "ignored.glsl\n");
