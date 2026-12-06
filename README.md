@@ -1,6 +1,6 @@
 # Fragmentoy
 
-Fragmentoy is just another [Shadertoy](https://www.shadertoy.com/)-compatible desktop application for Windows and Linux. It is a lightweight, local playground for writing, running, and experimenting with fragment shaders, with a particular focus on developer workflows and collaboration between humans and AI agents.
+Fragmentoy is just another [Shadertoy](https://www.shadertoy.com/)-compatible desktop application for Windows and Linux. It is a lightweight, local playground for writing, running, and experimenting with fragment shaders, with a particular focus on developer workflows and collaboration between humans and AI agents. Fully vibe-coded, questionable amounts of human review.
 
 Fragmentoy is an independent project and is not affiliated with Shadertoy.
 
