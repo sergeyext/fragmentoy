@@ -76,6 +76,8 @@ Use AI as a creative and technical tool, not as a substitute for curiosity, unde
 
 Please do not flood Shadertoy with AI slop generated from a single prompt and published without meaningful human input or refinement. Share work that you have thoughtfully developed and that brings something of value to the community.
 
+When publishing on Shadertoy, please honestly indicate the extent of AI involvement by selecting the appropriate AI usage category.
+
 ## License and third-party assets
 
 Fragmentoy's own source code is licensed under the [MIT License](LICENSE). Third-party dependencies and assets retain their respective licensing terms.
