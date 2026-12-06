@@ -105,6 +105,22 @@ static std::string normalize(const std::string_view input)
     return result;
 }
 
+std::size_t logicalLineCount(const std::string_view text)
+{
+    auto lines = std::size_t{0};
+    auto hasContent = false;
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        if (text[i] == '\n')
+            ++lines;
+        else if (text[i] != '\r' || i + 1 == text.size() || text[i + 1] != '\n')
+            hasContent = true;
+    }
+    if (!text.empty() && text.back() == '\n')
+        --lines;
+    return lines + (hasContent ? 1 : 0);
+}
+
 LineDiffResult diffLines(const std::string_view baseline, const std::string_view current)
 {
     if (baseline.find('\0') != std::string_view::npos || current.find('\0') != std::string_view::npos)

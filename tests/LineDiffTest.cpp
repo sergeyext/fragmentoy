@@ -8,6 +8,33 @@
 #include "git/LineDiff.hpp"
 
 
+TEST(LineDiffTest, LogicalLineCountMatchesNormalizedDiff)
+{
+    struct Case
+    {
+        std::string_view text;
+        std::size_t lines;
+    };
+    const std::vector<Case> cases {
+        { "", 0 }, { "\n", 0 }, { "\n\n", 1 }, { "\n\n\n", 2 },
+        { "\r\n", 0 }, { "\r\n\r\n", 1 }, { "\r", 1 }, { "\r\r", 1 },
+        { "\r\n\r", 2 }, { "a", 1 }, { "a\n", 1 }, { "a\r\n\r\n", 2 },
+        { "\r\nhello\r\n", 2 }
+    };
+    git::GitRepository runtime;
+    for (const auto& item : cases)
+    {
+        EXPECT_EQ(git::logicalLineCount(item.text), item.lines);
+        const auto diff = git::diffLines("", item.text);
+        ASSERT_TRUE(diff.success);
+        if (item.lines == 0)
+            EXPECT_TRUE(diff.changes.empty());
+        else
+            EXPECT_EQ(diff.changes, (std::vector<git::LineChange> {
+                { git::LineChangeKind::Added, 0, item.lines } }));
+    }
+}
+
 TEST(LineDiffTest, HandlesChangesAndBoundaries)
 {
     git::GitRepository runtime;
