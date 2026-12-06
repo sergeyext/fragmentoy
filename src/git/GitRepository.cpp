@@ -2,6 +2,7 @@
 #include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include <git2.h>
 
@@ -98,13 +99,36 @@ Baseline GitRepository::readBaseline(const std::filesystem::path& shaderPath) co
     const auto relative = target.lexically_relative(root);
     if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
         return {};
-    const auto path = toUtf8(relative);
+    // Once the target is known to remain inside the original worktree, discover
+    // again at its resolved location so nested repositories are respected.
+    auto resolvedAncestor = target.parent_path();
+    while (!resolvedAncestor.empty() && !std::filesystem::exists(resolvedAncestor, ec))
+        resolvedAncestor = resolvedAncestor.parent_path();
+    if (ec)
+        return filesystemFailure(ec);
+    git_repository* rawResolved = nullptr;
+    const auto resolvedUtf8 = toUtf8(resolvedAncestor);
+    const auto resolvedStatus = git_repository_open_ext(&rawResolved, resolvedUtf8.c_str(), 0, nullptr);
+    if (resolvedStatus < 0)
+        return failure();
+    GitPtr<git_repository, git_repository_free> resolved(rawResolved, git_repository_free);
+    if (git_repository_is_bare(resolved.get()) || git_repository_workdir(resolved.get()) == nullptr)
+        return {};
+    const auto resolvedRoot = std::filesystem::weakly_canonical(
+        std::filesystem::path(reinterpret_cast<const char8_t*>(git_repository_workdir(resolved.get()))), ec);
+    if (ec)
+        return filesystemFailure(ec);
+    const auto resolvedRelative = target.lexically_relative(resolvedRoot);
+    if (resolvedRelative.empty() || resolvedRelative.is_absolute() || *resolvedRelative.begin() == "..")
+        return {};
+    repository = std::move(resolved);
+    const auto path = toUtf8(resolvedRelative);
     Baseline result;
-    result.repository = toUtf8(root);
+    result.repository = toUtf8(resolvedRoot);
 
     git_object* rawHead = nullptr;
     const auto headStatus = git_revparse_single(&rawHead, repository.get(), "HEAD^{commit}");
-    if (headStatus != 0 && headStatus != GIT_ENOTFOUND && headStatus != GIT_EUNBORNBRANCH)
+    if (headStatus != 0 && git_repository_head_unborn(repository.get()) != 1)
         return failure();
     GitPtr<git_object, git_object_free> head(rawHead, git_object_free);
     if (head)

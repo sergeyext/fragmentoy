@@ -205,3 +205,37 @@ TEST_F(GitRepositoryTest, RejectsPathsBelowCommittedFiles)
     git::GitRepository reader;
     EXPECT_NE(reader.readBaseline(path / "file" / "child.glsl").status, git::BaselineStatus::NewFile);
 }
+
+TEST_F(GitRepositoryTest, MissingHeadObjectIsAnErrorRatherThanUnborn)
+{
+    std::ofstream(path / ".git/HEAD") << "ref: refs/heads/missing-object\n";
+    std::ofstream(path / ".git/refs/heads/missing-object")
+        << "1111111111111111111111111111111111111111\n";
+    git::GitRepository reader;
+    EXPECT_EQ(reader.readBaseline(path / "image.glsl").status, git::BaselineStatus::Error);
+}
+
+TEST_F(GitRepositoryTest, FindsNestedRepositoryThroughInternalDirectorySymlink)
+{
+    const auto outer = path;
+    auto* outerRepository = repository;
+    path /= "nested";
+    std::filesystem::create_directories(path);
+    repository = nullptr;
+    ASSERT_EQ(git_repository_init(&repository, path.string().c_str(), 0), 0);
+    write("image.glsl", "nested baseline\n");
+    stage("image.glsl");
+    commit();
+    git_repository_free(repository);
+    repository = outerRepository;
+    path = outer;
+
+    std::error_code error;
+    std::filesystem::create_directory_symlink("nested", path / "alias", error);
+    if (error)
+        GTEST_SKIP() << "Directory symlinks unavailable: " << error.message();
+    git::GitRepository reader;
+    const auto baseline = reader.readBaseline(path / "alias" / "image.glsl");
+    EXPECT_EQ(baseline.status, git::BaselineStatus::Committed);
+    EXPECT_EQ(baseline.text, "nested baseline\n");
+}
