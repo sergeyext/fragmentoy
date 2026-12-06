@@ -31,7 +31,6 @@ public:
 private:
     Dispatcher& dispatcher;
     OptionalTool appImagePolicy;
-    bool appImageRegistered = false;
     std::unique_ptr<server::Server> server;
     server::HttpTransport* transport = nullptr; // Owned by server and valid until its destruction.
     std::thread worker;

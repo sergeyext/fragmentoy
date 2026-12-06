@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "assets/ChannelAssets.hpp"
+#include "platform/FramebufferCapture.hpp"
 #include "render/ImageRenderer.hpp"
 
 
@@ -70,6 +71,62 @@ protected:
         return {pixels[0], pixels[1], pixels[2], pixels[3]};
     }
 };
+
+TEST_F(ImageRendererTest, DefaultFramebufferCaptureIsTopFirstAndRestoresReadState)
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDrawBuffer(GL_BACK);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(1, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 8, 16, 8);
+    glClearColor(0, 1, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+
+    GLuint framebuffer = 0, buffer = 0;
+    glReadBuffer(GL_FRONT);
+    GLint initialReadBuffer = 0;
+    glGetIntegerv(GL_READ_BUFFER, &initialReadBuffer);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    glGenBuffers(1, &buffer);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    glPixelStorei(GL_PACK_ALIGNMENT, 8);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 19);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 2);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, 3);
+
+    render::CapturedImage image;
+    std::string error;
+    ASSERT_TRUE(platform::captureFramebuffer(16, 16, image, error)) << error;
+    ASSERT_EQ(image.pixels.size(), 16u * 16u * 4u);
+    EXPECT_EQ(image.width, 16);
+    EXPECT_EQ(image.height, 16);
+    EXPECT_EQ((std::array<unsigned char, 4>{image.pixels[0], image.pixels[1], image.pixels[2], image.pixels[3]}),
+        (std::array<unsigned char, 4>{0, 255, 0, 255}));
+    const auto bottom = 15u * 16u * 4u;
+    EXPECT_EQ((std::array<unsigned char, 4>{image.pixels[bottom], image.pixels[bottom + 1],
+        image.pixels[bottom + 2], image.pixels[bottom + 3]}), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+    for (const auto [name, expected] : std::array<std::pair<GLenum, GLint>, 6>{{
+        {GL_READ_FRAMEBUFFER_BINDING, static_cast<GLint>(framebuffer)},
+        {GL_PIXEL_PACK_BUFFER_BINDING, static_cast<GLint>(buffer)},
+        {GL_PACK_ALIGNMENT, 8}, {GL_PACK_ROW_LENGTH, 19}, {GL_PACK_SKIP_ROWS, 2}, {GL_PACK_SKIP_PIXELS, 3}}})
+    {
+        GLint value = 0;
+        glGetIntegerv(name, &value);
+        EXPECT_EQ(value, expected);
+    }
+    EXPECT_FALSE(platform::captureFramebuffer(0, 16, image, error));
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    GLint readBuffer = 0;
+    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+    EXPECT_EQ(readBuffer, initialReadBuffer);
+    glDeleteBuffers(1, &buffer);
+    glDeleteFramebuffers(1, &framebuffer);
+}
 
 static ImageProject feedbackProject()
 {

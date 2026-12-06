@@ -93,3 +93,50 @@ TEST(McpDispatcherTest, RunningRequestCanTimeOutWithoutBlockingOtherSubmissions)
     release.set_value();
     drainer.get();
 }
+
+TEST(McpDispatcherTest, AppImageWaitsForPresentAndSharesQueueCapacity)
+{
+    mcp::Dispatcher queue(1);
+    auto image = std::async(std::launch::async,
+        [&] { return queue.submit(mcp::Command(CommandType::GetAppImage), 2s); });
+    while (queue.pending() == 0) std::this_thread::yield();
+    EXPECT_FALSE(queue.submit(mcp::Command(CommandType::Status), 2s).error.empty());
+    int early = 0;
+    queue.drain([&](mcp::Command) { ++early; return mcp::DispatchResult("too early"); });
+    EXPECT_EQ(early, 0);
+    EXPECT_EQ(image.wait_for(0ms), std::future_status::timeout);
+    queue.drainCaptures([](mcp::Command) { return mcp::DispatchResult("presented"); });
+    EXPECT_EQ(image.get().value, "presented");
+}
+
+TEST(McpDispatcherTest, DeferredCaptureCancellationAndShutdownNeverExecute)
+{
+    mcp::Dispatcher queue(2);
+    std::atomic_bool cancelled = false;
+    auto image = std::async(std::launch::async, [&]
+    {
+        return queue.submit(mcp::Command(CommandType::GetAppImage), 2s, [&] { return cancelled.load(); });
+    });
+    while (queue.pending() == 0) std::this_thread::yield();
+    cancelled = true;
+    int count = 0;
+    queue.drainCaptures([&](mcp::Command) { ++count; return mcp::DispatchResult(); });
+    EXPECT_FALSE(image.get().error.empty());
+    EXPECT_EQ(count, 0);
+}
+
+TEST(McpDispatcherTest, DeferredCaptureTimeoutAndShutdownResolveWithoutCapture)
+{
+    mcp::Dispatcher queue(2);
+    auto expired = std::async(std::launch::async,
+        [&] { return queue.submit(mcp::Command(CommandType::GetAppImage), 10ms); });
+    EXPECT_FALSE(expired.get().error.empty());
+    auto pending = std::async(std::launch::async,
+        [&] { return queue.submit(mcp::Command(CommandType::GetAppImage), 2s); });
+    while (queue.pending() == 0) std::this_thread::yield();
+    queue.shutdown();
+    EXPECT_FALSE(pending.get().error.empty());
+    int count = 0;
+    queue.drainCaptures([&](mcp::Command) { ++count; return mcp::DispatchResult(); });
+    EXPECT_EQ(count, 0);
+}

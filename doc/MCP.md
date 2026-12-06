@@ -114,10 +114,23 @@ clamped to [0, 1], with no tone mapping or extra gamma conversion; source alpha 
 ignored. Each output dimension is `max(1, floor(source dimension * scale))`.
 At reduced scales a single linear GPU blit supplies the image, which is not a
 high-quality area filter for large reductions. Readback synchronizes with the GPU
-and PNG encoding uses CPU time and memory. Captures exceeding the 64 MiB pixel or
-encoded PNG limit return an error; scale is never changed automatically.
+and PNG encoding uses CPU time and memory. Capture dimensions that exceed the PNG encoder limits return an error; scale is
+never changed automatically.
 
 When optional tools become available or unavailable, the server sends the
 standard `notifications/tools/list_changed` notification to initialized HTTP
 sessions. Clients that cache tool descriptions may need to refresh their tool
 list or reconnect. Previously sent model context cannot be removed by the server.
+
+## Application framebuffer images
+
+When enabled, `get_app_image()` takes no arguments and returns one PNG MCP
+ImageContent item. It captures the entire composited application client area at
+its actual framebuffer pixel dimensions, including ImGui menus, editor, preview
+and visible ImGui modal dialogs. The image is top-row first and opaque. Native
+file dialogs, window decorations and other applications are outside the image.
+
+The readback occurs only for an accepted request, after ImGui drawing and before
+buffer swap; it does not request an extra frame or change playback. A minimized
+or unavailable framebuffer returns an error. Queued requests may expire or be
+cancelled, including if the tool is disabled before capture begins.

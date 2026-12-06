@@ -76,7 +76,8 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
     mcp::Dispatcher dispatcher;
     std::unique_ptr<mcp::Service> service;
     if (mcpPort != 0)
-        service = std::make_unique<mcp::Service>(mcpPort, mcpToken, dispatcher);
+        service = std::make_unique<mcp::Service>(mcpPort, mcpToken, dispatcher,
+            mcp::Service::AppImageHandler{}, settingsStorage.getSettings().appImageEnabled);
 
     const auto reportProjectError = [&](const std::exception& error)
     {
@@ -364,7 +365,15 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         frame.compileFlashSuccess = compileFlashSuccess;
         workspace.drawFrame(frame);
         desktop.setProjectTitle(session.getPath(), session.isDirty());
-        desktop.present();
+        desktop.present([&]
+        {
+            dispatcher.drainCaptures([&](const mcp::Command&) -> mcp::DispatchResult
+            {
+                mcp::DispatchResult result;
+                desktop.captureFramebuffer(result.image, result.error);
+                return result;
+            });
+        });
     }
 }
 } // namespace app

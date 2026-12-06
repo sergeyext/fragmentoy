@@ -15,6 +15,7 @@
 #endif
 
 #include "project/ProjectPaths.hpp"
+#include "platform/FramebufferCapture.hpp"
 
 #include "Desktop.hpp"
 
@@ -247,7 +248,7 @@ double Desktop::getTime() const
     return glfwGetTime();
 }
 
-void Desktop::present() const
+void Desktop::present(const std::function<void()>& afterRender) const
 {
     ImGui::Render();
 
@@ -259,6 +260,21 @@ void Desktop::present() const
     glClearColor(0.07f, 0.07f, 0.07f, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    if (afterRender)
+        afterRender();
     glfwSwapBuffers(lifetime.window.get());
+}
+
+bool Desktop::captureFramebuffer(render::CapturedImage& result, std::string& error) const
+{
+    if (glfwGetWindowAttrib(lifetime.window.get(), GLFW_ICONIFIED))
+    {
+        error = "Cannot capture a minimized window";
+        return false;
+    }
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(lifetime.window.get(), &width, &height);
+    return platform::captureFramebuffer(width, height, result, error);
 }
 } // namespace platform

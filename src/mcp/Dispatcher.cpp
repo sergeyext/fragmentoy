@@ -1,9 +1,8 @@
-#include "Dispatcher.hpp"
-#include "Dispatcher.hpp"
-
 #include <algorithm>
 #include <exception>
 #include <utility>
+
+#include "Dispatcher.hpp"
 
 namespace mcp
 {
@@ -50,6 +49,16 @@ DispatchResult Dispatcher::submit(const Command& command, const std::chrono::mil
 
 void Dispatcher::drain(const std::function<DispatchResult(Command)>& execute)
 {
+    drainMatching(execute, false);
+}
+
+void Dispatcher::drainCaptures(const std::function<DispatchResult(Command)>& execute)
+{
+    drainMatching(execute, true);
+}
+
+void Dispatcher::drainMatching(const std::function<DispatchResult(Command)>& execute, const bool captures)
+{
     // Bound work per frame even if producers keep adding requests while draining.
     const auto limit = pending();
     for (std::size_t i = 0; i < limit; ++i)
@@ -59,8 +68,14 @@ void Dispatcher::drain(const std::function<DispatchResult(Command)>& execute)
             std::lock_guard lock(mutex);
             if (requests.empty() || stopping)
                 return;
-            request = requests.front();
-            requests.pop_front();
+            const auto match = std::find_if(requests.begin(), requests.end(), [captures](const auto& item)
+            {
+                return (item->command.type == Command::Type::GetAppImage) == captures;
+            });
+            if (match == requests.end())
+                return;
+            request = *match;
+            requests.erase(match);
             if (std::chrono::steady_clock::now() >= request->deadline ||
                 (request->cancelled && request->cancelled()))
             {

@@ -13,6 +13,26 @@
 
 namespace mcp
 {
+static protocol::ToolResult imageResult(DispatchResult result)
+{
+    if (!result.error.empty())
+        return protocol::ToolResult::error_text(std::move(result.error));
+    std::string encoded, error;
+    try
+    {
+        if (!encodeBufferImage(result.image, encoded, error))
+            return protocol::ToolResult::error_text(std::move(error));
+    }
+    catch (const std::exception&)
+    {
+        return protocol::ToolResult::error_text("Cannot allocate PNG response");
+    }
+    protocol::ToolResult response;
+    response.content.emplace_back(protocol::ContentBlock::image(std::move(encoded), "image/png"));
+    response.is_error = false;
+    return response;
+}
+
 Service::Service(const int port, const std::string& token, Dispatcher& dispatcher,
     AppImageHandler appImageHandler, const bool appImageEnabled) : dispatcher(dispatcher)
 {
@@ -82,8 +102,17 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     };
     auto http = std::make_unique<server::HttpTransport>(std::move(options));
     transport = http.get();
+    if (!appImageHandler)
+    {
+        appImageHandler = [&dispatcher](const server::ToolContext& context, const std::function<bool()>& disabled)
+            -> core::Result<protocol::ToolResult>
+        {
+            const auto token = context.cancellation;
+            return imageResult(dispatcher.submit(Command(Command::Type::GetAppImage), std::chrono::seconds(5),
+                [token, disabled] { return token.cancelled() || disabled(); }));
+        };
+    }
     appImagePolicy.setEnabled(appImageEnabled);
-    appImageRegistered = static_cast<bool>(appImageHandler);
     auto builder = server::ServerBuilder();
     builder
         .name("Fragmentoy")
@@ -167,23 +196,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             std::string error;
             if (!parseBufferImageArguments(context.arguments, command, error))
                 return protocol::ToolResult::error_text(std::move(error));
-            auto result = dispatch(std::move(command), context);
-            if (!result.error.empty())
-                return protocol::ToolResult::error_text(std::move(result.error));
-            std::string encoded;
-            try
-            {
-                if (!encodeBufferImage(result.image, encoded, error))
-                    return protocol::ToolResult::error_text(std::move(error));
-            }
-            catch (const std::exception&)
-            {
-                return protocol::ToolResult::error_text("Cannot allocate PNG response");
-            }
-            protocol::ToolResult response;
-            response.content.emplace_back(protocol::ContentBlock::image(std::move(encoded), "image/png"));
-            response.is_error = false;
-            return response;
+            return imageResult(dispatch(std::move(command), context));
         })
         .add_tool(std::move(compile), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {
@@ -202,7 +215,6 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             response.structured_content = std::move(state);
             return response;
         });
-    if (appImageHandler)
     {
         protocol::ToolDefinition appImage;
         appImage.name = "get_app_image";
@@ -242,7 +254,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
 
 std::string Service::setAppImageEnabled(const bool enabled)
 {
-    if (!appImagePolicy.setEnabled(enabled) || !appImageRegistered)
+    if (!appImagePolicy.setEnabled(enabled))
         return {};
     const auto sent = transport->broadcast_initialized_notification(
         protocol::make_notification(protocol::ToolsListChangedNotificationMethod));

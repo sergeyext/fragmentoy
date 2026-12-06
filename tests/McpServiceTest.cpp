@@ -274,3 +274,14 @@ TEST(McpServiceTest, DisableRejectsQueuedRequestBeforeExecution)
     EXPECT_FALSE(executed);
     EXPECT_FALSE(result.error.empty());
 }
+
+TEST(McpServiceTest, EncodesAnImageLargerThanTheFormer64MiBLimit)
+{
+    render::CapturedImage image;
+    image.width = 4096;
+    image.height = 4097;
+    image.pixels.resize(static_cast<std::size_t>(image.width) * image.height * 4, 255);
+    std::string encoded, error;
+    EXPECT_TRUE(mcp::encodeBufferImage(image, encoded, error)) << error;
+    EXPECT_FALSE(encoded.empty());
+}

@@ -26,7 +26,8 @@ struct Command
         GetProject,
         SetShaderCode,
         Compile,
-        GetBufferImage
+        GetBufferImage,
+        GetAppImage
     };
 
     Type type;
@@ -68,10 +69,12 @@ public:
     DispatchResult submit(const Command& command, std::chrono::milliseconds timeout,
         std::function<bool()> cancelled = {});
     void drain(const std::function<DispatchResult(Command)>& execute);
+    void drainCaptures(const std::function<DispatchResult(Command)>& execute);
     void shutdown();
     std::size_t pending() const;
 
 private:
+    void drainMatching(const std::function<DispatchResult(Command)>& execute, bool captures);
     struct Request;
     mutable std::mutex mutex;
     std::condition_variable changed;

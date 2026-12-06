@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -8,6 +9,7 @@
 #include <imgui.h>
 
 #include "Keyboard.hpp"
+#include "render/ImageRenderer.hpp"
 
 
 namespace platform
@@ -32,7 +34,8 @@ public:
     [[nodiscard]] ImFont* getCodeFont() const;
     [[nodiscard]] std::filesystem::path chooseProjectPath(bool save, const std::filesystem::path& currentPath) const;
     void beginFrame() const;
-    void present() const;
+    void present(const std::function<void()>& afterRender = {}) const;
+    bool captureFramebuffer(render::CapturedImage& result, std::string& error) const;
     [[nodiscard]] double getTime() const;
 
 private:

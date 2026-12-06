@@ -190,6 +190,7 @@ add_executable(fragmentoy
     src/app/ProjectSession.cpp
     src/platform/ChannelThumbnails.cpp
     src/platform/Desktop.cpp
+    src/platform/FramebufferCapture.cpp
     src/ui/ChannelPicker.cpp
     src/ui/GutterGeometry.cpp
     src/ui/PlaybackToolbar.cpp
@@ -262,7 +263,7 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)
 
-    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp ${fragmentoy_render_sources})
+    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/platform/FramebufferCapture.cpp ${fragmentoy_render_sources})
     target_include_directories(fragmentoy_gpu_tests PRIVATE src)
     target_compile_definitions(fragmentoy_gpu_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(fragmentoy_gpu_tests PRIVATE glfw libglew_static stb GTest::gtest_main nlohmann_json::nlohmann_json)

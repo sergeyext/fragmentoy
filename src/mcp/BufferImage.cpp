@@ -1,6 +1,7 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include <stb_image_write.h>
@@ -49,11 +50,17 @@ bool parseBufferImageArguments(const protocol::Json& arguments, Command& command
 bool encodeBufferImage(const render::CapturedImage& image, std::string& encoded, std::string& error)
 {
     encoded.clear();
-    // Bound stb's signed arithmetic and the in-memory PNG/base64 response.
-    constexpr auto maxBytes = std::size_t{64} * 1024 * 1024;
-    if (image.width <= 0 || image.height <= 0 || static_cast<std::size_t>(image.width) > maxBytes / 4 ||
-        static_cast<std::size_t>(image.height) > maxBytes / (static_cast<std::size_t>(image.width) * 4) ||
-        image.pixels.size() != static_cast<std::size_t>(image.width) * image.height * 4)
+    // stb uses signed int for the filtered PNG data, its growable compressor buffer,
+    // and the per-row filter score. Leave headroom for worst-case compressed data.
+    constexpr auto intMax = static_cast<std::size_t>(std::numeric_limits<int>::max());
+    if (image.width <= 0 || image.height <= 0 || static_cast<std::size_t>(image.width) > intMax / (4 * 128))
+    {
+        error = "Capture dimensions or pixel data are invalid or too large";
+        return false;
+    }
+    const auto rowBytes = static_cast<std::size_t>(image.width) * 4;
+    if (static_cast<std::size_t>(image.height) > (intMax / 4) / (rowBytes + 1) ||
+        image.pixels.size() != rowBytes * static_cast<std::size_t>(image.height))
     {
         error = "Capture dimensions or pixel data are invalid or too large";
         return false;
@@ -63,7 +70,7 @@ bool encodeBufferImage(const render::CapturedImage& image, std::string& encoded,
     {
         assert(context != nullptr);
         auto& out = *static_cast<Output*>(context);
-        if (size < 0 || static_cast<std::size_t>(size) > maxBytes - out.bytes.size())
+        if (size < 0 || static_cast<std::size_t>(size) > out.bytes.max_size() - out.bytes.size())
         {
             out.failed = true;
             return;
@@ -83,6 +90,12 @@ bool encodeBufferImage(const render::CapturedImage& image, std::string& encoded,
         return false;
     }
     constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if (output.bytes.size() > (encoded.max_size() / 4) * 3 ||
+        output.bytes.size() > std::numeric_limits<std::size_t>::max() - 2)
+    {
+        error = "Encoded capture is too large";
+        return false;
+    }
     encoded.reserve(((output.bytes.size() + 2) / 3) * 4);
     for (std::size_t i = 0; i < output.bytes.size(); i += 3)
     {
