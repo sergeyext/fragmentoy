@@ -28,12 +28,13 @@ std::optional<std::array<int, 3>> ChannelThumbnails::add(const assets::ChannelAs
         const int width = std::min(image.width, 128);
         const int height = std::min(image.height, 128);
         std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 4);
+        const auto slice = asset.kind == render::StaticMediaKind::Volume ? image.depth / 2 : 0;
         for (int y = 0; y < height; ++y)
         {
             for (int x = 0; x < width; ++x)
             {
-                const auto src = (static_cast<std::size_t>(y * image.height / height) * image.width +
-                                  x * image.width / width) * image.format.channels;
+                const auto src = ((static_cast<std::size_t>(slice) * image.height + y * image.height / height) *
+                                  image.width + x * image.width / width) * image.format.channels;
                 const auto dst = (static_cast<std::size_t>(y) * width + x) * 4;
                 const auto component = [&](int channel)
                 {
@@ -47,7 +48,8 @@ std::optional<std::array<int, 3>> ChannelThumbnails::add(const assets::ChannelAs
                 pixels[dst] = component(0);
                 pixels[dst + 1] = image.format.channels == 1 ? pixels[dst] : component(1);
                 pixels[dst + 2] = image.format.channels < 3 ? (image.format.channels == 1 ? pixels[dst] : 0) : component(2);
-                pixels[dst + 3] = image.format.channels == 4 ? component(3) : 255;
+                pixels[dst + 3] = image.format.channels == 4 && asset.kind != render::StaticMediaKind::Volume
+                    ? component(3) : 255;
             }
         }
         glGenTextures(1, &texture);

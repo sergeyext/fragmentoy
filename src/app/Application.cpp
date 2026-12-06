@@ -149,7 +149,8 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
     {
         if (channel.source == project::ChannelSource::Buffer)
             return renderer->getBufferTexture(channel.buffer);
-        if (channel.source != project::ChannelSource::Texture2D && channel.source != project::ChannelSource::Cubemap)
+        if (channel.source != project::ChannelSource::Texture2D && channel.source != project::ChannelSource::Cubemap &&
+            channel.source != project::ChannelSource::Volume)
             return 0;
 
         try

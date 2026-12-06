@@ -21,7 +21,8 @@ static void drawChannelAssets(
     const std::function<unsigned(std::size_t)>& catalogPreview,
     bool& compilePending)
 {
-    const bool cube = source == project::ChannelSource::Cubemap;
+    const auto kind = source == project::ChannelSource::Cubemap ? render::StaticMediaKind::Cubemap :
+        source == project::ChannelSource::Volume ? render::StaticMediaKind::Volume : render::StaticMediaKind::Texture2D;
     const auto& style = ImGui::GetStyle();
     const float spacing = style.ItemSpacing.x;
     const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x);
@@ -34,7 +35,7 @@ static void drawChannelAssets(
     {
         constexpr float height = 100.0f;
         const auto& asset = assets[i];
-        if (asset.kind != (cube ? render::StaticMediaKind::Cubemap : render::StaticMediaKind::Texture2D))
+        if (asset.kind != kind)
             continue;
         ImGui::PushID(static_cast<int>(i));
         if (visible++ % columns != 0)
@@ -68,8 +69,10 @@ static void drawChannelAssets(
         if (clip.z > clip.x)
         {
             const auto color = ImGui::GetColorU32(ImGuiCol_Text);
-            const std::string dimensions = asset.dimensions
+            std::string dimensions = asset.dimensions
                 ? std::to_string((*asset.dimensions)[0]) + " x " + std::to_string((*asset.dimensions)[1]) : "Unknown size";
+            if (asset.dimensions && kind == render::StaticMediaKind::Volume)
+                dimensions += " x " + std::to_string((*asset.dimensions)[2]);
             const std::string format = asset.name.empty() ? "Unknown format" : std::to_string(asset.format.channels) +
                 " channels, " + (asset.format.componentType == render::PixelFormat::ComponentType::UInt16 ? "uint16" : "uint8");
             draw->AddText(nullptr, 0, ImVec2(textX, start.y + 10), color,
@@ -157,9 +160,11 @@ static void drawChannelSourceTabs(
         ImGui::EndChild();
         ImGui::EndTabItem();
     }
-    for (const auto media : {project::ChannelSource::Texture2D, project::ChannelSource::Cubemap})
+    for (const auto media : {project::ChannelSource::Texture2D, project::ChannelSource::Cubemap,
+                             project::ChannelSource::Volume})
     {
-        const char*const label = media == project::ChannelSource::Texture2D ? "Textures" : "Cubemaps";
+        const char*const label = media == project::ChannelSource::Texture2D ? "Textures" :
+            media == project::ChannelSource::Cubemap ? "Cubemaps" : "Volumes";
         if (ImGui::BeginTabItem(label, nullptr, selectOnOpen(source == media)))
         {
             if (ImGui::BeginChild("source list", ImVec2(0.0f, 0.0f)))
@@ -178,7 +183,6 @@ static void drawChannelSourceTabs(
             ImGui::EndTabItem();
         }
     };
-    unavailableTab("Volumes", "Volume textures are unavailable.", source == project::ChannelSource::Volume);
     unavailableTab("Videos", "Video inputs are unavailable.");
     unavailableTab("Music", "Music inputs are unavailable.");
     ImGui::EndTabBar();
@@ -249,8 +253,6 @@ void drawChannelCards(
         }
         draw->AddRect(start, end, IM_COL32(88, 103, 122, 255), 4.0f);
         ImGui::Text("iChannel%d", i);
-        if (channel.source == project::ChannelSource::Volume && ImGui::IsItemHovered())
-            ImGui::SetTooltip("Unsupported volume channel");
         if (beginChannelSettingsPopup())
         {
             ImGui::Text("iChannel%d", i);

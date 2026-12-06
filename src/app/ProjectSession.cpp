@@ -155,7 +155,8 @@ static std::pair<project::Project, std::vector<assets::ChannelAsset>> loadCandid
                 throw std::runtime_error("Default project template cannot use document-relative asset paths: " +
                                          channel.assetPath);
             if (channel.source != project::ChannelSource::Texture2D &&
-                channel.source != project::ChannelSource::Cubemap)
+                channel.source != project::ChannelSource::Cubemap &&
+                channel.source != project::ChannelSource::Volume)
                 continue;
             const auto asset = assets::resolveChannelAsset(channel, catalog, assetBase);
             static_cast<void>(assets::decodeChannel(asset, channel.sampler.flipY));
@@ -240,7 +241,8 @@ render::ImageProject ProjectSession::prepareRenderProject() const
             const auto& selection = authored.channels[i];
             auto& channel = pass.channels[i];
             if (selection.source == project::ChannelSource::Texture2D ||
-                selection.source == project::ChannelSource::Cubemap)
+                selection.source == project::ChannelSource::Cubemap ||
+                selection.source == project::ChannelSource::Volume)
             {
                 const auto asset = assets::resolveChannelAsset(selection, getCatalog(), path);
                 channel = assets::decodeChannel(asset, selection.sampler.flipY);

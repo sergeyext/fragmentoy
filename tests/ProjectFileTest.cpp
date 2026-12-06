@@ -106,7 +106,8 @@ TEST_F(ProjectFileTest, KeyboardAndVolumeRoundTripWithWarnings)
     ASSERT_NO_THROW(project::saveProject(path, project));
     std::vector<std::string> warnings;
     EXPECT_EQ(project::loadProject(path, warnings), project);
-    EXPECT_GE(warnings.size(), 2u);
+    ASSERT_EQ(warnings.size(), 1u);
+    EXPECT_NE(warnings[0].find("flipY"), std::string::npos);
 }
 
 TEST_F(ProjectFileTest, ReadsDefaultsAndRejectsInvalidDocuments)

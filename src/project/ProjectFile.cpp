@@ -222,8 +222,6 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
     {
         invalid(where + ".buffer", "not applicable to " + type);
     }
-    if (channel.source == ChannelSource::Volume)
-        warnings.push_back(where + ": " + type + " channels are not supported yet");
     if (!channel.sampler.flipY &&
         (channel.source == ChannelSource::Cubemap || channel.source == ChannelSource::Buffer ||
          channel.source == ChannelSource::Keyboard || channel.source == ChannelSource::Volume))
