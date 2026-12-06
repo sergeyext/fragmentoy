@@ -530,7 +530,8 @@ TEST_F(ImageRendererTest, UploadsPackedLogicalFormatsAndRestoresUnpackState)
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{11, 22, 33, 255}));
     channel.format.channels = 2;
     channel.format.componentType = render::PixelFormat::ComponentType::UInt16;
-    const std::array<std::uint16_t, 2> values = {65535, 32768};
+    // Keep the 8-bit result away from a rounding boundary and retain distinct input bytes.
+    const std::array<std::uint16_t, 2> values = {65535, 32900};
     channel.pixels[0].resize(sizeof(values));
     std::memcpy(channel.pixels[0].data(), values.data(), sizeof(values));
     ASSERT_TRUE(renderer.compile(shader, channels, error)) << error;
