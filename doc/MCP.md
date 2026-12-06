@@ -21,7 +21,7 @@ Run the command in the environment where Codex is configured; the token itself i
 
 - `open_project(path, discard_unsaved=false)` opens an absolute native project path. Unsaved edits are refused unless discard is true. Opening does not imply successful shader compilation.
 - `save_project(path?)` saves to the current file, or to the supplied absolute path. An unnamed project requires a path.
-- `get_project()` returns `project` in native version 2 format, plus `path` and `dirty`. It includes unsaved edits.
+- `get_project()` returns an in-memory `project` snapshot, plus `path` and `dirty`. The snapshot retains the version 2 compatibility marker and inline `source`, and adds `sourceFile` for each enabled pass. It includes unsaved edits; the native on-disk format is version 3. An unnamed project's `path` is empty, and its `sourceFile` values are planned paths, not evidence that files exist.
 - `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, or `bufferA` through `bufferD` pass. It does not compile or save.
 - `compile()` returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. A shader error is a successful tool response with `success: false`; authored source and the last working preview remain available.
 - `fragmentoy_status()` is a read-only connectivity check.

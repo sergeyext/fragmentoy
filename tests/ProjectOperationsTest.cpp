@@ -266,18 +266,50 @@ TEST(ProjectOperationsTest, SetShaderSourceRequiresExistingPass)
     EXPECT_EQ(project.buffers[0]->source, "new buffer");
 }
 
-TEST(ProjectOperationsTest, SnapshotUsesNativeFormatAndIncludesUnsavedChanges)
+TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
 {
     app::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& project = session.getProject();
     project.image.source = "unsaved shader";
     project.metadata.title = "unsaved title";
     project.image.channels[1].source = project::ChannelSource::Keyboard;
-    auto json = mcp::protocol::Json::parse(project::serializeProject(project));
+    project.sourceFiles[0] = "custom/image.glsl";
+    project.sourceFiles[1] = "custom/common.glsl";
+    project.sourceFiles[4] = "custom/buffer-c.glsl";
+    project.common = "unsaved common";
+    project.buffers[2].emplace();
+    project.buffers[2]->source = "unsaved buffer";
+    auto json = mcp::protocol::Json::parse(project::serializeProjectSnapshot(project));
     EXPECT_EQ(json["format"], "fragmentoy");
     EXPECT_EQ(json["version"], 2);
     EXPECT_EQ(json["metadata"]["title"], "unsaved title");
     EXPECT_EQ(json["passes"]["image"]["source"], "unsaved shader");
+    EXPECT_EQ(json["passes"]["image"]["sourceFile"], "custom/image.glsl");
+    EXPECT_EQ(json["passes"]["common"]["source"], "unsaved common");
+    EXPECT_EQ(json["passes"]["common"]["sourceFile"], "custom/common.glsl");
+    EXPECT_EQ(json["passes"]["bufferC"]["source"], "unsaved buffer");
+    EXPECT_EQ(json["passes"]["bufferC"]["sourceFile"], "custom/buffer-c.glsl");
+    EXPECT_FALSE(json["passes"].contains("bufferA"));
+    EXPECT_FALSE(json["passes"].contains("bufferB"));
+    EXPECT_FALSE(json["passes"].contains("bufferD"));
     EXPECT_EQ(json["passes"]["image"]["channels"][1]["type"], "keyboard");
     EXPECT_TRUE(session.isDirty());
+}
+
+TEST(ProjectOperationsTest, SnapshotShowsPlannedAndSavedSourcePaths)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-snapshot-paths";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto snapshot = [&] { return mcp::protocol::Json::parse(project::serializeProjectSnapshot(session.getProject())); };
+    EXPECT_EQ(snapshot()["passes"]["image"]["sourceFile"], "image.glsl");
+    session.getProject().sourceFiles[0] = "custom/source.glsl";
+    session.save(dir / "original.json");
+    EXPECT_EQ(snapshot()["passes"]["image"]["sourceFile"], "custom/source.glsl");
+    session.save(dir / "copy.json");
+    EXPECT_EQ(snapshot()["passes"]["image"]["sourceFile"], "copy.json.sources/image.glsl");
+    session.getProject().image.source = "unsaved after copy";
+    EXPECT_EQ(snapshot()["passes"]["image"]["source"], "unsaved after copy");
+    fs::remove_all(dir);
 }

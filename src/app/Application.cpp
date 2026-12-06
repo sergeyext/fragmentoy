@@ -248,7 +248,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
                 return static_cast<mcp::DispatchResult>(std::string("Fragmentoy is running"));
             mcp::DispatchResult result;
             if (command.type == mcp::Command::Type::GetProject)
-                result.value = project::serializeProject(session.getProject());
+                result.value = project::serializeProjectSnapshot(session.getProject());
             else if (command.type == mcp::Command::Type::SetShaderCode)
             {
                 const auto index = setShaderSource(session.getProject(), command.pass, command.code);

@@ -28,6 +28,9 @@
 namespace project
 {
 using Json = nlohmann::json;
+static constexpr std::array<const char*, 6> passNames {
+    "image", "common", "bufferA", "bufferB", "bufferC", "bufferD"
+};
 
 [[noreturn]] static void invalid(const std::string& where, const std::string& message)
 {
@@ -501,16 +504,15 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
             invalid("$.version", "unsupported project version");
         if (!root.contains("passes") || !root["passes"].is_object())
             invalid("$.passes", "expected object");
-        static constexpr std::array<const char*, 6> names { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD" };
         std::array<std::string, 6> sourceFiles { "image.glsl", "common.glsl", "buffer-a.glsl",
                                                   "buffer-b.glsl", "buffer-c.glsl", "buffer-d.glsl" };
         std::set<std::filesystem::path> usedPaths;
-        for (std::size_t i = 0; i < names.size(); ++i)
+        for (std::size_t i = 0; i < passNames.size(); ++i)
         {
-            auto it = root["passes"].find(names[i]);
+            auto it = root["passes"].find(passNames[i]);
             if (it == root["passes"].end())
                 continue;
-            const auto where = std::string("$.passes.") + names[i];
+            const auto where = std::string("$.passes.") + passNames[i];
             if (!it->is_object() || it->contains("source"))
                 invalid(where, "expected sourceFile");
             const auto sourceFile = stringValue(required(*it, "sourceFile", where), where + ".sourceFile");
@@ -541,9 +543,19 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
     }
 }
 
-std::string serializeProject(const Project& project)
+std::string serializeProjectSnapshot(const Project& project)
 {
-    try { return writeProject(project).dump(2) + "\n"; }
+    try
+    {
+        auto root = writeProject(project);
+        for (std::size_t i = 0; i < passNames.size(); ++i)
+        {
+            const auto it = root["passes"].find(passNames[i]);
+            if (it != root["passes"].end())
+                (*it)["sourceFile"] = project.sourceFiles[i];
+        }
+        return root.dump(2) + "\n";
+    }
     catch (const Json::exception& error)
     {
         throw std::runtime_error("Cannot encode project JSON: " + std::string(error.what()));
@@ -561,15 +573,14 @@ void saveProject(const std::filesystem::path& path, const Project& project)
             throw std::runtime_error("Project directory does not exist: " + path.parent_path().string());
         auto stored = root;
         stored["version"] = 3;
-        static constexpr std::array<const char*, 6> names { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD" };
         std::set<std::filesystem::path> usedPaths;
-        for (std::size_t i = 0; i < names.size(); ++i)
+        for (std::size_t i = 0; i < passNames.size(); ++i)
         {
-            auto it = stored["passes"].find(names[i]);
+            auto it = stored["passes"].find(passNames[i]);
             if (it == stored["passes"].end())
                 continue;
             const auto& sourceFile = project.sourceFiles[i];
-            validatePath(sourceFile, std::string("$.passes.") + names[i] + ".sourceFile");
+            validatePath(sourceFile, std::string("$.passes.") + passNames[i] + ".sourceFile");
             const auto sourcePath = (path.parent_path() / utf8Path(sourceFile)).lexically_normal();
             if (!usedPaths.insert(std::filesystem::absolute(sourcePath)).second ||
                 std::filesystem::absolute(sourcePath) == std::filesystem::absolute(path).lexically_normal())
@@ -577,7 +588,7 @@ void saveProject(const std::filesystem::path& path, const Project& project)
             it->erase("source");
             (*it)["sourceFile"] = sourceFile;
         }
-        for (const auto* name : names)
+        for (const auto* name : passNames)
         {
             const auto it = stored["passes"].find(name);
             if (it != stored["passes"].end())
