@@ -7,7 +7,6 @@
 
 #include <imgui.h>
 
-#include "app/ProjectSession.hpp"
 #include "git/LineDiff.hpp"
 
 #include "ChannelPicker.hpp"
@@ -30,9 +29,10 @@ static render::ShaderSource shaderSourceForTab(const int tab)
     }
 }
 
-Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont,
+Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std::string bufferSource,
     std::function<void(int, const std::string&)> onSourceEdit)
-    : project(authoredProject), onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
+    : project(authoredProject), defaultBufferSource(std::move(bufferSource)),
+      onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
 {
     assert(codeFont != nullptr);
     for (int i = 0; i < 6; ++i)
@@ -133,8 +133,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 {
                     sourceChanged = true;
                     project.buffers[i].emplace();
-                    project.buffers[i]->source = std::string(app::defaultBufferSource());
-                    editors[i + 1].SetText(app::defaultBufferSource());
+                    project.buffers[i]->source = defaultBufferSource;
+                    editors[i + 1].SetText(project.buffers[i]->source);
                     requestedTab = i + 1;
                     compilePending = true;
                 }

@@ -1,11 +1,12 @@
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -20,13 +21,16 @@
 
 namespace app
 {
-std::string_view defaultBufferSource()
+std::string loadDefaultBufferSource(const std::filesystem::path& resources)
 {
-    return R"(void mainImage(out vec4 fragColor, in vec2 fragCoord)
-{
-    fragColor = vec4(fragCoord / iResolution.xy, 0.0, 1.0);
-}
-)";
+    const auto path = resources / "default_buffer.glsl";
+    auto file = std::ifstream(path, std::ios::binary);
+    if (!file)
+        throw std::runtime_error("Cannot open default Buffer shader: " + path.string());
+    auto source = std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    if (file.bad())
+        throw std::runtime_error("Cannot read default Buffer shader: " + path.string());
+    return source;
 }
 
 static std::string currentLocalDate()

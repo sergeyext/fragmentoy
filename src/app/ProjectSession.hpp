@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <span>
-#include <string_view>
+#include <string>
 #include <vector>
 
 #include "assets/ChannelAssets.hpp"
@@ -41,6 +41,6 @@ private:
     std::size_t catalogSize = 0;
 };
 
-std::string_view defaultBufferSource();
+std::string loadDefaultBufferSource(const std::filesystem::path& resources);
 
 } // namespace app

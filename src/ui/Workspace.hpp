@@ -81,7 +81,7 @@ WorkspaceShortcuts getWorkspaceShortcuts();
 class Workspace
 {
 public:
-    Workspace(project::Project& authoredProject, ImFont* editorFont,
+    Workspace(project::Project& authoredProject, ImFont* editorFont, std::string bufferSource,
         std::function<void(int, const std::string&)> onSourceEdit);
     void resetEditors();
     void syncEditor(int index);
@@ -92,6 +92,7 @@ private:
     void drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, float horizontalMargin);
 
     project::Project& project;
+    std::string defaultBufferSource;
     std::function<void(int, const std::string&)> onSourceEdit;
     ImFont* codeFont;
     std::array<TextEditor, 6> editors;
