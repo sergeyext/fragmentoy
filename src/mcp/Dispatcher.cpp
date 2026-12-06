@@ -1,4 +1,5 @@
 #include "Dispatcher.hpp"
+#include "Dispatcher.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -8,7 +9,7 @@ namespace mcp
 {
 struct Dispatcher::Request
 {
-    Command command = Command::Status;
+    Command command = Command(Command::Type::Status);
     std::chrono::steady_clock::time_point deadline;
     std::function<bool()> cancelled;
     DispatchResult result;
@@ -18,7 +19,7 @@ struct Dispatcher::Request
 
 Dispatcher::Dispatcher(const std::size_t capacity) : capacity(capacity) {}
 
-DispatchResult Dispatcher::submit(const Command command, const std::chrono::milliseconds timeout,
+DispatchResult Dispatcher::submit(const Command& command, const std::chrono::milliseconds timeout,
     std::function<bool()> cancelled)
 {
     const auto request = std::make_shared<Request>();

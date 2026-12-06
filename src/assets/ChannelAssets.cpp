@@ -38,7 +38,7 @@ std::vector<ChannelAsset> channelAssets(const fs::path& root)
                 assets.push_back({path, cube});
         }
     }
-    std::sort(assets.begin(), assets.end(), [](const auto& a, const auto& b)
+    std::ranges::sort(assets, [](const auto& a, const auto& b)
     {
         return a.path < b.path;
     });
@@ -54,7 +54,7 @@ ChannelAsset resolveChannelAsset(
     if (!channel.assetId.empty())
     {
         const fs::path id(std::u8string(channel.assetId.begin(), channel.assetId.end()));
-        const auto found = std::find_if(catalog.begin(), catalog.end(), [&](const ChannelAsset& asset)
+        const auto found = std::ranges::find_if(catalog, [&](const ChannelAsset& asset)
         {
             return asset.cube == cube && asset.path.stem() == id;
         });

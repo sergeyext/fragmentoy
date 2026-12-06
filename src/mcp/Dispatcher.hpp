@@ -15,12 +15,22 @@ namespace mcp
 {
 struct Command
 {
-    enum Type { Status, Open, Save, GetProject, SetShaderCode, Compile } type;
+    enum class Type : uint8_t
+    {
+        Status,
+        Open,
+        Save,
+        GetProject,
+        SetShaderCode,
+        Compile
+    };
+
+    Type type;
     std::string path;
     std::string pass;
     std::string code;
     bool discardUnsaved = false;
-    Command(Type type) : type(type) {}
+    explicit Command(const Type type) : type(type) {}
 };
 
 struct DispatchResult
@@ -39,7 +49,7 @@ struct DispatchResult
     bool success = false;
     std::vector<Diagnostic> diagnostics;
     DispatchResult() = default;
-    DispatchResult(std::string value) : value(std::move(value)) {}
+    explicit DispatchResult(std::string value) : value(std::move(value)) {}
     DispatchResult(std::string value, std::string error) : value(std::move(value)), error(std::move(error)) {}
 };
 
@@ -48,7 +58,7 @@ class Dispatcher
 {
 public:
     explicit Dispatcher(std::size_t capacity = 32);
-    DispatchResult submit(Command command, std::chrono::milliseconds timeout,
+    DispatchResult submit(const Command& command, std::chrono::milliseconds timeout,
         std::function<bool()> cancelled = {});
     void drain(const std::function<DispatchResult(Command)>& execute);
     void shutdown();

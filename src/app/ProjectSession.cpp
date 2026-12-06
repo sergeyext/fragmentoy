@@ -118,10 +118,9 @@ void ProjectSession::open(const std::filesystem::path& filePath)
             static_cast<void>(assets::decodeChannel(asset, channel.sampler.flipY));
             if (channel.assetPath.empty())
                 continue;
-            const auto found = std::find_if(candidateAssets.begin(),
-                                            candidateAssets.end(),
-                                            [&](const assets::ChannelAsset& item)
-                                            { return item.path == asset.path && item.cube == asset.cube; });
+            const auto found = std::ranges::find_if(candidateAssets,
+                                                    [&](const assets::ChannelAsset& item)
+                                                    { return item.path == asset.path && item.cube == asset.cube; });
             if (found == candidateAssets.end())
                 candidateAssets.emplace_back(asset);
         }

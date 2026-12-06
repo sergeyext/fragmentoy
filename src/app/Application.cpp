@@ -146,7 +146,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         {
             const auto resolved = assets::resolveChannelAsset(channel, session.getCatalog(), session.getPath());
             const auto& assets = session.getAssets();
-            const auto found = std::find_if(assets.begin(), assets.end(), [&](const assets::ChannelAsset& asset)
+            const auto found = std::ranges::find_if(assets, [&](const assets::ChannelAsset& asset)
             {
                 return asset.path == resolved.path && asset.cube == resolved.cube;
             });
@@ -227,16 +227,16 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             session.create();
             resetForProject();
         }
-        dispatcher.drain([&](const mcp::Command command) -> mcp::DispatchResult
+        dispatcher.drain([&](const mcp::Command& command) -> mcp::DispatchResult
         {
             if (actions.confirmAction != ui::ProjectAction::None || actions.showConfirm || actions.projectErrorOpen)
                 throw std::runtime_error("Application has a modal operation in progress");
-            if (command.type == mcp::Command::Status)
-                return std::string("Fragmentoy is running");
+            if (command.type == mcp::Command::Type::Status)
+                return static_cast<mcp::DispatchResult>(std::string("Fragmentoy is running"));
             mcp::DispatchResult result;
-            if (command.type == mcp::Command::GetProject)
+            if (command.type == mcp::Command::Type::GetProject)
                 result.value = project::serializeProject(session.getProject());
-            else if (command.type == mcp::Command::SetShaderCode)
+            else if (command.type == mcp::Command::Type::SetShaderCode)
             {
                 const auto index = setShaderSource(session.getProject(), command.pass, command.code);
                 workspace.syncEditor(index);
@@ -246,7 +246,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
                 compilePending = false;
                 shortcutCompilePending = false;
             }
-            else if (command.type == mcp::Command::Compile)
+            else if (command.type == mcp::Command::Type::Compile)
             {
                 const auto started = desktop.getTime();
                 result.success = compile();
@@ -261,10 +261,10 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
                     result.diagnostics.push_back(
                         {names[static_cast<std::size_t>(item.source)], item.line, item.column, item.message});
             }
-            else if (command.type == mcp::Command::Open || command.type == mcp::Command::Save)
+            else if (command.type == mcp::Command::Type::Open || command.type == mcp::Command::Type::Save)
             {
                 const auto path = std::filesystem::path(std::u8string(command.path.begin(), command.path.end()));
-                if (command.type == mcp::Command::Open)
+                if (command.type == mcp::Command::Type::Open)
                 {
                     openProject(session, path, command.discardUnsaved);
                     resetForProject();

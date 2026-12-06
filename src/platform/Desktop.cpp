@@ -198,7 +198,7 @@ std::filesystem::path Desktop::chooseProjectPath(const bool save, const std::fil
     if (!lifetime.dialogs)
         throw std::runtime_error("Native file dialogs are unavailable");
     nfdu8char_t* raw = nullptr;
-    const nfdu8filteritem_t filter[] = {
+    constexpr nfdu8filteritem_t filter[] = {
         {"Fragmentoy project", "json"}
     };
     nfdwindowhandle_t parent {};

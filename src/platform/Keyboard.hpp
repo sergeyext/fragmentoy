@@ -13,7 +13,7 @@ namespace platform
 class Keyboard
 {
 public:
-    void key(int key, int action)
+    void key(const int key, const int action)
     {
         if (key < 0 || key > GLFW_KEY_LAST || action == GLFW_REPEAT)
             return;

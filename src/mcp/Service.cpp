@@ -75,7 +75,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
         {
             if (!context.arguments.is_object() || !context.arguments.empty())
                 return protocol::ToolResult::error_text("fragmentoy_status takes no arguments");
-            auto result = dispatch(Command::Status, context);
+            auto result = dispatch(Command(Command::Type::Status), context);
             if (!result.error.empty())
                 return protocol::ToolResult::error_text(std::move(result.error));
             return protocol::ToolResult::text(std::move(result.value));
@@ -87,7 +87,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
                 (args.contains("discard_unsaved") && !args["discard_unsaved"].is_boolean()) ||
                 args.size() > (args.contains("discard_unsaved") ? 2U : 1U))
                 return protocol::ToolResult::error_text("Expected path string and optional discard_unsaved boolean");
-            Command command = Command::Open;
+            Command command = Command(Command::Type::Open);
             command.path = args["path"].get<std::string>();
             if (command.path.empty() || command.path.find('\0') != std::string::npos)
                 return protocol::ToolResult::error_text("Project path must be a nonempty absolute UTF-8 path");
@@ -100,7 +100,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             if (!args.is_object() || args.size() > 1 || (args.size() == 1 &&
                 (!args.contains("path") || !args["path"].is_string())))
                 return protocol::ToolResult::error_text("Expected optional path string");
-            Command command = Command::Save;
+            auto command = Command(Command::Type::Save);
             if (args.contains("path"))
             {
                 command.path = args["path"].get<std::string>();
@@ -113,7 +113,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
         {
             if (!context.arguments.is_object() || !context.arguments.empty())
                 return protocol::ToolResult::error_text("get_project takes no arguments");
-            auto result = dispatch(Command::GetProject, context);
+            auto result = dispatch(Command(Command::Type::GetProject), context);
             if (!result.error.empty())
                 return protocol::ToolResult::error_text(std::move(result.error));
             protocol::Json state = {{"project", protocol::Json::parse(result.value)},
@@ -128,7 +128,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             if (!args.is_object() || args.size() != 2 || !args.contains("pass") || !args["pass"].is_string() ||
                 !args.contains("code") || !args["code"].is_string())
                 return protocol::ToolResult::error_text("Expected pass and code strings");
-            Command command = Command::SetShaderCode;
+            Command command = Command(Command::Type::SetShaderCode);
             command.pass = args["pass"].get<std::string>();
             command.code = args["code"].get<std::string>();
             return projectResult(dispatch(std::move(command), context));
@@ -137,7 +137,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
         {
             if (!context.arguments.is_object() || !context.arguments.empty())
                 return protocol::ToolResult::error_text("compile takes no arguments");
-            auto result = dispatch(Command::Compile, context);
+            auto result = dispatch(Command(Command::Type::Compile), context);
             if (!result.error.empty())
                 return protocol::ToolResult::error_text(std::move(result.error));
             protocol::Json diagnostics = protocol::Json::array();

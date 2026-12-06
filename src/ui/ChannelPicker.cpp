@@ -21,7 +21,7 @@ static void drawChannelAssets(
     bool& compilePending)
 {
     const bool cube = source == project::ChannelSource::Cubemap;
-    const ImVec2 previewSize(76, 56);
+    constexpr ImVec2 previewSize(76, 56);
     const auto& style = ImGui::GetStyle();
     const float spacing = style.ItemSpacing.x;
     const float cellWidth = previewSize.x + style.FramePadding.x * 2.0f + spacing;
@@ -56,8 +56,8 @@ static void drawChannelAssets(
 static void drawChannelSourceTabs(
     project::ProjectChannel& channel,
     const project::Project& project,
-    int consumerBuffer,
-    std::span<const assets::ChannelAsset> assets,
+    const int consumerBuffer,
+    const std::span<const assets::ChannelAsset> assets,
     const std::function<unsigned(std::size_t)>& catalogPreview,
     bool& compilePending)
 {
@@ -65,7 +65,7 @@ static void drawChannelSourceTabs(
         return;
 
     const bool opening = ImGui::IsWindowAppearing();
-    const auto selectOnOpen = [opening](bool matches) -> ImGuiTabItemFlags
+    const auto selectOnOpen = [opening](const bool matches) -> ImGuiTabItemFlags
     { return opening && matches ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     const auto source = channel.source;
     const auto* viewport = ImGui::GetMainViewport();
@@ -125,7 +125,7 @@ static void drawChannelSourceTabs(
     }
     for (const auto media : {project::ChannelSource::Texture2D, project::ChannelSource::Cubemap})
     {
-        const char* label = media == project::ChannelSource::Texture2D ? "Textures" : "Cubemaps";
+        const char*const label = media == project::ChannelSource::Texture2D ? "Textures" : "Cubemaps";
         if (ImGui::BeginTabItem(label, nullptr, selectOnOpen(source == media)))
         {
             if (ImGui::BeginChild("source list", bodySize))
@@ -153,9 +153,9 @@ static void drawChannelSourceTabs(
 void drawChannelCards(
     std::array<project::ProjectChannel, 4>& channels,
     const project::Project& project,
-    int consumerBuffer,
+    const int consumerBuffer,
     const WorkspaceFrame& frame,
-    ImVec2 size)
+    const ImVec2 size)
 {
     for (int i = 0; i < 4; ++i)
     {
