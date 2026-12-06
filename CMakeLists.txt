@@ -126,7 +126,7 @@ add_library(fragmentoy_project STATIC
 target_include_directories(fragmentoy_project PUBLIC src)
 target_link_libraries(fragmentoy_project PRIVATE nlohmann_json::nlohmann_json)
 
-add_library(fragmentoy_git STATIC src/git/GitRepository.cpp src/git/GitRepository.hpp)
+add_library(fragmentoy_git STATIC src/git/GitRepository.cpp src/git/GitRepository.hpp src/git/LineDiff.cpp src/git/LineDiff.hpp)
 target_include_directories(fragmentoy_git PUBLIC src)
 target_link_libraries(fragmentoy_git PRIVATE libgit2package)
 
@@ -181,7 +181,7 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp)
+    add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp tests/LineDiffTest.cpp)
     target_link_libraries(fragmentoy_git_tests PRIVATE fragmentoy_git libgit2package GTest::gtest_main)
     add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
 
