@@ -186,6 +186,9 @@ if(BUILD_TESTING)
     add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp tests/LineDiffTest.cpp
         tests/GitGutterTest.cpp src/app/GitGutter.cpp)
     target_link_libraries(fragmentoy_git_tests PRIVATE fragmentoy_git libgit2package GTest::gtest_main)
+    if(SANITIZE)
+        target_compile_options(fragmentoy_git_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
+    endif()
     add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
 
     add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp)
