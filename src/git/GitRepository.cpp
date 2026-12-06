@@ -127,9 +127,13 @@ Baseline GitRepository::readBaseline(const std::filesystem::path& shaderPath, co
     result.repository = toUtf8(resolvedRoot);
     result.path = path;
 
+    git_reference* rawReference = nullptr;
+    const auto headStatus = git_repository_head(&rawReference, repository.get());
+    GitPtr<git_reference, git_reference_free> reference(rawReference, git_reference_free);
+    if (headStatus != 0 && headStatus != GIT_EUNBORNBRANCH)
+        return failure();
     git_object* rawHead = nullptr;
-    const auto headStatus = git_revparse_single(&rawHead, repository.get(), "HEAD^{commit}");
-    if (headStatus != 0 && git_repository_head_unborn(repository.get()) != 1)
+    if (reference && git_reference_peel(&rawHead, reference.get(), GIT_OBJECT_COMMIT) < 0)
         return failure();
     GitPtr<git_object, git_object_free> head(rawHead, git_object_free);
     if (head)
