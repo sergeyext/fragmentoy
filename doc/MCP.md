@@ -83,3 +83,9 @@ python3 tests/mcp_smoke.py cmake-build-debug/fragmentoy
 ```
 
 CTest passed 5/5 tests, including GPU tests. A separate temporary cxxmcp SDK `ClientPeer` session initialized, listed tools and completed save, open, edit, compile, save and reopen, including dirty refusal, failed compilation and explicit discard. A controlled service/dispatcher harness also verified an HTTP cancellation while a request was queued and a queued request resolved during service shutdown. Those two temporary harnesses are not part of the repeatable smoke script. Codex-specific interaction, interactive visual editor behavior and Windows were not verified in that run.
+
+For the multi-file project milestone, the full Linux build, CTest (6/6, including
+GPU tests), and the expanded HTTP smoke check passed. The smoke check covers v3
+files, independent Save As copies, live snapshots and external-edit reloads.
+Interactive editor visuals, MCP-triggered pixel readback, graceful window-close
+shutdown, Windows and a separate SDK client were not checked in that run.

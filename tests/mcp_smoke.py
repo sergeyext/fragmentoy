@@ -76,6 +76,11 @@ def main():
             path = str(Path(directory) / "проект.json")
             copy = str(Path(directory) / "copy.json")
             call("save_project", {"path": path})
+            saved_manifest = json.loads(Path(path).read_text())
+            assert saved_manifest["version"] == 3
+            for saved_pass in saved_manifest["passes"].values():
+                assert "sourceFile" in saved_pass and "source" not in saved_pass
+                assert (Path(path).parent / saved_pass["sourceFile"]).is_file()
             call("open_project", {"path": path})
             code = "void mainImage(out vec4 c, in vec2 p) { c=vec4(0,1,0,1); }"
             call("set_shader_code", {"pass": "image", "code": code})
@@ -112,6 +117,109 @@ def main():
             assert call("get_project")["structuredContent"]["project"]["passes"]["image"]["source"] == code
             call("reload_project", {"discard_unsaved": True})
             assert call("get_project")["structuredContent"]["project"]["passes"]["image"]["source"] == external
+
+            # Exercise a hand-authored v3 project, custom paths and external assets.
+            root = Path(directory) / "fixture"
+            (root / "shaders").mkdir(parents=True)
+            (root / "textures").mkdir()
+            (root / "textures" / "pixel.ppm").write_bytes(b"P6\n1 1\n255\n\x12\x34\x56")
+            paths = {"image": "shaders/main.glsl", "common": "shaders/shared.glsl",
+                     "bufferA": "shaders/first.glsl", "bufferC": "shaders/third.glsl"}
+            sources = {"image": code, "common": "float fixtureValue = 1.0;\n",
+                       "bufferA": code, "bufferC": code}
+            for name, relative in paths.items():
+                (root / relative).write_text(sources[name])
+            channels = [None, None, None, None]
+            manifest = {"format": "fragmentoy", "version": 3,
+                        "metadata": {"title": "Fixture", "author": "Artist", "createdDate": "2026-01-02"},
+                        "passes": {name: {"sourceFile": relative} for name, relative in paths.items()}}
+            for name in ("image", "bufferA", "bufferC"):
+                manifest["passes"][name]["channels"] = list(channels)
+            manifest["passes"]["image"]["channels"][0] = {
+                "type": "texture2d", "asset": {"path": "textures/pixel.ppm"}}
+            original = root / "fixture.json"
+            original.write_text(json.dumps(manifest))
+            tracked = [original] + [root / value for value in paths.values()]
+            original_bytes = {file: file.read_bytes() for file in tracked}
+            call("open_project", {"path": str(original)})
+            state = call("get_project")["structuredContent"]
+            assert state["project"]["metadata"]["title"] == "Fixture" and not state["dirty"]
+            for name, relative in paths.items():
+                assert state["project"]["passes"][name]["sourceFile"] == relative
+                assert state["project"]["passes"][name]["source"] == sources[name]
+            assert "bufferB" not in state["project"]["passes"] and "bufferD" not in state["project"]["passes"]
+            assert state["project"]["passes"]["image"]["channels"][0]["asset"]["path"] == "textures/pixel.ppm"
+            call("set_shader_code", {"pass": "image", "code": external})
+            assert call("get_project")["structuredContent"]["dirty"]
+            assert {file: file.read_bytes() for file in tracked} == original_bytes
+            assert call("compile")["structuredContent"]["success"]
+            same = root / "same.json"
+            call("save_project", {"path": str(same)})
+            assert {file: file.read_bytes() for file in tracked} == original_bytes
+            same_manifest = json.loads(same.read_text())
+            assert same_manifest["format"] == "fragmentoy" and same_manifest["version"] == 3
+            assert set(same_manifest["passes"]) == set(paths)
+            for name in paths:
+                saved_pass = same_manifest["passes"][name]
+                assert "sourceFile" in saved_pass and "source" not in saved_pass
+                saved_source = root / saved_pass["sourceFile"]
+                assert saved_source.resolve() != (root / paths[name]).resolve()
+                assert saved_source.read_text() == (external if name == "image" else sources[name])
+            call("open_project", {"path": str(same)})
+            assert call("get_project")["structuredContent"]["project"]["passes"]["image"]["source"] == external
+            changed_common = "float fixtureValue = 2.0;\n"
+            call("set_shader_code", {"pass": "common", "code": changed_common})
+            call("save_project")
+            call("open_project", {"path": str(same)})
+            assert call("get_project")["structuredContent"]["project"]["passes"]["common"]["source"] == changed_common
+            assert {file: file.read_bytes() for file in tracked} == original_bytes
+            other_dir = root / "other"
+            other_dir.mkdir()
+            other = other_dir / "copy.json"
+            call("save_project", {"path": str(other)})
+            other_manifest = json.loads(other.read_text())
+            asset = other_manifest["passes"]["image"]["channels"][0]["asset"]["path"]
+            assert (other_dir / asset).resolve() == (root / "textures" / "pixel.ppm").resolve()
+            call("open_project", {"path": str(other)})
+            call("set_shader_code", {"pass": "image", "code": code})
+            call("save_project")
+            assert {file: file.read_bytes() for file in tracked} == original_bytes
+            assert (root / same_manifest["passes"]["image"]["sourceFile"]).read_text() == external
+            conflict_dir = root / "conflict.json.sources"
+            conflict_dir.mkdir()
+            conflict = conflict_dir / "image.glsl"
+            conflict.write_text("unrelated")
+            call("save_project", {"path": str(root / "conflict.json")}, error=True)
+            assert conflict.read_text() == "unrelated" and not (root / "conflict.json").exists()
+            assert call("get_project")["structuredContent"]["path"] == str(other)
+
+            # Disk edits are invisible until reload. Failure retains unsaved state.
+            other_source = other_dir / other_manifest["passes"]["image"]["sourceFile"]
+            other_source.write_text(bad)
+            assert call("compile")["structuredContent"]["success"]
+            assert call("get_project")["structuredContent"]["project"]["passes"]["image"]["source"] == code
+            call("reload_project")
+            result = call("compile")["structuredContent"]
+            assert not result["success"] and result["raw_diagnostic"] and result["diagnostics"]
+            call("set_shader_code", {"pass": "image", "code": external})
+            call("reload_project", error=True)
+            before_failure = call("get_project")["structuredContent"]
+            other_source.unlink()
+            other_bytes = other.read_bytes()
+            call("reload_project", {"discard_unsaved": True}, error=True)
+            assert call("get_project")["structuredContent"] == before_failure and other.read_bytes() == other_bytes
+            other_source.write_text(code)
+            other.write_text("not json")
+            call("reload_project", {"discard_unsaved": True}, error=True)
+            assert call("get_project")["structuredContent"] == before_failure and other.read_text() == "not json"
+            other.write_bytes(other_bytes)
+            other_manifest["metadata"]["title"] = "changed externally"
+            other.write_text(json.dumps(other_manifest))
+            call("reload_project", {"discard_unsaved": True})
+            state = call("get_project")["structuredContent"]
+            assert not state["dirty"] and state["project"]["metadata"]["title"] == "changed externally"
+            assert state["project"]["passes"]["image"]["source"] == code
+            assert call("compile")["structuredContent"]["success"]
         print("MCP HTTP smoke passed: authentication, workflow, errors and dirty discard")
     finally:
         process.terminate()
