@@ -1,0 +1,84 @@
+# Fragmentoy
+
+Fragmentoy is just another [Shadertoy](https://www.shadertoy.com/)-compatible desktop application for Windows and Linux. It is a lightweight, local playground for writing, running, and experimenting with fragment shaders, with a particular focus on developer workflows and collaboration between humans and AI agents.
+
+Fragmentoy is an independent project and is not affiliated with Shadertoy.
+
+## Scope
+
+The following areas define the direction of the project, including features still under development:
+
+- **Git-friendly projects.** Shader sources are stored in separate, plain-text GLSL files, while project settings are stored in JSON. This makes projects easy to version, diff, review, and edit with external tools.
+- **Shader debugging.** Beyond compilation diagnostics, the goal is to make it easier to inspect intermediate shader values and understand what happens at individual pixels.
+- **MCP integration.** A local Model Context Protocol (MCP) server allows compatible agents to interact with the editor, manage projects, edit shader code, and retrieve compilation diagnostics. See [MCP documentation](doc/MCP.md) for setup and available tools.
+- **Usability for both humans and agents.** Fragmentoy aims to be comfortable for manual shader development while providing straightforward file formats and programmatic access for agent-assisted workflows. Neither workflow should come at the expense of the other.
+
+## Out of scope
+
+- Automated downloading, scraping, or bulk collection of shaders from Shadertoy.
+- Automated publishing or mass uploading of shaders to Shadertoy.
+- Extensive integration with the online Shadertoy API. Little to no support for the Shadertoy web API is planned.
+
+Fragmentoy is a local creative tool, not an automation client for the Shadertoy website.
+
+## Build
+
+Requirements:
+
+- Git
+- CMake 4.4 or newer
+- A C++20-compatible compiler
+- An OpenGL 4.3 Core-capable graphics driver
+- Platform development dependencies required by GLFW and the native file dialog library
+
+Most third-party dependencies are included as Git submodules.
+
+```sh
+git clone --recurse-submodules https://github.com/sergeyext/fragmentoy.git
+cd fragmentoy
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+```
+
+If you already have a clone, initialize and update its submodules with:
+
+```sh
+git submodule update --init --recursive
+```
+
+### Instrumented builds
+
+Developers using GCC or Clang can enable AddressSanitizer (ASan) and UndefinedBehaviorSanitizer (UBSan) with the `SANITIZE` CMake option:
+
+```sh
+cmake -S . -B build-sanitize -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=ON -DBUILD_TESTING=ON
+cmake --build build-sanitize --config Debug --parallel
+ctest --test-dir build-sanitize -C Debug --output-on-failure
+```
+
+GPU tests require a working desktop OpenGL context.
+
+## Contributing
+
+Issues, pull requests, bug reports, feature suggestions, documentation improvements, and feedback are all welcome. We appreciate any help, whether you are a shader artist, a graphics programmer, or simply someone who enjoys experimenting with shaders.
+
+- [Report an issue or suggest a feature](https://github.com/sergeyext/fragmentoy/issues)
+- [Submit a pull request](https://github.com/sergeyext/fragmentoy/pulls)
+
+For development guidelines, see [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Responsible use
+
+Please respect the spirit of the Shadertoy community. It is a place for creativity, experimentation, learning, and sharing ideas.
+
+Use AI as a creative and technical tool, not as a substitute for curiosity, understanding, or artistic intent. Experiment, learn from the results, refine your work, and give credit where it is due.
+
+Please do not flood Shadertoy with AI slop generated from a single prompt and published without meaningful human input or refinement. Share work that you have thoughtfully developed and that brings something of value to the community.
+
+## License and third-party assets
+
+Fragmentoy's own source code is licensed under the [MIT License](LICENSE). Third-party dependencies and assets retain their respective licensing terms.
+
+The bundled Shadertoy texture files were obtained from the [brisingre/shadertoy-media](https://github.com/brisingre/shadertoy-media) repository.
+
+All textures originate from the Shadertoy media library and are included solely for shader compatibility. They are not part of Fragmentoy, remain the property of their respective copyright holders, and are not relicensed by this project.
