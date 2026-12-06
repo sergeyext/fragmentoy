@@ -870,3 +870,64 @@ void mainImage(out vec4 color, in vec2 p) {
     const auto bufferPixel = texturePixel(renderer.getBufferTexture(0));
     EXPECT_NEAR(bufferPixel[3], 231.0f / 255.0f, 0.001f);
 }
+
+TEST_F(ImageRendererTest, BundledVolumesSampleOriginalVoxelBytes)
+{
+    const auto catalog = assets::channelAssets(FRAGMENTOY_RESOURCES);
+    struct Fixture
+    {
+        const char* name;
+        std::array<unsigned char, 4> expected;
+    };
+    const std::array<Fixture, 2> fixtures = {{
+        {"Grey Noise3D", {80, 0, 0, 255}},
+        {"RGBA Noise3D", {101, 236, 44, 212}}
+    }};
+    for (const auto& fixture : fixtures)
+    {
+        SCOPED_TRACE(fixture.name);
+        const auto asset = std::ranges::find_if(catalog, [&](const auto& value)
+        {
+            return value.name == fixture.name && value.kind == render::StaticMediaKind::Volume;
+        });
+        ASSERT_NE(asset, catalog.end());
+        std::array<ImageChannel, 4> channels{};
+        channels[0] = assets::decodeChannel(*asset, false);
+        ImageRenderer renderer;
+        std::string error;
+        ASSERT_TRUE(renderer.compile(R"(
+void mainImage(out vec4 color, in vec2 p) {
+    color = texelFetch(iChannel0, ivec3(1, 2, 3), 0);
+})", channels, error)) << error;
+        EXPECT_EQ(pixel(renderer), fixture.expected);
+    }
+}
+
+TEST_F(ImageRendererTest, SwitchingChannelTypesPublishesEachBinding)
+{
+    ImageRenderer renderer;
+    std::array<ImageChannel, 4> channels{};
+    std::string error;
+    const std::string source2D = R"(
+void mainImage(out vec4 color, in vec2 p) { color = texelFetch(iChannel0, ivec2(0), 0); }
+)";
+    ASSERT_TRUE(renderer.compile(source2D, channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 0, 0, 255}));
+    channels[0].width = channels[0].height = 1;
+    channels[0].pixels[0] = {11, 22, 33, 255};
+    ASSERT_TRUE(renderer.compile(source2D, channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{11, 22, 33, 255}));
+    channels[0].kind = render::StaticMediaKind::Cubemap;
+    for (auto& face : channels[0].pixels)
+        face = {44, 55, 66, 255};
+    ASSERT_TRUE(renderer.compile(R"(
+void mainImage(out vec4 color, in vec2 p) { color = texture(iChannel0, vec3(1, 0, 0)); }
+)", channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{44, 55, 66, 255}));
+    channels[0].kind = render::StaticMediaKind::Volume;
+    channels[0].pixels[0] = {77, 88, 99, 255};
+    ASSERT_TRUE(renderer.compile(R"(
+void mainImage(out vec4 color, in vec2 p) { color = texelFetch(iChannel0, ivec3(0), 0); }
+)", channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{77, 88, 99, 255}));
+}
