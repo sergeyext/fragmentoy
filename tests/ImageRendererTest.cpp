@@ -239,7 +239,8 @@ TEST_F(ImageRendererTest, CaptureReadsLatestPingPongSideWithoutAdvancing)
     project.buffers[0]->source = R"(void mainImage(out vec4 c, in vec2 p) {
         c = vec4(texelFetch(iChannel0, ivec2(0), 0).r + 0.2, 0, 0, 1);
     })";
-    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(0); }";
+    project.image.channels[0].buffer = 0;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = texelFetch(iChannel0, ivec2(0), 0); }";
     std::string error;
     render::CapturedImage image;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
@@ -249,7 +250,10 @@ TEST_F(ImageRendererTest, CaptureReadsLatestPingPongSideWithoutAdvancing)
     ASSERT_TRUE(renderer.render(2, 2, {}));
     for (int i = 0; i < 2; ++i)
     {
+        EXPECT_FALSE(renderer.render(2, 2, {}, false));
         ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error)) << error;
+        EXPECT_NEAR(image.pixels[0], 102, 1);
+        ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.5, image, error)) << error;
         EXPECT_NEAR(image.pixels[0], 102, 1);
     }
     ASSERT_TRUE(renderer.render(2, 2, {}));

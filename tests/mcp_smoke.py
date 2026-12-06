@@ -1,16 +1,73 @@
 #!/usr/bin/env python3
 """Exercise a disposable Fragmentoy instance over MCP. Requires a working GUI/GL session."""
 import argparse
+import base64
 import http.client
 import json
 import os
 from pathlib import Path
 import secrets
 import socket
+import struct
 import subprocess
 import tempfile
 import time
+import zlib
 
+
+
+def decode_png(content):
+    """Decode the 8-bit RGBA PNG response independently of the application encoder."""
+    assert len(content) == 1 and content[0]["type"] == "image"
+    assert content[0]["mimeType"] == "image/png"
+    png = base64.b64decode(content[0]["data"], validate=True)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    offset, compressed, dimensions = 8, bytearray(), None
+    while offset < len(png):
+        length = struct.unpack_from(">I", png, offset)[0]
+        kind = png[offset + 4:offset + 8]
+        data = png[offset + 8:offset + 8 + length]
+        assert len(data) == length
+        assert zlib.crc32(kind + data) == struct.unpack_from(">I", png, offset + 8 + length)[0]
+        offset += 12 + length
+        if kind == b"IHDR":
+            width, height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", data)
+            assert (depth, color, compression, filtering, interlace) == (8, 6, 0, 0, 0)
+            dimensions = width, height
+        elif kind == b"IDAT":
+            compressed.extend(data)
+        elif kind == b"IEND":
+            break
+    assert dimensions is not None
+    width, height = dimensions
+    raw = zlib.decompress(compressed)
+    stride = width * 4
+    assert len(raw) == (stride + 1) * height
+    rows, previous = [], bytearray(stride)
+    for y in range(height):
+        filter_type = raw[y * (stride + 1)]
+        row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            left = row[x - 4] if x >= 4 else 0
+            above = previous[x]
+            upper_left = previous[x - 4] if x >= 4 else 0
+            if filter_type == 1:
+                predictor = left
+            elif filter_type == 2:
+                predictor = above
+            elif filter_type == 3:
+                predictor = (left + above) // 2
+            elif filter_type == 4:
+                p = left + above - upper_left
+                distances = (abs(p - left), abs(p - above), abs(p - upper_left))
+                predictor = (left, above, upper_left)[distances.index(min(distances))]
+            else:
+                assert filter_type == 0
+                predictor = 0
+            row[x] = (row[x] + predictor) & 255
+        rows.append(row)
+        previous = row
+    return width, height, rows
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -68,6 +125,16 @@ def main():
         status, _, body = request("POST", {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         assert status == 200 and {t["name"] for t in json.loads(body)["result"]["tools"]} >= {
             "open_project", "reload_project", "save_project", "get_project", "set_shader_code", "compile"}
+        tools = {tool["name"]: tool for tool in json.loads(body)["result"]["tools"]}
+        schema = tools["get_buffer_image"]["inputSchema"]
+        assert schema["required"] == ["buffer"] and schema["additionalProperties"] is False
+        assert schema["properties"]["buffer"]["enum"] == ["image", "bufferA", "bufferB", "bufferC", "bufferD"]
+        assert schema["properties"]["scale"]["exclusiveMinimum"] == 0
+        assert schema["properties"]["scale"]["maximum"] == 1
+        assert schema["properties"]["scale"]["default"] == 1
+        for invalid in ({}, {"buffer": "Image"}, {"buffer": None}, {"buffer": "image", "extra": 1},
+                        *({"buffer": "image", "scale": value} for value in (0, -1, 1.1, "0.5", True, None))):
+            call("get_buffer_image", invalid, error=True)
         call("save_project", error=True)
         call("reload_project", error=True)
         call("reload_project", {"discard_unsaved": "true"}, error=True)
@@ -220,7 +287,98 @@ def main():
             assert not state["dirty"] and state["project"]["metadata"]["title"] == "changed externally"
             assert state["project"]["passes"]["image"]["source"] == code
             assert call("compile")["structuredContent"]["success"]
-        print("MCP HTTP smoke passed: authentication, workflow, errors and dirty discard")
+            # A separate capture fixture has no bundled assets and no selected buffer tabs.
+            capture_root = Path(directory) / "capture"
+            capture_root.mkdir()
+            capture_sources = {
+                "image": """void mainImage(out vec4 c, in vec2 p) {
+                    c=vec4(p.x < iResolution.x/2.0 ? 0.2 : 0.8,
+                           p.y < iResolution.y/2.0 ? 0.1 : 0.9, 0.4, 0.0);
+                }""",
+                "bufferA": "void mainImage(out vec4 c, in vec2 p) { c=vec4(0.2,-1.0,2.0,0.0); }",
+                "bufferB": "void mainImage(out vec4 c, in vec2 p) { c=vec4(0.4,-1.0,2.0,0.0); }",
+                "bufferC": "void mainImage(out vec4 c, in vec2 p) { c=vec4(0.6,-1.0,2.0,0.0); }",
+                "bufferD": "void mainImage(out vec4 c, in vec2 p) { c=vec4(0.8,-1.0,2.0,0.0); }",
+            }
+            capture_passes = {}
+            for name, source in capture_sources.items():
+                (capture_root / (name + ".glsl")).write_text(source)
+                capture_passes[name] = {"sourceFile": name + ".glsl", "channels": [None] * 4}
+            capture_path = capture_root / "fixture.json"
+            capture_path.write_text(json.dumps({"format": "fragmentoy", "version": 3,
+                "metadata": {"title": "Capture fixture"}, "passes": capture_passes}))
+            call("open_project", {"path": str(capture_path), "discard_unsaved": True})
+            assert call("compile")["structuredContent"]["success"]
+
+            def wait_for_capture(name):
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    status, _, body = request("POST", {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                        "params": {"name": "get_buffer_image", "arguments": {"buffer": name}}})
+                    assert status == 200
+                    result = json.loads(body)["result"]
+                    if not result.get("isError", False):
+                        return decode_png(result["content"])
+                    time.sleep(0.05)
+                raise AssertionError("No completed render target: " + name)
+
+            width, height, rows = wait_for_capture("image")
+            assert width >= 4 and height >= 4
+            def pixel(rows, x, y):
+                return tuple(rows[y][x * 4:x * 4 + 4])
+            def expect_pixel(actual, expected):
+                assert all(abs(a - b) <= 1 for a, b in zip(actual, expected)), (actual, expected)
+            expect_pixel(pixel(rows, 0, 0), (51, 230, 102, 255))
+            expect_pixel(pixel(rows, width - 1, height - 1), (204, 26, 102, 255))
+            for index, name in enumerate(("bufferA", "bufferB", "bufferC", "bufferD"), 1):
+                w, h, buffer_rows = wait_for_capture(name)
+                assert (w, h) == (width, height)
+                expect_pixel(pixel(buffer_rows, 0, 0), (index * 51, 0, 255, 255))
+                reduced = decode_png(call("get_buffer_image", {"buffer": name, "scale": 0.5})["content"])
+                assert reduced[:2] == (max(1, width // 2), max(1, height // 2))
+                expect_pixel(pixel(reduced[2], 0, 0), (index * 51, 0, 255, 255))
+            for scale in (1.0, 0.5, 0.73, 0.000001):
+                w, h, scaled = decode_png(call("get_buffer_image", {"buffer": "image", "scale": scale})["content"])
+                assert (w, h) == (max(1, int(width * scale)), max(1, int(height * scale)))
+                if w >= 4 and h >= 4:
+                    expect_pixel(pixel(scaled, 0, 0), (51, 230, 102, 255))
+                    expect_pixel(pixel(scaled, w - 1, h - 1), (204, 26, 102, 255))
+                assert all(row[i] == 255 for row in scaled for i in range(3, len(row), 4))
+            call("set_shader_code", {"pass": "image", "code": "invalid shader"})
+            assert not call("compile")["structuredContent"]["success"]
+            w, h, retained = decode_png(call("get_buffer_image", {"buffer": "image"})["content"])
+            assert (w, h) == (width, height)
+            expect_pixel(pixel(retained, 0, 0), (51, 230, 102, 255))
+            # A tracks its previous published value and the current iFrame independently.
+            # Both channels encode the same modulo-256 counter only if feedback is current.
+            feedback = """void mainImage(out vec4 c, in vec2 p) {
+                float previous = texelFetch(iChannel0, ivec2(0), 0).r;
+                c = vec4(mod(previous * 256.0 + 1.0, 256.0) / 256.0,
+                         mod(float(iFrame) + 1.0, 256.0) / 256.0, 0.0, 1.0);
+            }"""
+            (capture_root / "feedback.glsl").write_text(feedback)
+            feedback_path = capture_root / "feedback.json"
+            feedback_path.write_text(json.dumps({"format": "fragmentoy", "version": 3,
+                "metadata": {"title": "Feedback capture"}, "passes": {
+                    "image": capture_passes["image"],
+                    "bufferA": {"sourceFile": "feedback.glsl", "channels": [
+                        {"type": "buffer", "buffer": "A"}, None, None, None]}}}))
+            call("open_project", {"path": str(feedback_path), "discard_unsaved": True})
+            _, _, first_feedback = wait_for_capture("bufferA")
+            first_counter = pixel(first_feedback, 0, 0)
+            assert abs(first_counter[0] - first_counter[1]) <= 1, first_counter
+            observed = {first_counter[0]}
+            deadline = time.monotonic() + 5
+            while len(observed) < 2 and time.monotonic() < deadline:
+                _, _, feedback_rows = decode_png(call("get_buffer_image", {"buffer": "bufferA"})["content"])
+                counter = pixel(feedback_rows, 0, 0)
+                assert abs(counter[0] - counter[1]) <= 1, counter
+                observed.add(counter[0])
+            assert len(observed) >= 2, "Feedback did not advance across completed captures"
+            # New project has no buffer passes; previous-project targets must not leak.
+            call("open_project", {"path": path, "discard_unsaved": True})
+            call("get_buffer_image", {"buffer": "bufferD"}, error=True)
+        print("MCP HTTP smoke passed: authentication, project workflows and render-target PNG capture")
     finally:
         process.terminate()
         try:
