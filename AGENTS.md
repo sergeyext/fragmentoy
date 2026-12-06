@@ -27,6 +27,13 @@ When assigning a milestone to multiple agents, name one owner for each shared fi
 
 Delegate rendering tasks to graphics-developer, application tasks to application-developer, and independent verification to qa-engineer. Spawn agents only when useful. The lead owns architecture, review and integration.
 
+## GitHub issue execution
+
+When tasked with implementing or resolving one or more GitHub issues, load and follow
+[the github-issue-workflow skill](.agents/skills/github-issue-workflow/SKILL.md) before starting implementation.
+Its per-issue completion protocol is mandatory, including for work delegated to subagents.
+This instruction does not apply to ordinary development tasks, issue creation or read-only issue analysis.
+
 ## Verification and completion
 
 Use the repository's existing build/test commands or presets. If none exist, use an out-of-source CMake build:
