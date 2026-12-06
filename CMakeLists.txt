@@ -46,6 +46,30 @@ if(BUILD_TESTING)
     add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
 endif()
 
+find_package(Git REQUIRED)
+set(libgit2_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libgit2")
+set(libgit2_build_source_dir "${CMAKE_CURRENT_BINARY_DIR}/patched-libgit2")
+set(libgit2_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/libgit2-cmake-version.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${libgit2_source_dir}/CMakeLists.txt" "${libgit2_patch}")
+file(COPY "${libgit2_source_dir}/" DESTINATION "${libgit2_build_source_dir}"
+    PATTERN ".git" EXCLUDE PATTERN "tests" EXCLUDE)
+file(COPY_FILE "${libgit2_source_dir}/CMakeLists.txt" "${libgit2_build_source_dir}/CMakeLists.txt")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_SOURCE_DIR}"
+        "${GIT_EXECUTABLE}" apply --no-index --unsafe-paths "${libgit2_patch}"
+    WORKING_DIRECTORY "${libgit2_build_source_dir}"
+    RESULT_VARIABLE libgit2_patch_result
+    ERROR_VARIABLE libgit2_patch_error)
+if(NOT libgit2_patch_result EQUAL 0)
+    message(FATAL_ERROR "Cannot apply libgit2 patch: ${libgit2_patch_error}")
+endif()
+file(STRINGS "${libgit2_build_source_dir}/CMakeLists.txt" libgit2_patch_marker
+    REGEX "cmake_minimum_required\\(VERSION 3[.]5[.]1[.][.][.]3[.]10\\)")
+if(NOT libgit2_patch_marker)
+    message(FATAL_ERROR "libgit2 patch was not applied")
+endif()
+
 # Local Git access only; keep libgit2's generic CMake options scoped to its subtree.
 get_property(fragmentoy_c_standard_cached CACHE CMAKE_C_STANDARD PROPERTY TYPE SET)
 block()
@@ -65,7 +89,7 @@ block()
         # Match the application's default dynamic MSVC runtime.
         set(STATIC_CRT OFF)
     endif()
-    add_subdirectory(third_party/libgit2 EXCLUDE_FROM_ALL SYSTEM)
+    add_subdirectory("${libgit2_build_source_dir}" third_party/libgit2 EXCLUDE_FROM_ALL SYSTEM)
 endblock()
 if(NOT fragmentoy_c_standard_cached)
     unset(CMAKE_C_STANDARD CACHE)
@@ -84,7 +108,6 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC third_party/imgui third_party/imgui/backends third_party/imgui/misc/cpp)
 target_link_libraries(imgui PUBLIC glfw)
 
-find_package(Git REQUIRED)
 set(text_editor_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ImGuiColorTextEdit")
 set(text_editor_build_dir "${CMAKE_CURRENT_BINARY_DIR}/patched-text-editor")
 set(text_editor_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ImGuiColorTextEdit-annotations.patch")

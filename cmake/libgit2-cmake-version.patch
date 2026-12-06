@@ -1,0 +1,12 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -4,7 +4,7 @@
+ # This top-level CMakeLists.txt sets up configuration options and
+ # determines which subprojects to build.
+ 
+-cmake_minimum_required(VERSION 3.5.1)
++cmake_minimum_required(VERSION 3.5.1...3.10)
+ 
+ project(libgit2 VERSION "2.0.0" LANGUAGES C)
+ 
