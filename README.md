@@ -27,7 +27,7 @@ Fragmentoy is a local creative tool, not an automation client for the Shadertoy 
 Requirements:
 
 - Git
-- CMake 4.4 or newer
+- CMake 3.25 or newer
 - A C++20-compatible compiler
 - An OpenGL 4.3 Core-capable graphics driver
 - Platform development dependencies required by GLFW and the native file dialog library

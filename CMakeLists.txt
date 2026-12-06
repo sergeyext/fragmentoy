@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 4.4)
+cmake_minimum_required(VERSION 3.25...4.4)
 project(fragmentoy)
 
 set(CMAKE_CXX_STANDARD 20)
