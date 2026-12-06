@@ -35,6 +35,11 @@ specifications written for agents. Fragmentoy uses C++20.
   because the implementation and its header reside in the same directory.
 - For first-party types, always include the defining header instead of using forward declarations. This keeps
   dependencies explicit and helps preserve correct incremental builds.
+- Define each class in its matching header (`Foo.hpp`). Initialize class constants in the class definition when
+  possible, using `static constexpr` for compile-time constants.
+- Define all member functions, including trivial ones, in the matching `Foo.cpp`. Keep a definition in the header
+  when required by C++ or to preserve the declaration's semantics, such as a template definition that must be visible
+  at the point of instantiation or a special member function that must be defaulted on its first declaration.
 - Do not use a class solely as a namespace. If a class has no instance state,
   identity, lifetime, or invariants and its entire public interface could be
   static, expose the operations as namespace-level free functions instead. A
@@ -63,6 +68,10 @@ specifications written for agents. Fragmentoy uses C++20.
   header and the `.cpp` file).
 - For translation-unit-local linkage, use `static` rather than an anonymous
   namespace.
+- If a private static member function has no reason to be a member, define it as a translation-unit-local `static`
+  free function in the class's `.cpp`, above all member function definitions. Keep it as a member if it needs access
+  to a private static class constant or a private static member function that itself needs to remain a member.
+  If a chain of helpers can all be free functions, move the whole chain out of the class.
 - Declare local variables `const` unless they are reassigned or mutated. Do
   not add top-level `const` to pass-by-value parameters in function or method
   declarations; retain `const` there when it qualifies a pointer or reference.
