@@ -1,6 +1,8 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <string>
 #include <gtest/gtest.h>
 #include <cxxmcp/protocol/tool.hpp>
 #include "app/ProjectOperations.hpp"
@@ -8,6 +10,50 @@
 #include "project/ProjectFile.hpp"
 
 namespace fs = std::filesystem;
+
+TEST(ProjectOperationsTest, UntitledTemplateFirstSaveAndNewAfterOpen)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-template-first-save-test";
+    fs::remove_all(dir);
+    const auto templateDir = dir / "resources" / "default_project";
+    fs::create_directories(templateDir);
+    const auto manifest = templateDir / "default.fragmentoy.json";
+    const auto shader = templateDir / "image.glsl";
+    const auto manifestContent = std::string(R"({"format":"fragmentoy","version":3,"passes":{"image":)"
+        R"({"sourceFile":"image.glsl","channels":[null,null,null,null]}}})");
+    const auto shaderContent = std::string("fixture source\n");
+    { std::ofstream(manifest) << manifestContent; }
+    { std::ofstream(shader) << shaderContent; }
+    app::ProjectSession session(dir / "resources");
+    EXPECT_EQ(session.getProject().image.source, shaderContent);
+    EXPECT_TRUE(session.getPath().empty());
+    EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
+    EXPECT_FALSE(session.isDirty());
+    EXPECT_THROW(app::saveProject(session, dir / "missing" / "project.json"), std::exception);
+    EXPECT_TRUE(session.getPath().empty());
+    EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
+    EXPECT_FALSE(session.isDirty());
+    const auto path = dir / "project.json";
+    app::saveProject(session, path);
+    EXPECT_EQ(session.getPath(), path);
+    EXPECT_FALSE(session.getProject().metadata.createdDate.empty());
+    EXPECT_FALSE(session.isDirty());
+    EXPECT_TRUE(fs::exists(path));
+    std::ifstream savedShader(dir / "image.glsl");
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(savedShader), {}), shaderContent);
+    std::ifstream templateManifest(manifest);
+    std::ifstream templateShader(shader);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(templateManifest), {}), manifestContent);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(templateShader), {}), shaderContent);
+    app::openProject(session, path, false);
+    EXPECT_EQ(session.getPath(), path);
+    session.create();
+    EXPECT_EQ(session.getProject().image.source, shaderContent);
+    EXPECT_TRUE(session.getPath().empty());
+    EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
+    EXPECT_FALSE(session.isDirty());
+    fs::remove_all(dir);
+}
 
 TEST(ProjectOperationsTest, DefaultBufferSourceIsLoadedFromResource)
 {
