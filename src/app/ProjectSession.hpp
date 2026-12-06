@@ -17,7 +17,7 @@ namespace app
 class ProjectSession
 {
 public:
-    explicit ProjectSession(const std::filesystem::path& resources);
+    explicit ProjectSession(const std::filesystem::path& resources, const std::filesystem::path& initialPath = {});
 
     project::Project& getProject();
     [[nodiscard]] const project::Project& getProject() const;
@@ -35,6 +35,7 @@ public:
 private:
     project::Project project;
     project::Project savedProject;
+    std::filesystem::path resources;
     std::filesystem::path path;
     std::vector<assets::ChannelAsset> assets;
     std::size_t catalogSize = 0;

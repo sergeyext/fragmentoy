@@ -30,9 +30,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
 {
     platform::Desktop desktop(ui::codeFontSize);
     auto renderer = std::make_unique<render::ImageRenderer>();
-    ProjectSession session(FRAGMENTOY_RESOURCES);
-    if (projectPath != nullptr)
-        session.open(projectPath);
+    ProjectSession session(FRAGMENTOY_RESOURCES, projectPath != nullptr ? projectPath : "");
     platform::ChannelThumbnails thumbnails;
     for (std::size_t i = 0; i < session.getAssets().size(); ++i)
         session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
@@ -237,8 +235,15 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             resetForProject();
         if (confirmed == ui::ProjectAction::New)
         {
-            session.create();
-            resetForProject();
+            try
+            {
+                session.create();
+                resetForProject();
+            }
+            catch (const std::exception& error)
+            {
+                reportProjectError(error);
+            }
         }
         dispatcher.drain([&](const mcp::Command& command) -> mcp::DispatchResult
         {

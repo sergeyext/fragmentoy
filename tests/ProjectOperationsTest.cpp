@@ -9,6 +9,70 @@
 
 namespace fs = std::filesystem;
 
+TEST(ProjectOperationsTest, NewLoadsTemplateAndFailurePreservesSession)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-template-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "resources");
+    fs::copy(fs::path(FRAGMENTOY_RESOURCES) / "default_project", dir / "resources" / "default_project",
+             fs::copy_options::recursive);
+    const auto templateDir = dir / "resources" / "default_project";
+    app::ProjectSession session(dir / "resources");
+    EXPECT_TRUE(session.getPath().empty());
+    EXPECT_FALSE(session.isDirty());
+    EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
+    EXPECT_FALSE(session.getProject().common);
+    EXPECT_FALSE(session.getProject().buffers[0]);
+    { std::ofstream(templateDir / "image.glsl") << "changed template"; }
+    session.create();
+    EXPECT_EQ(session.getProject().image.source, "changed template");
+    EXPECT_TRUE(session.getPath().empty());
+    EXPECT_FALSE(session.isDirty());
+    const auto savedPath = dir / "saved.json";
+    session.save(savedPath);
+    session.getProject().image.source = "unsaved";
+    const auto previous = session.getProject();
+    fs::remove(templateDir / "image.glsl");
+    EXPECT_THROW(session.create(), std::runtime_error);
+    EXPECT_EQ(session.getProject(), previous);
+    EXPECT_EQ(session.getPath(), savedPath);
+    EXPECT_TRUE(session.isDirty());
+    { std::ofstream(templateDir / "image.glsl") << "source"; }
+    { std::ofstream(templateDir / "default.fragmentoy.json") << "invalid"; }
+    EXPECT_THROW(session.create(), std::runtime_error);
+    EXPECT_EQ(session.getProject(), previous);
+    EXPECT_EQ(session.getPath(), savedPath);
+    EXPECT_TRUE(session.isDirty());
+    // Explicit startup projects do not depend on the bundled template.
+    EXPECT_NO_THROW(app::ProjectSession(dir / "resources", savedPath));
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, TemplateRejectsRelativeAssetsWithoutReplacingSession)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-template-asset-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "default_project");
+    const auto manifest = dir / "default_project" / "default.fragmentoy.json";
+    { std::ofstream(dir / "default_project" / "image.glsl") << "source"; }
+    {
+        std::ofstream(manifest) << R"({"format":"fragmentoy","version":3,"passes":{"image":)"
+                                  R"({"sourceFile":"image.glsl","channels":[null,null,null,null]}}})";
+    }
+    app::ProjectSession session(dir);
+    session.getProject().image.source = "unsaved";
+    {
+        std::ofstream(manifest) << R"({"format":"fragmentoy","version":3,"passes":{"image":)"
+                                  R"({"sourceFile":"image.glsl","channels":[)"
+                                  R"({"type":"volume","asset":{"path":"relative.vol"}},null,null,null]}}})";
+    }
+    EXPECT_THROW(session.create(), std::runtime_error);
+    EXPECT_EQ(session.getProject().image.source, "unsaved");
+    EXPECT_TRUE(session.getPath().empty());
+    EXPECT_TRUE(session.isDirty());
+    fs::remove_all(dir);
+}
+
 TEST(ProjectOperationsTest, SaveOpenAndRejectDirtyWithoutLosingState)
 {
     const auto dir = fs::temp_directory_path() / "fragmentoy-operations-test";

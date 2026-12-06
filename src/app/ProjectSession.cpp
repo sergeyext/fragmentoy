@@ -20,19 +20,6 @@
 
 namespace app
 {
-static constexpr std::string_view defaultShader = R"(void mainImage( out vec4 fragColor, in vec2 fragCoord )
-{
-    // Normalized pixel coordinates (from 0 to 1)
-    vec2 uv = fragCoord/iResolution.xy;
-
-    // Time varying pixel color
-    vec3 col = 0.5 + 0.5*cos(iTime+uv.xyx+vec3(0,2,4));
-
-    // Output to screen
-    fragColor = vec4(col,1.0);
-}
-)";
-
 std::string_view defaultBufferSource()
 {
     return R"(void mainImage(out vec4 fragColor, in vec2 fragCoord)
@@ -98,12 +85,16 @@ static void prepareSaveAs(
     }
 }
 
-ProjectSession::ProjectSession(const std::filesystem::path& resources) : assets(assets::channelAssets(resources))
+ProjectSession::ProjectSession(const std::filesystem::path& resources, const std::filesystem::path& initialPath)
+    : resources(resources), assets(assets::channelAssets(resources))
 {
     for (auto& asset : assets)
         asset.path = std::filesystem::weakly_canonical(asset.path);
     catalogSize = assets.size();
-    create();
+    if (initialPath.empty())
+        create();
+    else
+        open(initialPath);
 }
 
 project::Project& ProjectSession::getProject()
@@ -141,33 +132,28 @@ void ProjectSession::setAssetDimensions(const std::size_t index, std::optional<s
     assets.at(index).dimensions = dimensions;
 }
 
-void ProjectSession::create()
-{
-    auto candidate = project::Project {};
-    candidate.image.source = defaultShader;
-    auto candidateSaved = candidate;
-    project = std::move(candidate);
-    savedProject = std::move(candidateSaved);
-    path.clear();
-    assets.resize(catalogSize);
-}
-
-void ProjectSession::open(const std::filesystem::path& filePath)
+static std::pair<project::Project, std::vector<assets::ChannelAsset>> loadCandidate(
+    const std::filesystem::path& filePath,
+    const std::filesystem::path& assetBase,
+    const std::span<const assets::ChannelAsset> catalog)
 {
     auto warnings = std::vector<std::string> {};
     auto candidate = project::loadProject(filePath, warnings);
     for (const auto& warning : warnings)
         std::cerr << warning << '\n';
 
-    auto candidateAssets = std::vector<assets::ChannelAsset>(getCatalog().begin(), getCatalog().end());
+    auto candidateAssets = std::vector<assets::ChannelAsset>(catalog.begin(), catalog.end());
     const auto validateAndCollect = [&](const project::ProjectPass& pass)
     {
         for (const auto& channel : pass.channels)
         {
+            if (assetBase.empty() && !channel.assetPath.empty())
+                throw std::runtime_error("Default project template cannot use document-relative asset paths: " +
+                                         channel.assetPath);
             if (channel.source != project::ChannelSource::Texture2D &&
                 channel.source != project::ChannelSource::Cubemap)
                 continue;
-            const auto asset = assets::resolveChannelAsset(channel, getCatalog(), filePath);
+            const auto asset = assets::resolveChannelAsset(channel, catalog, assetBase);
             static_cast<void>(assets::decodeChannel(asset, channel.sampler.flipY));
             if (channel.assetPath.empty())
                 continue;
@@ -182,6 +168,32 @@ void ProjectSession::open(const std::filesystem::path& filePath)
     for (const auto& pass : candidate.buffers)
         if (pass)
             validateAndCollect(*pass);
+
+    return { std::move(candidate), std::move(candidateAssets) };
+}
+
+void ProjectSession::create()
+{
+    const auto templatePath = resources / "default_project" / "default.fragmentoy.json";
+    try
+    {
+        auto [candidate, candidateAssets] = loadCandidate(templatePath, {}, getCatalog());
+        auto candidateSaved = candidate;
+        project = std::move(candidate);
+        savedProject = std::move(candidateSaved);
+        path.clear();
+        assets = std::move(candidateAssets);
+    }
+    catch (const std::exception& error)
+    {
+        throw std::runtime_error("Cannot load default project template " + templatePath.string() + ": " +
+                                 error.what());
+    }
+}
+
+void ProjectSession::open(const std::filesystem::path& filePath)
+{
+    auto [candidate, candidateAssets] = loadCandidate(filePath, filePath, getCatalog());
 
     auto candidateSaved = candidate;
     auto candidatePath = filePath;
