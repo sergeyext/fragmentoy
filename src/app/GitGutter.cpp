@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -22,6 +23,83 @@ static std::optional<std::string_view> source(const project::Project& project, c
         return project.common ? std::optional<std::string_view>(*project.common) : std::nullopt;
     const auto& buffer = project.buffers[index - 1];
     return buffer ? std::optional<std::string_view>(buffer->source) : std::nullopt;
+}
+
+static void remapMarkers(std::vector<git::LineChange>& markers, const std::string_view before,
+    const std::string_view after)
+{
+    auto prefix = std::size_t{0};
+    while (prefix < before.size() && prefix < after.size() && before[prefix] == after[prefix])
+        ++prefix;
+    auto suffix = std::size_t{0};
+    while (suffix < before.size() && suffix < after.size() &&
+        before[before.size() - suffix - 1] == after[after.size() - suffix - 1])
+        ++suffix;
+    // Overlapping matches make the edit location ambiguous (for example,
+    // inserting one of several identical lines). Invalidate the overlap.
+    prefix = std::min(prefix, std::min(before.size(), after.size()) - suffix);
+    const auto oldChanged = before.substr(prefix, before.size() - prefix - suffix);
+    const auto newChanged = after.substr(prefix, after.size() - prefix - suffix);
+    if (oldChanged.find('\n') == std::string_view::npos && newChanged.find('\n') == std::string_view::npos)
+        return;
+
+    const auto oldCount = git::logicalLineCount(before);
+    const auto newCount = git::logicalLineCount(after);
+    const auto lines = [](const std::string_view text, const std::size_t count)
+    {
+        auto result = std::vector<std::string_view>{};
+        result.reserve(count);
+        auto start = std::size_t{0};
+        while (result.size() < count)
+        {
+            auto end = text.find('\n', start);
+            if (end == std::string_view::npos)
+                end = text.size();
+            auto lineEnd = end;
+            if (end < text.size() && lineEnd > start && text[lineEnd - 1] == '\r')
+                --lineEnd;
+            result.emplace_back(text.substr(start, lineEnd - start));
+            start = end < text.size() ? end + 1 : end;
+        }
+        return result;
+    };
+    const auto oldLines = lines(before, oldCount);
+    const auto newLines = lines(after, newCount);
+    auto commonFirst = std::size_t{0};
+    while (commonFirst < oldCount && commonFirst < newCount && oldLines[commonFirst] == newLines[commonFirst])
+        ++commonFirst;
+    auto commonLast = std::size_t{0};
+    while (commonLast < oldCount && commonLast < newCount &&
+        oldLines[oldCount - commonLast - 1] == newLines[newCount - commonLast - 1])
+        ++commonLast;
+    // Overlapping matches represent ambiguous placement among identical lines.
+    const auto first = std::min(commonFirst, oldCount - commonLast);
+    const auto end = std::max(commonFirst, oldCount - commonLast);
+    const auto translate = [oldCount, newCount](const std::size_t line)
+    {
+        return newCount >= oldCount ? line + (newCount - oldCount) : line - (oldCount - newCount);
+    };
+    auto retained = std::vector<git::LineChange>{};
+    for (const auto& marker : markers)
+    {
+        if (marker.kind == git::LineChangeKind::Deleted)
+        {
+            if (marker.firstLine < first)
+                retained.emplace_back(marker);
+            else if (marker.firstLine > end && marker.firstLine + newCount >= oldCount)
+                retained.emplace_back(marker.kind, translate(marker.firstLine), marker.count);
+            continue;
+        }
+        const auto markerEnd = marker.firstLine + marker.count;
+        const auto prefixEnd = std::min(markerEnd, first);
+        if (marker.firstLine < prefixEnd)
+            retained.emplace_back(marker.kind, marker.firstLine, prefixEnd - marker.firstLine);
+        const auto suffixStart = std::max(marker.firstLine, end);
+        if (suffixStart < markerEnd && suffixStart + newCount >= oldCount)
+            retained.emplace_back(marker.kind, translate(suffixStart), markerEnd - suffixStart);
+    }
+    std::ranges::stable_sort(retained, {}, &git::LineChange::firstLine);
+    markers = std::move(retained);
 }
 
 GitGutter::GitGutter(std::function<void()> beforeWork)
@@ -105,13 +183,7 @@ void GitGutter::update(const std::filesystem::path& newProjectPath, const projec
             snapshot.due = now;
         }
         else if (snapshot.text != *text)
-        {
-            snapshot.text = *text;
-            ++snapshot.revision;
-            snapshot.pending = true;
-            snapshot.due = now + std::chrono::milliseconds(150);
-            markers[i].clear();
-        }
+            sourceEdited(i, *text, now);
         if (!snapshot.active)
             continue;
         if (refresh)
@@ -137,6 +209,20 @@ void GitGutter::update(const std::filesystem::path& newProjectPath, const projec
             result->revision == snapshots[i].revision && result->serial == latestSerial[i])
             markers[i] = std::move(result->markers);
     }
+}
+
+void GitGutter::sourceEdited(const std::size_t index, const std::string_view text, const Clock::time_point now)
+{
+    if (index >= snapshots.size())
+        return;
+    auto& snapshot = snapshots[index];
+    if (!snapshot.active || snapshot.text == text)
+        return;
+    remapMarkers(markers[index], snapshot.text, text);
+    snapshot.text = text;
+    ++snapshot.revision;
+    snapshot.pending = true;
+    snapshot.due = now + std::chrono::milliseconds(150);
 }
 
 const GitMarkers& GitGutter::getMarkers() const

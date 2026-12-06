@@ -81,7 +81,8 @@ WorkspaceShortcuts getWorkspaceShortcuts();
 class Workspace
 {
 public:
-    Workspace(project::Project& authoredProject, ImFont* editorFont);
+    Workspace(project::Project& authoredProject, ImFont* editorFont,
+        std::function<void(int, const std::string&)> onSourceEdit);
     void resetEditors();
     void syncEditor(int index);
     void drawFrame(WorkspaceFrame& frame);
@@ -91,12 +92,14 @@ private:
     void drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, float horizontalMargin);
 
     project::Project& project;
+    std::function<void(int, const std::string&)> onSourceEdit;
     ImFont* codeFont;
     std::array<TextEditor, 6> editors;
     int selected = 0;
     int requestedTab = -1;
     float previewFraction = 0.5f;
     bool sourceChanged = false;
+    bool markersRemapped = false;
 };
 
 } // namespace ui

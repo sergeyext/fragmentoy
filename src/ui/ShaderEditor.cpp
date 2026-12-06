@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -29,8 +30,9 @@ static render::ShaderSource shaderSourceForTab(const int tab)
     }
 }
 
-Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont)
-    : project(authoredProject), codeFont(editorFont)
+Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont,
+    std::function<void(int, const std::string&)> onSourceEdit)
+    : project(authoredProject), onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
 {
     assert(codeFont != nullptr);
     for (int i = 0; i < 6; ++i)
@@ -43,12 +45,27 @@ Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont)
             [this, i](const auto&)
             {
                 sourceChanged = true;
+                const std::string* text = nullptr;
                 if (i == 0)
+                {
                     project.image.source = editors[i].GetText();
+                    text = &project.image.source;
+                }
                 else if (i == 5 && project.common)
+                {
                     *project.common = editors[i].GetText();
+                    text = &*project.common;
+                }
                 else if (i >= 1 && i <= 4 && project.buffers[i - 1])
+                {
                     project.buffers[i - 1]->source = editors[i].GetText();
+                    text = &project.buffers[i - 1]->source;
+                }
+                if (text != nullptr && this->onSourceEdit)
+                {
+                    this->onSourceEdit(i, *text);
+                    markersRemapped = true;
+                }
             });
     }
     resetEditors();
@@ -64,6 +81,7 @@ void Workspace::resetEditors()
     selected = 0;
     requestedTab = 0;
     sourceChanged = false;
+    markersRemapped = false;
 }
 
 void Workspace::syncEditor(const int index)
@@ -214,10 +232,16 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             ++annotationRows[item.line - 1];
     const auto& sourceText = selected == 0 ? project.image.source : selected == 5 ? *project.common
         : project.buffers[selected - 1]->source;
-    const auto lineCount = git::logicalLineCount(sourceText);
+    auto lineCount = git::logicalLineCount(sourceText);
+    auto refreshedLineCount = false;
     editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
-    editor.SetGutterRows([this, &frame, lineCount](const TextEditor::GutterRow& row)
+    editor.SetGutterRows([this, &frame, &sourceText, &lineCount, &refreshedLineCount](const TextEditor::GutterRow& row)
     {
+        if (sourceChanged && !refreshedLineCount)
+        {
+            lineCount = git::logicalLineCount(sourceText);
+            refreshedLineCount = true;
+        }
         auto* draw = ImGui::GetWindowDrawList();
         assert(draw != nullptr);
         const auto scale = ImGui::GetStyle().FontScaleDpi;
@@ -227,7 +251,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             row.size.x, row.size.y };
         const GutterBounds clip { clipMin.x, clipMin.y, clipMax.x, clipMax.y };
         for (const auto& marker : gutterMarks(geometry, lineCount,
-            frame.gitMarkers[static_cast<std::size_t>(selected)], clip, scale, sourceChanged))
+            frame.gitMarkers[static_cast<std::size_t>(selected)], clip, scale, sourceChanged && !markersRemapped))
         {
             const auto color = gutterColor(marker.kind);
             draw->AddRectFilled({marker.bounds.left, marker.bounds.top},
@@ -287,6 +311,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         frame.diagnostic.clear();
         frame.compileCurrent = false;
         sourceChanged = false;
+        markersRemapped = false;
     }
     const ImVec2 editorMin = ImGui::GetItemRectMin();
     const ImVec2 editorMax = ImGui::GetItemRectMax();

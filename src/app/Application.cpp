@@ -36,9 +36,13 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
     platform::ChannelThumbnails thumbnails;
     for (std::size_t i = 0; i < session.getAssets().size(); ++i)
         session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
-    ui::Workspace workspace(session.getProject(), desktop.getCodeFont());
-    Playback playback(desktop.getTime());
     GitGutter gitGutter;
+    ui::Workspace workspace(session.getProject(), desktop.getCodeFont(),
+        [&](const int index, const std::string& text)
+        {
+            gitGutter.sourceEdited(static_cast<std::size_t>(index), text, GitGutter::Clock::now());
+        });
+    Playback playback(desktop.getTime());
     ui::WorkspaceActions actions;
     std::string diagnostic;
     std::vector<render::ShaderDiagnostic> shaderDiagnostics;

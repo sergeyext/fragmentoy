@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -34,6 +35,7 @@ public:
     void reset();
     void update(const std::filesystem::path& projectPath, const project::Project& project,
         Clock::time_point now, bool focused);
+    void sourceEdited(std::size_t index, std::string_view text, Clock::time_point now);
     [[nodiscard]] const GitMarkers& getMarkers() const;
     // Synchronization for deterministic CPU tests; never called from the frame loop.
     void waitForIdle();
