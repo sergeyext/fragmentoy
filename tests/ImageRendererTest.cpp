@@ -476,7 +476,7 @@ TEST_F(ImageRendererTest, SamplesImageAndCubeFaces)
         "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec2(0.5)); }", channels, error))
         << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{10, 20, 30, 255}));
-    channels[0].cube = true;
+    channels[0].kind = render::StaticMediaKind::Cubemap;
     for (int i = 0; i < 6; ++i)
         channels[0].pixels[i] = {static_cast<unsigned char>(20 + i * 30), 0, 0, 255};
     const std::array<std::string, 6> directions = {
@@ -545,7 +545,7 @@ TEST_F(ImageRendererTest, CubemapSamplerAlwaysClamps)
 {
     ImageRenderer renderer;
     std::array<ImageChannel, 4> channels{};
-    channels[0].cube = true;
+    channels[0].kind = render::StaticMediaKind::Cubemap;
     channels[0].repeat = true;
     channels[0].width = channels[0].height = 1;
     for (auto& face : channels[0].pixels)
@@ -577,7 +577,7 @@ TEST(ChannelAssetsTest, BundledFilesDecode)
         const auto channel = assets::decodeChannel(asset, true);
         EXPECT_GT(channel.width, 0);
         EXPECT_GT(channel.height, 0);
-        if (asset.cube)
+        if (asset.kind == render::StaticMediaKind::Cubemap)
         {
             foundCube = true;
             for (const auto& face : channel.pixels)

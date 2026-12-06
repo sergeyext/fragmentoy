@@ -14,10 +14,10 @@ namespace assets
 struct ChannelAsset
 {
     std::filesystem::path path;
-    bool cube = false;
+    render::StaticMediaKind kind = render::StaticMediaKind::Texture2D;
     std::string name;
     render::PixelFormat format;
-    std::optional<std::array<int, 2>> dimensions;
+    std::optional<std::array<int, 3>> dimensions;
 };
 
 std::vector<ChannelAsset> channelAssets(const std::filesystem::path& root);

@@ -50,6 +50,8 @@ Sources: [Special Shadertoy features](https://shadertoyunofficial.wordpress.com/
 - Cube file naming in an independent loader: `name.ext` is the initial face, followed by `name_1.ext` through `name_5.ext`. This is a filename convention, not verified face-axis mapping. Resolve all six files before accepting the resource.
 - Volume catalogue identifies [Gray Noise 3D](https://www.shadertoy.com/media/a/27012b4eadd0c3ce12498b867058e4f717ce79e10a99568cca461682d84a4b04.bin) and [RGBA Noise 3D](https://www.shadertoy.com/media/a/aea6b99da1d53055107966b59ac5444fc8bc7b3ce2d0bbb6a4a3cbae1d97f3aa.bin). The original gray example reports dimensions 32³. Use these IDs to check the local catalogue; do not infer the second volume's dimensions or data type from the first. Direct downloads could not be verified.
 
+The two bundled volume files were inspected locally: both have a 20-byte header with `BIN\0`, three little-endian 32-bit dimensions (32 × 32 × 32), an 8-bit channel count (1 for Grey Noise3D, 4 for RGBA Noise3D), and zero layout and 16-bit format fields. Their payloads are respectively 32768 and 131072 bytes of unsigned 8-bit components. Other layout and format values remain unverified.
+
 Implementation guidance: test odd-width single-channel images (pixel unpack alignment), alpha-bearing data, and asymmetric cube faces. Use explicit texture formats/swizzles. Do not force every decoded asset into display-oriented RGBA if that changes observed channel values.
 
 ## 5. Additional acceptance probes

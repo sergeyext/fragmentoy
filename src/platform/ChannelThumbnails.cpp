@@ -17,14 +17,14 @@ ChannelThumbnails::~ChannelThumbnails()
     truncate(0);
 }
 
-std::optional<std::array<int, 2>> ChannelThumbnails::add(const assets::ChannelAsset& asset)
+std::optional<std::array<int, 3>> ChannelThumbnails::add(const assets::ChannelAsset& asset)
 {
     unsigned texture = 0;
-    std::optional<std::array<int, 2>> dimensions;
+    std::optional<std::array<int, 3>> dimensions;
     try
     {
         const auto image = assets::decodeChannel(asset, false);
-        dimensions = std::array {image.width, image.height};
+        dimensions = std::array {image.width, image.height, image.depth};
         const int width = std::min(image.width, 128);
         const int height = std::min(image.height, 128);
         std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 4);

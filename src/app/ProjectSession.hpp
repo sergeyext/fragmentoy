@@ -25,7 +25,7 @@ public:
     [[nodiscard]] bool isDirty() const;
     [[nodiscard]] const std::vector<assets::ChannelAsset>& getAssets() const;
     [[nodiscard]] std::span<const assets::ChannelAsset> getCatalog() const;
-    void setAssetDimensions(std::size_t index, std::optional<std::array<int, 2>> dimensions);
+    void setAssetDimensions(std::size_t index, std::optional<std::array<int, 3>> dimensions);
 
     void create();
     void open(const std::filesystem::path& filePath);

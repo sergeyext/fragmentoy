@@ -158,7 +158,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             const auto& assets = session.getAssets();
             const auto found = std::ranges::find_if(assets, [&](const assets::ChannelAsset& asset)
             {
-                return asset.path == resolved.path && asset.cube == resolved.cube;
+                return asset.path == resolved.path && asset.kind == resolved.kind;
             });
             if (found != assets.end())
                 return thumbnails.getTexture(static_cast<std::size_t>(found - assets.begin()));

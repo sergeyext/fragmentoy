@@ -142,5 +142,17 @@
             "channels": 3,
             "componentType": "uint8"
         }
+    },
+    "volumes": {
+        "27012b4eadd0c3ce12498b867058e4f717ce79e10a99568cca461682d84a4b04": {
+            "name": "Grey Noise3D",
+            "channels": 1,
+            "componentType": "uint8"
+        },
+        "aea6b99da1d53055107966b59ac5444fc8bc7b3ce2d0bbb6a4a3cbae1d97f3aa": {
+            "name": "RGBA Noise3D",
+            "channels": 4,
+            "componentType": "uint8"
+        }
     }
 }

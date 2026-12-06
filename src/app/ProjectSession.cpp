@@ -131,7 +131,7 @@ std::span<const assets::ChannelAsset> ProjectSession::getCatalog() const
     return std::span(assets).first(catalogSize);
 }
 
-void ProjectSession::setAssetDimensions(const std::size_t index, std::optional<std::array<int, 2>> dimensions)
+void ProjectSession::setAssetDimensions(const std::size_t index, std::optional<std::array<int, 3>> dimensions)
 {
     assets.at(index).dimensions = dimensions;
 }
@@ -163,7 +163,7 @@ static std::pair<project::Project, std::vector<assets::ChannelAsset>> loadCandid
                 continue;
             const auto found = std::ranges::find_if(candidateAssets,
                                                     [&](const assets::ChannelAsset& item)
-                                                    { return item.path == asset.path && item.cube == asset.cube; });
+                                                    { return item.path == asset.path && item.kind == asset.kind; });
             if (found == candidateAssets.end())
                 candidateAssets.emplace_back(asset);
         }

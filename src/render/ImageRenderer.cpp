@@ -311,8 +311,8 @@ bool ImageRenderer::compilePass(
             return false;
         }
         if (c.width)
-            for (int f = 0; f < (c.cube ? 6 : 1); ++f)
-                if ((c.cube && c.width != c.height) ||
+            for (int f = 0; f < (c.kind == StaticMediaKind::Cubemap ? 6 : 1); ++f)
+                if ((c.kind == StaticMediaKind::Cubemap && c.width != c.height) ||
                     c.pixels[f].size() != static_cast<size_t>(c.width) * c.height * bytesPerPixel)
                 {
                     error = name + ": Invalid image pixels";
@@ -325,7 +325,8 @@ bool ImageRenderer::compilePass(
                        "float iChannelTime[4]; uniform vec3 iChannelResolution[4];\n";
     for (int i = 0; i < 4; ++i)
         frag += std::string("uniform ") +
-                (channels[i].buffer < 0 && channels[i].width && channels[i].cube ? "samplerCube" : "sampler2D") +
+                (channels[i].buffer < 0 && channels[i].width &&
+                 channels[i].kind == StaticMediaKind::Cubemap ? "samplerCube" : "sampler2D") +
                 " iChannel" + std::to_string(i) + ";\n";
     frag += "#line 1 1\n" + common + "\n#line 1 2\n" + source +
             "\n#line 1 3\nout vec4 outputColor; void main(){ "
@@ -399,7 +400,8 @@ bool ImageRenderer::compilePass(
         bool channel = false;
         for (int slot = 0; slot < 4; ++slot)
             if (std::string(uniformName) == "iChannel" + std::to_string(slot) && size == 1 &&
-                type == (channels[slot].buffer < 0 && channels[slot].width && channels[slot].cube ? GL_SAMPLER_CUBE
+                type == (channels[slot].buffer < 0 && channels[slot].width &&
+                         channels[slot].kind == StaticMediaKind::Cubemap ? GL_SAMPLER_CUBE
                                                                                                   : GL_SAMPLER_2D))
                 channel = true;
         if (sampler && !channel)
@@ -413,7 +415,8 @@ bool ImageRenderer::compilePass(
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max2d);
     glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &maxCube);
     for (const auto& c : channels)
-        if (c.buffer < 0 && (c.width > (c.cube ? maxCube : max2d) || c.height > (c.cube ? maxCube : max2d)))
+        if (c.buffer < 0 && (c.width > (c.kind == StaticMediaKind::Cubemap ? maxCube : max2d) ||
+                             c.height > (c.kind == StaticMediaKind::Cubemap ? maxCube : max2d)))
         {
             error = name + ": Texture exceeds device limits";
             glDeleteProgram(candidate);
@@ -442,15 +445,15 @@ bool ImageRenderer::compilePass(
         if (channels[i].buffer < 0 && channels[i].width && !channels[i].keyboard)
         {
             const auto& c = channels[i];
-            auto target = c.cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+            auto target = (c.kind == StaticMediaKind::Cubemap) ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
             glGenTextures(1, &uploaded[i]);
             glBindTexture(target, uploaded[i]);
             constexpr GLenum external[] = {GL_RED, GL_RG, GL_RGB, GL_RGBA};
             constexpr GLint internal8[] = {GL_R8, GL_RG8, GL_RGB8, GL_RGBA8};
             constexpr GLint internal16[] = {GL_R16, GL_RG16, GL_RGB16, GL_RGBA16};
             const bool is16 = c.format.componentType == PixelFormat::ComponentType::UInt16;
-            for (int f = 0; f < (c.cube ? 6 : 1); ++f)
-                glTexImage2D(c.cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + f : GL_TEXTURE_2D,
+            for (int f = 0; f < (c.kind == StaticMediaKind::Cubemap ? 6 : 1); ++f)
+                glTexImage2D(c.kind == StaticMediaKind::Cubemap ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + f : GL_TEXTURE_2D,
                              0,
                              is16 ? internal16[c.format.channels - 1] : internal8[c.format.channels - 1],
                              c.width,
@@ -480,7 +483,8 @@ bool ImageRenderer::compilePass(
         glSamplerParameteri(samplers[i],
                             GL_TEXTURE_MAG_FILTER,
                             !bound || c.keyboard || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST : GL_LINEAR);
-        const auto wrap = bound && !c.keyboard && !c.cube && c.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+        const auto wrap = bound && !c.keyboard && c.kind != StaticMediaKind::Cubemap && c.repeat
+            ? GL_REPEAT : GL_CLAMP_TO_EDGE;
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_R, wrap);
@@ -499,7 +503,7 @@ bool ImageRenderer::compilePass(
     for (int i = 0; i < 4; ++i)
     {
         result.keyboards[i] = channels[i].keyboard;
-        result.cubes[i] = channels[i].cube && channels[i].buffer < 0;
+        result.cubes[i] = channels[i].kind == StaticMediaKind::Cubemap && channels[i].buffer < 0;
         result.mipmaps[i] = channels[i].filter == ImageChannel::Filter::Mipmap;
         result.widths[i] = channels[i].keyboard ? KeyboardWidth : channels[i].width;
         result.heights[i] = channels[i].keyboard ? KeyboardRows : channels[i].height;

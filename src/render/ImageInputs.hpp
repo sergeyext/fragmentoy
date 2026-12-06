@@ -13,6 +13,8 @@ namespace render
 inline constexpr int KeyboardWidth = 256;
 inline constexpr int KeyboardRows = 3;
 
+enum class StaticMediaKind { Texture2D, Cubemap, Volume };
+
 struct PixelFormat
 {
     enum class ComponentType { UInt8, UInt16 };
@@ -31,10 +33,10 @@ struct ImageChannel
     };
     Filter filter = Filter::Linear;
     bool repeat = true;
-    bool cube = false;
+    StaticMediaKind kind = StaticMediaKind::Texture2D;
     bool keyboard = false;
     int buffer = -1;
-    int width = 0, height = 0;
+    int width = 0, height = 0, depth = 1;
     PixelFormat format;
     std::array<std::vector<unsigned char>, 6> pixels;
 };
