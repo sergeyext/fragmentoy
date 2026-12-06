@@ -36,7 +36,28 @@ add_subdirectory(third_party/glfw EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/glew-cmake EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
-add_subdirectory(third_party/cxxmcp EXCLUDE_FROM_ALL SYSTEM)
+find_package(Git REQUIRED)
+# cxxmcp pin f927aed81983331ddf09e802ea56cc76039c2b1f lacks multi-session broadcast.
+# Patch a build-tree copy; the original authenticated transport and pin remain intact.
+set(cxxmcp_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cxxmcp")
+set(cxxmcp_build_source_dir "${CMAKE_CURRENT_BINARY_DIR}/patched-cxxmcp")
+set(cxxmcp_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cxxmcp-notification-broadcast.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${cxxmcp_patch}"
+    "${cxxmcp_source_dir}/sdk/server/src/http_transport.cpp"
+    "${cxxmcp_source_dir}/sdk/server/include/cxxmcp/server/http_transport.hpp")
+file(COPY "${cxxmcp_source_dir}/" DESTINATION "${cxxmcp_build_source_dir}" PATTERN ".git" EXCLUDE)
+# Reset both patched files on each configure before applying the patch.
+file(COPY_FILE "${cxxmcp_source_dir}/sdk/server/src/http_transport.cpp"
+    "${cxxmcp_build_source_dir}/sdk/server/src/http_transport.cpp")
+file(COPY_FILE "${cxxmcp_source_dir}/sdk/server/include/cxxmcp/server/http_transport.hpp"
+    "${cxxmcp_build_source_dir}/sdk/server/include/cxxmcp/server/http_transport.hpp")
+execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --unsafe-paths "${cxxmcp_patch}"
+    WORKING_DIRECTORY "${cxxmcp_build_source_dir}" RESULT_VARIABLE cxxmcp_patch_result
+    ERROR_VARIABLE cxxmcp_patch_error)
+if(NOT cxxmcp_patch_result EQUAL 0)
+    message(FATAL_ERROR "Cannot apply cxxmcp patch: ${cxxmcp_patch_error}")
+endif()
+add_subdirectory("${cxxmcp_build_source_dir}" third_party/cxxmcp EXCLUDE_FROM_ALL SYSTEM)
 # Both copies report JSON 3.12 but have incompatible internal layouts. Use the
 # project's pinned headers everywhere in the executable, including the SDK.
 target_include_directories(mcp_core BEFORE INTERFACE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/include>")
@@ -46,7 +67,6 @@ if(BUILD_TESTING)
     add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
 endif()
 
-find_package(Git REQUIRED)
 set(libgit2_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libgit2")
 set(libgit2_build_source_dir "${CMAKE_CURRENT_BINARY_DIR}/patched-libgit2")
 set(libgit2_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/libgit2-cmake-version.patch")
@@ -163,6 +183,7 @@ add_executable(fragmentoy
     src/app/GitGutter.cpp
     src/app/ProjectOperations.cpp
     src/mcp/Dispatcher.cpp
+    src/mcp/OptionalTool.cpp
     src/mcp/BufferImage.cpp
     src/mcp/Service.cpp
     src/app/Playback.cpp
@@ -218,8 +239,8 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
 
-    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp src/mcp/BufferImage.cpp)
-    target_include_directories(fragmentoy_mcp_tests PRIVATE src)
+    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp src/mcp/OptionalTool.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp src/mcp/BufferImage.cpp)
+    target_include_directories(fragmentoy_mcp_tests PRIVATE src "${cxxmcp_build_source_dir}/third_party/httplib")
     target_link_libraries(fragmentoy_mcp_tests PRIVATE stb cxxmcp::server GTest::gtest_main)
     add_test(NAME fragmentoy_mcp_tests COMMAND fragmentoy_mcp_tests)
     set_tests_properties(fragmentoy_mcp_tests PROPERTIES TIMEOUT 15)

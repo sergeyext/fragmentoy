@@ -116,3 +116,8 @@ At reduced scales a single linear GPU blit supplies the image, which is not a
 high-quality area filter for large reductions. Readback synchronizes with the GPU
 and PNG encoding uses CPU time and memory. Captures exceeding the 64 MiB pixel or
 encoded PNG limit return an error; scale is never changed automatically.
+
+When optional tools become available or unavailable, the server sends the
+standard `notifications/tools/list_changed` notification to initialized HTTP
+sessions. Clients that cache tool descriptions may need to refresh their tool
+list or reconnect. Previously sent model context cannot be removed by the server.

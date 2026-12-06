@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -12,7 +13,8 @@
 
 namespace mcp
 {
-Service::Service(const int port, const std::string& token, Dispatcher& dispatcher) : dispatcher(dispatcher)
+Service::Service(const int port, const std::string& token, Dispatcher& dispatcher,
+    AppImageHandler appImageHandler, const bool appImageEnabled) : dispatcher(dispatcher)
 {
     if (token.empty())
         throw std::invalid_argument("FRAGMENTOY_MCP_TOKEN must be set when MCP is enabled");
@@ -80,7 +82,10 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     };
     auto http = std::make_unique<server::HttpTransport>(std::move(options));
     transport = http.get();
-    auto result = server::ServerBuilder()
+    appImagePolicy.setEnabled(appImageEnabled);
+    appImageRegistered = static_cast<bool>(appImageHandler);
+    auto builder = server::ServerBuilder();
+    builder
         .name("Fragmentoy")
         .version("1.0")
         .with_transport(std::move(http))
@@ -196,17 +201,52 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             auto response = protocol::ToolResult::text(state.dump());
             response.structured_content = std::move(state);
             return response;
-        })
-        .build();
+        });
+    if (appImageHandler)
+    {
+        protocol::ToolDefinition appImage;
+        appImage.name = "get_app_image";
+        appImage.description = "Capture the composited application framebuffer as a PNG image";
+        appImage.input_schema = {{"type", "object"}, {"additionalProperties", false}};
+        builder.add_tool(std::move(appImage), [this, handler = std::move(appImageHandler)]
+            (const server::ToolContext& context) -> core::Result<protocol::ToolResult>
+        {
+            const auto accepted = appImagePolicy.snapshot();
+            if (!appImagePolicy.accepts(accepted))
+                return protocol::ToolResult::error_text("get_app_image is disabled");
+            if (!context.arguments.is_object() || !context.arguments.empty())
+                return protocol::ToolResult::error_text("get_app_image takes no arguments");
+            return handler(context, [this, accepted] { return !appImagePolicy.accepts(accepted); });
+        });
+    }
+    auto result = builder.build();
     if (!result)
         throw std::runtime_error("Cannot initialize MCP server: " + result.error().message);
     server = std::move(*result);
+    server->set_tools_list_handler([this](const protocol::PaginatedRequestParams&, const server::SessionContext&)
+        -> core::Result<protocol::ToolsListResult>
+    {
+        protocol::ToolsListResult result;
+        result.tools = server->list_tools();
+        if (!appImagePolicy.enabled())
+            std::erase_if(result.tools, [](const auto& tool) { return tool.name == "get_app_image"; });
+        return result;
+    });
     worker = std::thread([this]
     {
         const auto started = server->start();
         if (!started)
             std::cerr << "MCP server failed: " << started.error().message << '\n';
     });
+}
+
+std::string Service::setAppImageEnabled(const bool enabled)
+{
+    if (!appImagePolicy.setEnabled(enabled) || !appImageRegistered)
+        return {};
+    const auto sent = transport->broadcast_initialized_notification(
+        protocol::make_notification(protocol::ToolsListChangedNotificationMethod));
+    return sent ? std::string{} : sent.error().message;
 }
 
 Service::~Service()
