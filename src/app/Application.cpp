@@ -253,6 +253,11 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             if (command.type == mcp::Command::Type::Status)
                 return static_cast<mcp::DispatchResult>(std::string("Fragmentoy is running"));
             mcp::DispatchResult result;
+            if (command.type == mcp::Command::Type::GetBufferImage)
+            {
+                renderer->capture(command.target, command.scale, result.image, result.error);
+                return result;
+            }
             if (command.type == mcp::Command::Type::GetProject)
                 result.value = project::serializeProjectSnapshot(session.getProject());
             else if (command.type == mcp::Command::Type::SetShaderCode)

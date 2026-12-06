@@ -160,6 +160,7 @@ add_executable(fragmentoy
     src/app/GitGutter.cpp
     src/app/ProjectOperations.cpp
     src/mcp/Dispatcher.cpp
+    src/mcp/BufferImage.cpp
     src/mcp/Service.cpp
     src/app/Playback.cpp
     src/app/ProjectSession.cpp
@@ -214,9 +215,9 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
 
-    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp)
+    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp src/mcp/BufferImage.cpp)
     target_include_directories(fragmentoy_mcp_tests PRIVATE src)
-    target_link_libraries(fragmentoy_mcp_tests PRIVATE cxxmcp::server GTest::gtest_main)
+    target_link_libraries(fragmentoy_mcp_tests PRIVATE stb cxxmcp::server GTest::gtest_main)
     add_test(NAME fragmentoy_mcp_tests COMMAND fragmentoy_mcp_tests)
     set_tests_properties(fragmentoy_mcp_tests PROPERTIES TIMEOUT 15)
 

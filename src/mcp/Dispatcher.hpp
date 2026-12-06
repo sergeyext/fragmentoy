@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "render/ImageRenderer.hpp"
+
 namespace mcp
 {
 struct Command
@@ -23,7 +25,8 @@ struct Command
         Save,
         GetProject,
         SetShaderCode,
-        Compile
+        Compile,
+        GetBufferImage
     };
 
     Type type;
@@ -31,6 +34,8 @@ struct Command
     std::string pass;
     std::string code;
     bool discardUnsaved = false;
+    render::CaptureTarget target = render::CaptureTarget::Image;
+    double scale = 1.0;
     explicit Command(const Type type) : type(type) {}
 };
 
@@ -49,6 +54,7 @@ struct DispatchResult
     bool dirty = false;
     bool success = false;
     std::vector<Diagnostic> diagnostics;
+    render::CapturedImage image;
     DispatchResult() = default;
     explicit DispatchResult(std::string value) : value(std::move(value)) {}
     DispatchResult(std::string value, std::string error) : value(std::move(value)), error(std::move(error)) {}

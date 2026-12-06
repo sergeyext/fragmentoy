@@ -45,7 +45,7 @@ DispatchResult Dispatcher::submit(const Command& command, const std::chrono::mil
         }
         changed.wait_until(lock, std::min(request->deadline, now + std::chrono::milliseconds(10)));
     }
-    return request->result;
+    return std::move(request->result);
 }
 
 void Dispatcher::drain(const std::function<DispatchResult(Command)>& execute)

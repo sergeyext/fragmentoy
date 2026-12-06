@@ -89,3 +89,30 @@ GPU tests), and the expanded HTTP smoke check passed. The smoke check covers v3
 files, independent Save As copies, live snapshots and external-edit reloads.
 Interactive editor visuals, MCP-triggered pixel readback, graceful window-close
 shutdown, Windows and a separate SDK client were not checked in that run.
+
+## Render target images
+
+`get_buffer_image(buffer, scale=1.0)` captures the latest completed render target.
+The required, case-sensitive `buffer` is `image`, `bufferA`, `bufferB`, `bufferC`,
+or `bufferD`. The optional numeric `scale` must be finite and in `(0, 1]`.
+Unknown arguments are rejected. The tool returns one MCP ImageContent item with
+`mimeType: image/png` and base64 PNG data. For example:
+
+```json
+{"buffer": "image"}
+{"buffer": "bufferA", "scale": 0.25}
+```
+
+Buffers need not be visible in the UI. Disabled targets and targets without a
+completed result return an error. Capture observes the current result, including
+when paused, without rendering another frame or changing feedback. After restart,
+resize or project replacement, a target is available after it has rendered again.
+Failed compilation retains the last valid result when available.
+
+The PNG is top-row first with opaque alpha. Floating-point buffer RGB values are
+clamped to [0, 1], with no tone mapping or extra gamma conversion; source alpha is
+ignored. Each output dimension is `max(1, floor(source dimension * scale))`.
+At reduced scales a single linear GPU blit supplies the image, which is not a
+high-quality area filter for large reductions. Readback synchronizes with the GPU
+and PNG encoding uses CPU time and memory. Captures exceeding the 64 MiB pixel or
+encoded PNG limit return an error; scale is never changed automatically.

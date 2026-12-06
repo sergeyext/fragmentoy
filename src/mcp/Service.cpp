@@ -5,6 +5,7 @@
 
 #include <cxxmcp/server/http_transport.hpp>
 
+#include "BufferImage.hpp"
 #include "Dispatcher.hpp"
 #include "Service.hpp"
 
@@ -55,6 +56,13 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     compile.name = "compile";
     compile.description = "Compile the authored shader and return diagnostics";
     compile.input_schema = {{"type", "object"}, {"additionalProperties", false}};
+    protocol::ToolDefinition capture;
+    capture.name = "get_buffer_image";
+    capture.description = "Capture the latest completed render target as a PNG image";
+    capture.input_schema = {{"type", "object"}, {"properties", {
+        {"buffer", {{"type", "string"}, {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD"}}}},
+        {"scale", {{"type", "number"}, {"exclusiveMinimum", 0}, {"maximum", 1}, {"default", 1.0}}}}},
+        {"required", {"buffer"}}, {"additionalProperties", false}};
     const auto dispatch = [&dispatcher](Command command, const server::ToolContext& context)
     {
         const auto token = context.cancellation;
@@ -147,6 +155,30 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             command.pass = args["pass"].get<std::string>();
             command.code = args["code"].get<std::string>();
             return projectResult(dispatch(std::move(command), context));
+        })
+        .add_tool(std::move(capture), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
+        {
+            auto command = Command(Command::Type::GetBufferImage);
+            std::string error;
+            if (!parseBufferImageArguments(context.arguments, command, error))
+                return protocol::ToolResult::error_text(std::move(error));
+            auto result = dispatch(std::move(command), context);
+            if (!result.error.empty())
+                return protocol::ToolResult::error_text(std::move(result.error));
+            std::string encoded;
+            try
+            {
+                if (!encodeBufferImage(result.image, encoded, error))
+                    return protocol::ToolResult::error_text(std::move(error));
+            }
+            catch (const std::exception&)
+            {
+                return protocol::ToolResult::error_text("Cannot allocate PNG response");
+            }
+            protocol::ToolResult response;
+            response.content.emplace_back(protocol::ContentBlock::image(std::move(encoded), "image/png"));
+            response.is_error = false;
+            return response;
         })
         .add_tool(std::move(compile), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {
