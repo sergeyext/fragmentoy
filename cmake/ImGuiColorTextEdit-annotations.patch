@@ -1,9 +1,17 @@
 --- a/TextEditor.h
 +++ b/TextEditor.h
-@@ -525,6 +525,18 @@
+@@ -528,2 +528,25 @@
  
- 	inline void ClearLineDecorator() { SetLineDecorator(0, nullptr); }
- 	inline bool HasLineDecorator() const { return decoratorWidth != 0 && decoratorCallback != nullptr; }
++	// Geometry for visible document rows, including wrapped sections. Coordinates
++	// remain fixed horizontally and exclude non-document annotation rows.
++	struct GutterRow {
++		size_t line;
++		bool first;
++		bool last;
++		ImVec2 position;
++		ImVec2 size;
++	};
++	inline void SetGutterRows(std::function<void(const GutterRow&)> callback) { gutterCallback = callback; }
 +
 +	// Non-editable rows following document lines, for inline annotations.
 +	struct AnnotationRow {
@@ -16,121 +24,93 @@
 +		annotationRows = rows;
 +		annotationCallback = callback;
 +	}
- 
++
  	// custom text cursor (caret) rendering
- 	struct CustomCaret {
-@@ -1963,13 +1975,15 @@
- 		size_t line;
- 		size_t section;
+@@ -1965,2 +1988,4 @@
  		size_t columns;
 +		bool annotation = false;
 +		size_t annotationIndex = 0;
  	};
- 
- 	// overlay for mapping a logical document structure to a visual layout
- 	class TypeSetter : public std::vector<Row> {
- 	public:
+@@ -1971,3 +1996,3 @@
  		// update state (if required)
 -		bool update(const Config& config, Document& document, const LineFold& lineFold);
 +		bool update(const Config& config, Document& document, const LineFold& lineFold, const std::vector<size_t>& annotationRows);
  
- 		// convert coordinates
- 		VisPos docPos2VisPos(const Document& document, DocPos pos) const;
-@@ -2009,6 +2023,7 @@
- 		bool wordWrap = false;
- 		size_t wordWrapColumns = 0;
+@@ -2011,2 +2036,3 @@
  		bool updated = false;
 +		std::vector<size_t> annotationRows;
  
- 		size_t totalRows = 0;
- 		size_t totalColumns = 0;
-@@ -2309,6 +2324,9 @@
- 
- 	inline void resetCursorAnimationTimer() { cursorAnimationTimer = -0.3f; }
+@@ -2311,2 +2337,6 @@
  
 +	std::vector<size_t> annotationRows;
 +	std::function<void(const AnnotationRow&)> annotationCallback;
++	std::function<void(const GutterRow&)> gutterCallback;
 +
  	// rendering context
- 	static constexpr size_t invalidLine = std::numeric_limits<size_t>::max();
- 
 --- a/TextEditor.cpp
 +++ b/TextEditor.cpp
-@@ -399,6 +399,7 @@
- void TextEditor::renderTextMarkers() {
- 	if (markers.size()) {
+@@ -401,2 +401,3 @@
  		for (size_t row = firstVisibleRow; row <= lastVisibleRow; row++) {
 +			if (typeSetter[row].annotation) continue;
  			const auto markerIndex = document[typeSetter[row].line].marker;
- 
- 			if (markerIndex) {
-@@ -515,6 +516,10 @@
- 
- 		// only process all visible rows
+@@ -517,2 +518,6 @@
  		for (size_t i = firstVisibleRow; i <= lastVisibleRow; i++) {
 +			if (typeSetter[i].annotation) {
 +				rowScreenPos.y += glyphSize.y;
 +				continue;
 +			}
  			// determine visible boundaries for this row
- 			const auto& line = document[typeSetter[i].line];
- 			size_t index;
-@@ -597,6 +602,10 @@
- 
- 	// only process all visible rows
+@@ -599,2 +604,6 @@
  	for (size_t i = firstVisibleRow; i <= lastVisibleRow; i++) {
 +		if (typeSetter[i].annotation) {
 +			rowScreenPos.y += glyphSize.y;
 +			continue;
 +		}
  		// determine visible boundaries for this row
- 		const auto& line = document[typeSetter[i].line];
- 		size_t index;
-@@ -724,6 +733,7 @@
- void TextEditor::renderLineNumberMarkers() {
- 	if (markers.size()) {
+@@ -726,2 +735,3 @@
  		for (size_t row = firstVisibleRow; row <= lastVisibleRow; row++) {
 +			if (typeSetter[row].annotation) continue;
  			const auto markerIndex = document[typeSetter[row].line].marker;
- 
- 			if (markerIndex) {
-@@ -770,7 +780,7 @@
- 			data.cursorLineNumber = cursors.getCurrent().getInteractiveEnd().line;
- 
+@@ -772,3 +782,3 @@
  			for (size_t i = firstVisibleRow; i <= lastVisibleRow; i++) {
 -				if (typeSetter[i].section == 0) {
 +				if (!typeSetter[i].annotation && typeSetter[i].section == 0) {
  					data.pos = position + ImVec2(0.0f, i * glyphSize.y);
- 					data.lineNumber = typeSetter[i].line;
- 					const auto foreground = (data.lineNumber == curserLine) ? Color::currentLineNumber : Color::lineNumber;
-@@ -784,7 +794,7 @@
- 			const auto position = ImVec2(ImGui::GetWindowPos().x + lineNumberRightOffset, cursorScreenPos.y);
- 
+@@ -786,3 +796,3 @@
  			for (size_t i = firstVisibleRow; i <= lastVisibleRow; i++) {
 -				if (typeSetter[i].section == 0) {
 +				if (!typeSetter[i].annotation && typeSetter[i].section == 0) {
  					const auto lineNo = typeSetter[i].line + 1;
- 					const auto width = static_cast<size_t>(std::log10(lineNo) + 1.0f) * glyphSize.x;
- 					const auto foreground = (typeSetter[i].line == curserLine) ? Color::currentLineNumber : Color::lineNumber;
-@@ -808,18 +818,29 @@
- 		Decorator decorator{0, widthInPixels, glyphSize.y, glyphSize, nullptr};
- 
+@@ -810,5 +820,5 @@
  		for (size_t i = firstVisibleRow; i <= lastVisibleRow; i++) {
 -			if (typeSetter[i].section == 0) {
 +			if (!typeSetter[i].annotation && typeSetter[i].section == 0) {
  				decorator.line = typeSetter[i].line;
- 				decorator.userData = document.getUserData(i);
+-				decorator.userData = document.getUserData(i);
++				decorator.userData = document.getUserData(typeSetter[i].line);
  				ImGui::SetCursorScreenPos(position);
- 				ImGui::PushID(static_cast<int>(i));
- 				decoratorCallback(decorator);
+@@ -817,4 +827,4 @@
  				ImGui::PopID();
 -				position.y += glyphSize.y;
 -			}
 +			}
 +			position.y += glyphSize.y;
  		}
- 
- 		ImGui::SetCursorScreenPos(cursorScreenPos);
+@@ -823,2 +833,26 @@
+-	}
++	}
++	if (gutterCallback && decoratorWidth) {
++		const auto firstGutterRow = firstVisibleRow > 0 ? firstVisibleRow - 1 : 0;
++		const auto lastGutterRow = std::min(lastVisibleRow + 1, typeSetter.getRowCount() - 1);
++		for (size_t i = firstGutterRow; i <= lastGutterRow; ++i) {
++			const auto& row = typeSetter[i];
++			if (!row.annotation) {
++				const auto& line = document[row.line];
++				gutterCallback({row.line, i == line.row, i + 1 == line.row + line.rows,
++					ImVec2(ImGui::GetWindowPos().x + decorationOffset, cursorScreenPos.y + i * glyphSize.y),
++					ImVec2(decoratorWidth * glyphSize.x, glyphSize.y)});
++			}
++		}
 +	}
 +	if (annotationCallback) {
 +		for (size_t i = firstVisibleRow; i <= lastVisibleRow; ++i) {
@@ -142,62 +122,39 @@
 +					ImVec2(textSize.x, glyphSize.y)});
 +			}
 +		}
- 	}
++	}
  }
- 
-@@ -838,7 +859,7 @@
- 			const auto& line = document[typeSetter[i].line];
- 			const auto foldingState = line.foldingState;
+@@ -840,3 +874,3 @@
  
 -			if (typeSetter[i].section == 0) {
 +			if (!typeSetter[i].annotation && typeSetter[i].section == 0) {
  				if (foldingState == FoldingState::foldable || foldingState == FoldingState::folded) {
- 					const auto center = ImVec2(
- 						ImGui::GetWindowPos().x + foldIndicatorLeftOffset,
-@@ -1160,9 +1181,11 @@
- 
- 	float unused;
+@@ -1162,5 +1196,7 @@
  	const auto firstVisibleLineFraction = std::modf(ImGui::GetScrollY() / glyphSize.y, &unused);
 -	const auto previousFirstLine = visPos2DocPos(VisPos(firstVisibleRow, 0)).line;
--
--	if (typeSetter.update(config, document, lineFold)) {
 +	// The document may already have shrunk while the typesetter still has its old rows.
 +	const auto previousFirstLine = typeSetter.empty() ? 0 :
 +		std::min(typeSetter[std::min(firstVisibleRow, typeSetter.size() - 1)].line, document.size() - 1);
+-
 +
+-	if (typeSetter.update(config, document, lineFold)) {
 +	if (typeSetter.update(config, document, lineFold, annotationRows)) {
  		// see if we can scroll to preserve the first visible line
- 		// but we don't overrule outstanding requests
- 		if (scrollToLineNumber == invalidLine && scrollToDocPos.line == invalidLine) {
-@@ -2431,6 +2454,7 @@
- //
- 
+@@ -2433,2 +2469,3 @@
  void TextEditor::moveUp(size_t rows, bool select) {
 +	if (typeSetter.getRowCount() == 0) return;
  	// these must be done with visual coordinates
- 	for (auto& cursor : cursors) {
- 		auto visPos = docPos2VisPos(cursor.getInteractiveEnd());
-@@ -2449,6 +2473,9 @@
- 			visPos.row -= rows;
- 		}
+@@ -2451,2 +2488,5 @@
  
 +		while (visPos.row > 0 && typeSetter[visPos.row].annotation) {
 +			--visPos.row;
 +		}
  		visPos = normalizePos(visPos);
- 		cursor.update(visPos2DocPos(visPos), select);
- 	}
-@@ -2463,6 +2490,7 @@
- //
- 
+@@ -2465,2 +2505,3 @@
  void TextEditor::moveDown(size_t rows, bool select) {
 +	if (typeSetter.getRowCount() == 0) return;
  	// these must be done with visual coordinates
- 	for (auto& cursor : cursors) {
- 		auto visPos = docPos2VisPos(cursor.getInteractiveEnd());
-@@ -2474,7 +2502,13 @@
- 			cursor.setPreferredColumn(visPos.column);
- 		}
+@@ -2476,3 +2517,9 @@
  
 -		visPos.row += rows;
 +		visPos.row = std::min(visPos.row + rows, typeSetter.getRowCount() - 1);
@@ -208,41 +165,25 @@
 +			--visPos.row;
 +		}
  		visPos = normalizePos(visPos);
- 		cursor.update(visPos2DocPos(visPos), select);
- 	}
-@@ -6158,6 +6192,10 @@
- 
- 		// process all rows
+@@ -6160,2 +6207,6 @@
  		for (size_t i = 0; i < rowCount; i++) {
 +			if (typeSetter[i].annotation) {
 +				rows.emplace_back();
 +				continue;
 +			}
  			const auto& line = document[typeSetter[i].line];
- 
- 			if (line.foldingState != FoldingState::hidden) {
-@@ -8625,7 +8663,7 @@
- //	TextEditor::TypeSetter::update
- //
+@@ -8627,3 +8678,3 @@
  
 -bool TextEditor::TypeSetter::update(const Config& config, Document& document, const LineFold& lineFold) {
 +bool TextEditor::TypeSetter::update(const Config& config, Document& document, const LineFold& lineFold, const std::vector<size_t>& newAnnotationRows) {
  	// see if the configuration changed
- 	const bool configChanged =
- 		tabSize != config.tabSize ||
-@@ -8654,7 +8692,8 @@
- 	}
- 
+@@ -8656,3 +8707,4 @@
  	// update overall state if something changed
 -	updated = configChanged || document.isUpdated() || lineFold.isUpdated();
 +	updated = configChanged || document.isUpdated() || lineFold.isUpdated() || annotationRows != newAnnotationRows;
 +	annotationRows = newAnnotationRows;
  
- 	if (updated) {
- 		// reset state
-@@ -8685,6 +8724,13 @@
- 				} else {
- 					emplace_back(lineNo, 0, line.columns);
+@@ -8687,2 +8739,9 @@
  				}
 +				const auto count = lineNo < annotationRows.size() ? annotationRows[lineNo] : 0;
 +				for (size_t i = 0; i < count; ++i) {
@@ -252,21 +193,13 @@
 +				}
 +				totalRows += count;
  			}
- 
- 			lineNo++;
-@@ -8758,6 +8804,9 @@
- 
- 	const auto& row = at(pos.row);
+@@ -8760,2 +8819,5 @@
  	const auto& line = document[row.line];
 +	if (row.annotation) {
 +		return DocPos(row.line, line.size());
 +	}
  
- 	DocPos docPos;
- 	docPos.line = row.line;
-@@ -8828,7 +8877,10 @@
- 		const auto& row = at(rowNo);
- 		const auto& line = document[row.line];
+@@ -8830,3 +8892,6 @@
  
 -		if (screenPos.x <= 0.0f) {
 +		if (row.annotation) {
@@ -274,14 +207,8 @@
 +			cursorPos = glyphPos;
 +		} else if (screenPos.x <= 0.0f) {
  			glyphPos = DocPos(row.line, 0);
- 			cursorPos = glyphPos;
- 
-@@ -8912,7 +8964,7 @@
- //
- 
+@@ -8914,3 +8979,3 @@
  bool TextEditor::TypeSetter::isVisPosOverGlyph(VisPos pos) const {
 -	return pos.row < totalRows && pos.column <= at(pos.row).columns;
 +	return pos.row < totalRows && !at(pos.row).annotation && pos.column <= at(pos.row).columns;
  }
- 
- 

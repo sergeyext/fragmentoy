@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <imgui.h>
@@ -9,6 +10,7 @@
 #include "app/ProjectSession.hpp"
 
 #include "ChannelPicker.hpp"
+#include "GutterGeometry.hpp"
 #include "Workspace.hpp"
 
 
@@ -210,6 +212,34 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     for (const auto& item : frame.shaderDiagnostics)
         if (item.source == source && item.line > 0 && item.line <= annotationRows.size())
             ++annotationRows[item.line - 1];
+    const auto& sourceText = selected == 0 ? project.image.source : selected == 5 ? *project.common
+        : project.buffers[selected - 1]->source;
+    auto logicalText = std::string_view(sourceText);
+    if (!logicalText.empty() && logicalText.back() == '\n')
+        logicalText.remove_suffix(1);
+    const auto onlyNewlines = logicalText.find_first_not_of("\r\n") == std::string_view::npos;
+    const auto lineCount = logicalText.empty() ? std::size_t{0} :
+        static_cast<std::size_t>(std::ranges::count(logicalText, '\n')) + (onlyNewlines ? 0 : 1);
+    editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
+    editor.SetGutterRows([this, &frame, lineCount](const TextEditor::GutterRow& row)
+    {
+        auto* draw = ImGui::GetWindowDrawList();
+        assert(draw != nullptr);
+        const auto scale = ImGui::GetStyle().FontScaleDpi;
+        const auto clipMin = draw->GetClipRectMin();
+        const auto clipMax = draw->GetClipRectMax();
+        const GutterRow geometry { row.line, row.first, row.last, row.position.x, row.position.y,
+            row.size.x, row.size.y };
+        const GutterBounds clip { clipMin.x, clipMin.y, clipMax.x, clipMax.y };
+        for (const auto& marker : gutterMarks(geometry, lineCount,
+            frame.gitMarkers[static_cast<std::size_t>(selected)], clip, scale, sourceChanged))
+        {
+            const auto color = gutterColor(marker.kind);
+            draw->AddRectFilled({marker.bounds.left, marker.bounds.top},
+                {marker.bounds.right, marker.bounds.bottom}, IM_COL32(color.red, color.green, color.blue, 255),
+                marker.kind == git::LineChangeKind::Deleted ? 2.0f * scale : 0.0f);
+        }
+    });
     editor.SetAnnotationRows(annotationRows, [this, &frame, source](const TextEditor::AnnotationRow& row)
     {
         if (sourceChanged)

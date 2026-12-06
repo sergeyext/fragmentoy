@@ -7,6 +7,8 @@
 #include <imgui.h>
 #include <TextEditor.h>
 
+#include "ui/GutterGeometry.hpp"
+
 
 class ShaderEditorLayoutTest : public ::testing::Test
 {
@@ -86,4 +88,147 @@ TEST_F(ShaderEditorLayoutTest, ReplacingScrolledAnnotatedTextKeepsEditorUsable)
     draw(editor);
     EXPECT_EQ(editor.GetText(), "short\nsource\n");
     EXPECT_EQ(editor.GetLineCount(), 2u);
+}
+
+TEST_F(ShaderEditorLayoutTest, GutterRowsFollowWrappedCodeAndSkipAnnotations)
+{
+    TextEditor editor;
+    editor.SetWordWrapEnabled(true);
+    editor.SetText(std::string(180, 'a') + "\nsecond\nthird");
+    editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
+    editor.SetAnnotationRows({1, 0, 0}, [](const auto&) {});
+    auto rows = std::vector<TextEditor::GutterRow>{};
+    editor.SetGutterRows([&](const auto& row) { rows.emplace_back(row); });
+    draw(editor);
+    const auto original = editor.GetText();
+    ASSERT_GE(rows.size(), 4u);
+    EXPECT_EQ(rows.front().line, 0u);
+    EXPECT_TRUE(rows.front().first);
+    EXPECT_FALSE(rows.front().last);
+    auto lastFirstLine = std::size_t{0};
+    while (lastFirstLine + 1 < rows.size() && rows[lastFirstLine + 1].line == 0)
+        ++lastFirstLine;
+    EXPECT_TRUE(rows[lastFirstLine].last);
+    ASSERT_LT(lastFirstLine + 1, rows.size());
+    EXPECT_EQ(rows[lastFirstLine + 1].line, 1u);
+    EXPECT_FLOAT_EQ(rows[lastFirstLine + 1].position.y - rows[lastFirstLine].position.y,
+        2.0f * editor.GetLineHeight());
+    for (const auto& row : rows)
+        EXPECT_FLOAT_EQ(row.position.x, rows.front().position.x);
+    EXPECT_EQ(editor.GetText(), original);
+}
+
+TEST_F(ShaderEditorLayoutTest, GutterRowsTrackScrollingAndTextReplacement)
+{
+    TextEditor editor;
+    auto source = std::string{};
+    for (int i = 0; i < 60; ++i)
+        source += "line " + std::to_string(i) + "\n";
+    editor.SetText(source);
+    editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
+    auto rows = std::vector<TextEditor::GutterRow>{};
+    editor.SetGutterRows([&](const auto& row) { rows.emplace_back(row); });
+    draw(editor);
+    ASSERT_FALSE(rows.empty());
+    const auto x = rows.front().position.x;
+    editor.ScrollToLine(45, TextEditor::Scroll::alignBottom);
+    rows.clear();
+    draw(editor);
+    rows.clear();
+    draw(editor);
+    ASSERT_FALSE(rows.empty());
+    EXPECT_GT(rows.front().line, 0u);
+    EXPECT_FLOAT_EQ(rows.front().position.x, x);
+    editor.ReplaceAllText("short");
+    rows.clear();
+    draw(editor);
+    rows.clear();
+    draw(editor);
+    ASSERT_FALSE(rows.empty());
+    EXPECT_EQ(rows.front().line, 0u);
+    EXPECT_EQ(editor.GetText(), "short\n");
+}
+
+TEST_F(ShaderEditorLayoutTest, GutterStaysFixedDuringHorizontalScroll)
+{
+    TextEditor editor;
+    editor.SetText(std::string(300, 'x'));
+    editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
+    auto positions = std::vector<float>{};
+    bool scroll = false;
+    editor.SetGutterRows([&](const auto& row)
+    {
+        positions.emplace_back(row.position.x);
+        if (scroll)
+            ImGui::SetScrollX(200.0f);
+    });
+    draw(editor);
+    ASSERT_FALSE(positions.empty());
+    const auto x = positions.front();
+    scroll = true;
+    positions.clear();
+    draw(editor);
+    positions.clear();
+    draw(editor);
+    ASSERT_FALSE(positions.empty());
+    EXPECT_FLOAT_EQ(positions.front(), x);
+}
+
+TEST(GutterGeometryTest, DeletedBoundariesAndEmptyDocument)
+{
+    using enum git::LineChangeKind;
+    const ui::GutterBounds clip { 0, 0, 100, 100 };
+    const std::vector<git::LineChange> deleted { { Deleted, 0, 1 }, { Deleted, 1, 1 }, { Deleted, 2, 1 } };
+    const ui::GutterRow first { 0, true, true, 10, 10, 10, 10 };
+    const ui::GutterRow second { 1, true, true, 10, 20, 10, 10 };
+    const auto top = ui::gutterMarks(first, 2, deleted, clip, 1, false);
+    const auto rest = ui::gutterMarks(second, 2, deleted, clip, 1, false);
+    ASSERT_EQ(top.size(), 1u);
+    ASSERT_EQ(rest.size(), 2u);
+    EXPECT_FLOAT_EQ(top[0].bounds.top, 7);
+    EXPECT_FLOAT_EQ(rest[0].bounds.top, 17);
+    EXPECT_FLOAT_EQ(rest[1].bounds.top, 27);
+    const auto empty = ui::gutterMarks(first, 0, std::span(deleted).first(1), clip, 1, false);
+    ASSERT_EQ(empty.size(), 1u);
+    EXPECT_FLOAT_EQ(empty[0].bounds.top, 7);
+}
+
+TEST(GutterGeometryTest, ClipsCoexistingMarksAndSuppressesStale)
+{
+    using enum git::LineChangeKind;
+    const ui::GutterRow row { 1, true, true, 10, 20, 10, 10 };
+    const ui::GutterBounds clip { 0, 22, 100, 28 };
+    const std::vector<git::LineChange> changes { { Modified, 1, 1 }, { Deleted, 1, 1 } };
+    const auto marks = ui::gutterMarks(row, 2, changes, clip, 1, false);
+    ASSERT_EQ(marks.size(), 2u);
+    EXPECT_EQ(marks[0].kind, Modified);
+    EXPECT_FLOAT_EQ(marks[0].bounds.top, 22);
+    EXPECT_FLOAT_EQ(marks[0].bounds.bottom, 28);
+    EXPECT_EQ(marks[1].kind, Deleted);
+    EXPECT_FLOAT_EQ(marks[1].bounds.top, 22);
+    EXPECT_FLOAT_EQ(marks[1].bounds.bottom, 23);
+    EXPECT_TRUE(ui::gutterMarks(row, 2, changes, clip, 1, true).empty());
+    const auto added = ui::gutterColor(Added);
+    const auto modified = ui::gutterColor(Modified);
+    const auto deleted = ui::gutterColor(Deleted);
+    EXPECT_EQ(added.green, 155);
+    EXPECT_EQ(modified.blue, 208);
+    EXPECT_EQ(deleted.red, 146);
+}
+
+TEST_F(ShaderEditorLayoutTest, DecoratorUserDataUsesDocumentLineAfterAnnotations)
+{
+    TextEditor editor;
+    editor.SetText("first\nsecond");
+    int first = 1;
+    int second = 2;
+    editor.SetUserData(0, &first);
+    editor.SetUserData(1, &second);
+    editor.SetAnnotationRows({1, 0}, [](const auto&) {});
+    auto data = std::vector<void*>{};
+    editor.SetLineDecorator(1, [&](const auto& row) { data.emplace_back(row.userData); });
+    draw(editor);
+    ASSERT_EQ(data.size(), 2u);
+    EXPECT_EQ(data[0], &first);
+    EXPECT_EQ(data[1], &second);
 }
