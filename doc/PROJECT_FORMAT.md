@@ -11,8 +11,11 @@ to the project file's directory. Rendering passes also contain exactly four
 entries in `channels`. Source paths must be distinct from one another and
 from the project file. The default names are `image.glsl`, `common.glsl`,
 and `buffer-a.glsl` through `buffer-d.glsl`. Saving writes the source files
-alongside the project or at their specified relative paths. Save As copies
-sources to those paths relative to the new project directory.
+alongside the project or at their specified relative paths. Save As places
+independent sources in a directory named after the destination manifest with
+`.sources` appended, using the default shader names. It refuses an existing
+destination manifest or shader file. Individual file replacements are atomic;
+the complete multi-file save is not atomic.
 
 The optional `metadata` object has string fields `title`, `author`,
 `description`, and `createdDate`. Omitted fields default to empty strings.

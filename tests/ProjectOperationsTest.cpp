@@ -1,3 +1,4 @@
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -77,6 +78,154 @@ TEST(ProjectOperationsTest, SaveAsKeepsRelativeAssetTarget)
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "../pixel.ppm");
     app::openProject(session, dir / "new" / "copy.json", false);
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "../pixel.ppm");
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-isolation";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "custom");
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto& project = session.getProject();
+    project.image.source = "original image";
+    project.common = "original common";
+    project.sourceFiles[0] = "custom/../custom/image.glsl";
+    project.sourceFiles[1] = "custom/common.glsl";
+    for (std::size_t i = 0; i < project.buffers.size(); ++i)
+    {
+        project.buffers[i].emplace();
+        project.buffers[i]->source = "original buffer " + std::to_string(i);
+    }
+    const auto original = dir / "original.json";
+    const auto copy = dir / "copy.json";
+    session.save(original);
+    const auto before = session.getProject();
+    const auto readBytes = [](const fs::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    const auto manifestBytes = readBytes(original);
+    std::array<std::string, 6> sourceBytes;
+    for (std::size_t i = 0; i < sourceBytes.size(); ++i)
+        sourceBytes[i] = readBytes(dir / before.sourceFiles[i]);
+    session.getProject().image.source = "copy image";
+    session.save(copy);
+    session.getProject().common = "copy common";
+    session.save(copy);
+    std::vector<std::string> warnings;
+    const auto loadedOriginal = project::loadProject(original, warnings);
+    const auto loadedCopy = project::loadProject(copy, warnings);
+    EXPECT_EQ(loadedOriginal, before);
+    EXPECT_EQ(loadedCopy.image.source, "copy image");
+    ASSERT_TRUE(loadedCopy.common);
+    EXPECT_EQ(*loadedCopy.common, "copy common");
+    for (std::size_t i = 0; i < before.sourceFiles.size(); ++i)
+    {
+        EXPECT_NE(fs::weakly_canonical(original.parent_path() / before.sourceFiles[i]),
+                  fs::weakly_canonical(copy.parent_path() / loadedCopy.sourceFiles[i]));
+        EXPECT_EQ(readBytes(dir / before.sourceFiles[i]), sourceBytes[i]);
+    }
+    EXPECT_EQ(readBytes(original), manifestBytes);
+    fs::create_directories(dir / "another");
+    session.save(dir / "another" / "third.json");
+    session.getProject().image.source = "third image";
+    session.save(dir / "another" / "third.json");
+    EXPECT_EQ(project::loadProject(copy, warnings).image.source, "copy image");
+    EXPECT_EQ(project::loadProject(original, warnings), before);
+    EXPECT_EQ(project::loadProject(dir / "another" / "third.json", warnings).image.source, "third image");
+    EXPECT_EQ(readBytes(original), manifestBytes);
+    for (std::size_t i = 0; i < sourceBytes.size(); ++i)
+        EXPECT_EQ(readBytes(dir / before.sourceFiles[i]), sourceBytes[i]);
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SaveAsCollisionIsRejectedBeforeWriting)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-collision";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "copy.json.sources");
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    session.getProject().image.source = "original";
+    session.save(dir / "original.json");
+    session.getProject().image.source = "edited";
+    { std::ofstream(dir / "copy.json.sources" / "image.glsl") << "unrelated"; }
+    EXPECT_THROW(session.save(dir / "copy.json"), std::runtime_error);
+    EXPECT_EQ(session.getPath(), dir / "original.json");
+    EXPECT_TRUE(session.isDirty());
+    EXPECT_EQ(session.getProject().image.source, "edited");
+    EXPECT_FALSE(fs::exists(dir / "copy.json"));
+    std::ifstream file(dir / "copy.json.sources" / "image.glsl");
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(file), {}), "unrelated");
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SaveAsRejectsConflictingDirectoryAndSaveAcceptsPathAlias)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-parent";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    session.save(dir / "original.json");
+    session.getProject().image.source = "updated";
+    EXPECT_NO_THROW(session.save(dir / "." / "original.json"));
+    { std::ofstream(dir / "copy.json.sources") << "occupied"; }
+    session.getProject().image.source = "unsaved";
+    EXPECT_THROW(session.save(dir / "copy.json"), std::runtime_error);
+    EXPECT_TRUE(session.isDirty());
+    EXPECT_FALSE(fs::exists(dir / "copy.json"));
+    std::vector<std::string> warnings;
+    EXPECT_EQ(project::loadProject(dir / "original.json", warnings).image.source, "updated");
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SaveAsRejectsSymlinkedSourceDirectory)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-symlink";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    session.getProject().image.source = "original";
+    session.save(dir / "original.json");
+    std::error_code error;
+    fs::create_directory_symlink(dir, dir / "copy.json.sources", error);
+    if (error)
+    {
+        fs::remove_all(dir);
+        GTEST_SKIP() << "Directory symlinks unavailable: " << error.message();
+    }
+    session.getProject().image.source = "edited";
+    EXPECT_THROW(session.save(dir / "copy.json"), std::runtime_error);
+    EXPECT_TRUE(session.isDirty());
+    std::vector<std::string> warnings;
+    EXPECT_EQ(project::loadProject(dir / "original.json", warnings).image.source, "original");
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SavingThroughManifestSymlinkUsesCurrentProjectDirectory)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-save-manifest-symlink";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "alias");
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    session.save(dir / "original.json");
+    { std::ofstream(dir / "alias" / "image.glsl") << "unrelated"; }
+    std::error_code error;
+    fs::create_symlink(dir / "original.json", dir / "alias" / "link.json", error);
+    if (error)
+    {
+        fs::remove_all(dir);
+        GTEST_SKIP() << "Symlinks unavailable: " << error.message();
+    }
+    session.getProject().image.source = "updated";
+    session.save(dir / "alias" / "link.json");
+    EXPECT_EQ(session.getPath(), dir / "original.json");
+    EXPECT_TRUE(fs::is_symlink(dir / "alias" / "link.json"));
+    std::ifstream file(dir / "alias" / "image.glsl");
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(file), {}), "unrelated");
+    std::vector<std::string> warnings;
+    EXPECT_EQ(project::loadProject(dir / "original.json", warnings).image.source, "updated");
     fs::remove_all(dir);
 }
 

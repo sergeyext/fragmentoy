@@ -2,9 +2,11 @@
 #include <ctime>
 #include <filesystem>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -48,6 +50,52 @@ static std::string currentLocalDate()
     if (!local || std::strftime(date, sizeof(date), "%Y-%m-%d", local) == 0)
         throw std::runtime_error("Cannot determine the project creation date");
     return date;
+}
+
+static bool pathEntryExists(const std::filesystem::path& path)
+{
+    std::error_code error;
+    const auto status = std::filesystem::symlink_status(path, error);
+    if (error && error != std::errc::no_such_file_or_directory)
+        throw std::filesystem::filesystem_error("Cannot inspect destination", path, error);
+    return std::filesystem::exists(status) || std::filesystem::is_symlink(status);
+}
+
+static void prepareSaveAs(
+    project::Project& candidate,
+    const std::filesystem::path& oldPath,
+    const std::filesystem::path& newPath)
+{
+    if (pathEntryExists(newPath))
+        throw std::runtime_error("Save As destination already exists: " + newPath.string());
+    const auto directory = newPath.parent_path() / (newPath.filename().native() +
+                                                     std::filesystem::path(".sources").native());
+    if (pathEntryExists(directory) && !std::filesystem::is_directory(directory))
+        throw std::runtime_error("Save As shader directory is not a directory: " + directory.string());
+
+    const auto defaults = project::Project {}.sourceFiles;
+    const auto enabled = [&](const std::size_t index)
+    {
+        return index == 0 || (index == 1 ? candidate.common.has_value() : candidate.buffers[index - 2].has_value());
+    };
+    auto protectedPaths = std::set<std::filesystem::path> { std::filesystem::weakly_canonical(oldPath),
+                                                            std::filesystem::weakly_canonical(newPath) };
+    for (std::size_t i = 0; i < candidate.sourceFiles.size(); ++i)
+        if (enabled(i))
+            protectedPaths.insert(std::filesystem::weakly_canonical(oldPath.parent_path() /
+                                                                    project::utf8Path(candidate.sourceFiles[i])));
+    for (std::size_t i = 0; i < candidate.sourceFiles.size(); ++i)
+    {
+        const auto relative = std::filesystem::path(directory.filename()) / project::utf8Path(defaults[i]);
+        candidate.sourceFiles[i] = project::pathUtf8(relative);
+        if (!enabled(i))
+            continue;
+        const auto destination = newPath.parent_path() / relative;
+        if (pathEntryExists(destination) ||
+            !protectedPaths.insert(std::filesystem::weakly_canonical(destination)).second)
+            throw std::runtime_error("Save As shader destination already exists or aliases a project file: " +
+                                     destination.string());
+    }
 }
 
 ProjectSession::ProjectSession(const std::filesystem::path& resources) : assets(assets::channelAssets(resources))
@@ -148,11 +196,16 @@ void ProjectSession::save(const std::filesystem::path& filePath)
     auto candidate = project;
     if (candidate.metadata.createdDate.empty())
         candidate.metadata.createdDate = currentLocalDate();
-    if (!path.empty() && filePath != path)
+    const auto sameProject = !path.empty() &&
+                             std::filesystem::weakly_canonical(filePath) == std::filesystem::weakly_canonical(path);
+    if (!path.empty() && !sameProject)
+    {
         project::rebasePaths(candidate, path, filePath);
+        prepareSaveAs(candidate, path, filePath);
+    }
     auto candidateSaved = candidate;
-    auto candidatePath = filePath;
-    project::saveProject(filePath, candidate);
+    auto candidatePath = sameProject ? path : filePath;
+    project::saveProject(candidatePath, candidate);
     project = std::move(candidate);
     path = std::move(candidatePath);
     savedProject = std::move(candidateSaved);
