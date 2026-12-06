@@ -98,6 +98,12 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                 save(true);
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("MCP"))
+        {
+            if (ImGui::MenuItem("Enable get_app_image", nullptr, frame.appImageEnabled))
+                frame.setAppImageEnabled(!frame.appImageEnabled);
+            ImGui::EndMenu();
+        }
         ImGui::EndMenuBar();
     }
     if (showConfirm)
@@ -134,13 +140,13 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     }
     if (showError)
     {
-        ImGui::OpenPopup("Project error");
+        ImGui::OpenPopup("Application error");
         showError = false;
     }
     const float projectErrorWidth = std::max(1.0f, std::min(540.0f, viewport->WorkSize.x - horizontalMargin * 2));
     ImGui::SetNextWindowSizeConstraints({projectErrorWidth, 0}, {projectErrorWidth, viewport->WorkSize.y * 0.65f});
     ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
-    if (ImGui::BeginPopupModal("Project error", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    if (ImGui::BeginPopupModal("Application error", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::TextWrapped("%s", projectError.c_str());
         if (ImGui::Button("OK"))

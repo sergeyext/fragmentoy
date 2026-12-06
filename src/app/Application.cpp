@@ -86,6 +86,27 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         actions.showError = true;
         actions.projectErrorOpen = true;
     };
+    const auto setAppImageEnabled = [&](const bool enabled)
+    {
+        try
+        {
+            auto settings = settingsStorage.getSettings();
+            settings.appImageEnabled = enabled;
+            settingsStorage.save(settings);
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
+            return;
+        }
+        if (service)
+        {
+            const auto error = service->setAppImageEnabled(enabled);
+            if (!error.empty())
+                reportProjectError(std::runtime_error("Tool availability changed, but clients could not all be notified: "
+                    + error + ". Refresh or reconnect MCP clients."));
+        }
+    };
     const auto save = [&](const bool saveAs)
     {
         try
@@ -202,6 +223,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         .projectError = projectError,
         .actions = actions,
         .fullscreen = false,
+        .appImageEnabled = settingsStorage.getSettings().appImageEnabled,
         .paused = playback.getPaused(),
         .playbackFrame = playback.getFrame(),
         .compileFlashUntil = compileFlashUntil,
@@ -210,6 +232,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         .compilePending = compilePending,
         .toggleFullscreen = toggleFullscreen,
         .save = save,
+        .setAppImageEnabled = setAppImageEnabled,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },

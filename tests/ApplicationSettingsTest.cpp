@@ -79,3 +79,25 @@ TEST_F(ApplicationSettingsTest, WriteFailureLeavesStateUnchanged)
     EXPECT_THROW(storage.save({ true }), std::exception);
     EXPECT_FALSE(storage.getSettings().appImageEnabled);
 }
+
+TEST_F(ApplicationSettingsTest, InvalidFileRequiresRepairAndRestartBeforeSaving)
+{
+    const auto path = directory / "settings.json";
+    { std::ofstream file(path); file << "broken"; }
+    app::ApplicationSettingsStorage first(path);
+    ASSERT_FALSE(first.getError().empty());
+    try
+    {
+        first.save({ true });
+        FAIL() << "Saving an invalid settings file should fail";
+    }
+    catch (const std::exception& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("restart"), std::string::npos);
+    }
+    fs::remove(path);
+    app::ApplicationSettingsStorage restarted(path);
+    ASSERT_TRUE(restarted.getError().empty());
+    restarted.save({ true });
+    EXPECT_TRUE(app::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
+}

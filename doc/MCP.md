@@ -134,3 +134,21 @@ The readback occurs only for an accepted request, after ImGui drawing and before
 buffer swap; it does not request an extra frame or change playback. A minimized
 or unavailable framebuffer returns an error. Queued requests may expire or be
 cancelled, including if the tool is disabled before capture begins.
+
+The **MCP → Enable get_app_image** checkbox is next to File in the normal
+editor menu. It is off by default and can be changed even when the MCP server
+was not started. The checkbox changes tool availability immediately when the
+server is running; it does not start the server or change its token or port.
+The preference is application-wide and does not modify the open project or
+ImGui settings.
+
+The preference is saved on each change in `settings.json` as
+`{"version":1,"mcp":{"appImageEnabled":false}}` (with `true` when enabled).
+On Linux the path is `$XDG_CONFIG_HOME/fragmentoy/settings.json` when
+`XDG_CONFIG_HOME` is absolute, or `~/.config/fragmentoy/settings.json`
+otherwise. On Windows it is `%LOCALAPPDATA%/Fragmentoy/settings.json`.
+Missing settings default to disabled. Invalid or unsupported files are left
+untouched; repair or remove the file and restart Fragmentoy to enable saving.
+Save errors are displayed and the checkbox and runtime availability retain
+their previous values. If notification delivery fails after a successful
+change, refresh or reconnect affected MCP clients.

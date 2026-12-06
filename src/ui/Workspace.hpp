@@ -52,6 +52,7 @@ struct WorkspaceFrame
     const std::string& projectError;
     WorkspaceActions& actions;
     bool fullscreen;
+    const bool& appImageEnabled;
     const bool& paused;
     const render::ImageFrame& playbackFrame;
     const double& compileFlashUntil;
@@ -60,6 +61,7 @@ struct WorkspaceFrame
     bool& compilePending;
     bool& toggleFullscreen;
     std::function<bool(bool)> save;
+    std::function<void(bool)> setAppImageEnabled;
     std::function<unsigned(app::PreviewInput)> renderPreview;
     std::function<unsigned(const project::ProjectChannel&)> channelPreview;
     std::function<unsigned(std::size_t)> catalogPreview;

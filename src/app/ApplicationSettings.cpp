@@ -93,7 +93,7 @@ const std::string& ApplicationSettingsStorage::getError() const
 void ApplicationSettingsStorage::save(const ApplicationSettings& newSettings)
 {
     if (!error.empty())
-        throw std::runtime_error(error + "; resolve the file problem before saving");
+        throw std::runtime_error(error + "; repair or remove the file and restart Fragmentoy before saving");
     if (settings.appImageEnabled == newSettings.appImageEnabled)
         return;
     std::filesystem::create_directories(path.parent_path());
