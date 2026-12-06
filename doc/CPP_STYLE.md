@@ -13,6 +13,7 @@ specifications written for agents. Fragmentoy uses C++20.
 - Use Allman braces. Do not indent namespace contents.
 - Keep pointers and references attached to their types (`Type*`, `Type&`).
 - Prefer `using` over `typedef`.
+- Declare all C++ enumerations as `enum class`.
 - Do not write sprawling types with deeply nested templates. When a type can have a meaningful name, which is usually
   the case, introduce a `using` alias for it.
 - When a named type is used by more than one header, put its `using` alias in a small dedicated header. Do not require
@@ -37,6 +38,8 @@ specifications written for agents. Fragmentoy uses C++20.
   dependencies explicit and helps preserve correct incremental builds.
 - Define each class in its matching header (`Foo.hpp`). Initialize class constants in the class definition when
   possible, using `static constexpr` for compile-time constants.
+- Declare constructors callable with a single argument `explicit`, except for copy and move constructors or when
+  implicit conversion is an intentional part of the type's contract.
 - Define all member functions, including trivial ones, in the matching `Foo.cpp`. Keep a definition in the header
   when required by C++ or to preserve the declaration's semantics, such as a template definition that must be visible
   at the point of instantiation or a special member function that must be defaulted on its first declaration.
@@ -86,6 +89,7 @@ specifications written for agents. Fragmentoy uses C++20.
   extra cheap move; do not use this pattern for read-only input.
 - Declare local variables with `auto` almost always; use an explicit type only
   when it materially improves clarity or is required by the expression.
+- Use `std::ranges` algorithms wherever the standard library provides a suitable equivalent.
 - Prefer `emplace_back` over `push_back` when adding elements to a container.
 - Prefer `constexpr` for variables whose values can be evaluated at compile
   time.
