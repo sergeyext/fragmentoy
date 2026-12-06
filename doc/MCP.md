@@ -17,21 +17,51 @@ codex mcp add fragmentoy --url http://127.0.0.1:8765/mcp --bearer-token-env-var 
 
 Run the command in the environment where Codex is configured; the token itself is not stored in the command. Restart or start a Codex session with the environment variable set. Port overrides must match the URL. The endpoint accepts the configured IPv4 Host and rejects browser origins.
 
+## Projects and snapshots
+
+A native project is a version 3 JSON manifest and separate GLSL source files.
+Each enabled pass has a `sourceFile` path relative to the manifest directory.
+See [Project format](PROJECT_FORMAT.md) for the disk format.
+
+`get_project()` returns `path`, `dirty`, and `project`: a snapshot of the
+current in-memory authored state, including unsaved edits. It retains a version
+2 compatibility marker and inline `source`, while adding `sourceFile` for each
+enabled pass. This snapshot is an MCP response, not the native manifest; do not
+write it to disk as a project file. Absent optional passes are omitted. For an
+unnamed project, `path` is empty and the relative `sourceFile` values are
+planned paths, not evidence that files exist.
+
 ## Tools
 
 - `open_project(path, discard_unsaved=false)` opens an absolute native project path. Unsaved edits are refused unless discard is true. Opening does not imply successful shader compilation.
-- `reload_project(discard_unsaved=false)` reloads the current manifest and shader files. It requires a saved project and refuses unsaved edits unless discard is true. A failed reload preserves the current project; a successful reload does not imply successful shader compilation.
-- `save_project(path?)` saves to the current file, or to the supplied absolute path. An unnamed project requires a path.
-- `get_project()` returns an in-memory `project` snapshot, plus `path` and `dirty`. The snapshot retains the version 2 compatibility marker and inline `source`, and adds `sourceFile` for each enabled pass. It includes unsaved edits; the native on-disk format is version 3. An unnamed project's `path` is empty, and its `sourceFile` values are planned paths, not evidence that files exist.
+- `reload_project(discard_unsaved=false)` rereads the current manifest and shader files. It requires a named project and refuses unsaved edits unless discard is true. A failed reload preserves the current project.
+- `save_project(path?)` writes the in-memory state to the current file, or to the supplied absolute path. An unnamed project requires a path. Save As uses independent shader files in `<destination manifest name>.sources/`, even in the same directory. It refuses an existing destination manifest or conflicting destination shader files.
+- `get_project()` returns the in-memory snapshot described above.
 - `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, or `bufferA` through `bufferD` pass. It does not compile or save.
-- `compile()` returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. A shader error is a successful tool response with `success: false`; authored source and the last working preview remain available.
+- `compile()` compiles the current in-memory source and returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. It does not reread files. A shader error is a successful tool response with `success: false`; authored source remains available and a failed edit compile retains the last working preview.
 - `fragmentoy_status()` is a read-only connectivity check.
 
 Opening or reloading schedules a shader compilation; loading can succeed even when compilation fails.
 
 Project operations return `success`, `path` and `dirty`; invalid arguments, absent passes, dirty refusal, I/O errors and busy or shutting-down application state are tool errors. Requests wait up to five seconds; a cancelled or expired queued request will not run. If a request has already started when its wait ends, its outcome is unknown and it may complete.
 
-A typical session opens an absolute project path, reads `get_project`, replaces Image source with `set_shader_code`, calls `compile`, checks its result, and calls `save_project` after a successful edit. Use a separate Save As path if the original should be retained.
+## Editing workflows
+
+For MCP-based editing:
+
+1. Call `open_project` with `{"path": "/absolute/path/project.json"}` and inspect `get_project()`.
+2. Call `set_shader_code` with `{"pass": "image", "code": "void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }"}` to replace the full Image source.
+3. Call `compile()` and inspect `success` and diagnostics. Call `save_project()` when ready to persist the edit, or pass a new absolute `path` to save an independent copy.
+
+For an external editor:
+
+1. Open a named project and call `get_project()` to find the pass's `sourceFile`. Resolve it relative to the manifest directory and edit that GLSL file.
+2. Call `reload_project()` to import disk changes. If Fragmentoy has unsaved edits, the call fails until those edits are saved or the caller explicitly passes `{"discard_unsaved": true}`. Discarding removes the in-memory edits.
+3. Call `compile()` and inspect its result. Open and reload schedule compilation, but their successful responses report loading, not compilation success.
+
+Calling `compile()` alone does not import external edits. Saving stale in-memory
+state before reloading can overwrite external shader changes; reload first when
+those disk changes should be retained.
 
 ## Smoke check
 
