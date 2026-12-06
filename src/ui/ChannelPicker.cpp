@@ -15,8 +15,8 @@ namespace ui
 {
 static void drawChannelAssets(
     project::ProjectChannel& channel,
-    project::ChannelSource source,
-    std::span<const assets::ChannelAsset> assets,
+    const project::ChannelSource source,
+    const std::span<const assets::ChannelAsset> assets,
     const std::function<unsigned(std::size_t)>& catalogPreview,
     bool& compilePending)
 {

@@ -85,8 +85,7 @@ public:
     void drawFrame(WorkspaceFrame& frame);
 
 private:
-    std::array<int, 2> drawPreview(ImVec2 size, WorkspaceFrame& frame);
-    void drawPreviewColumn(WorkspaceFrame& frame, float columnWidth);
+    void drawPreviewColumn(const WorkspaceFrame& frame, float columnWidth) const;
     void drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, float horizontalMargin);
 
     project::Project& project;

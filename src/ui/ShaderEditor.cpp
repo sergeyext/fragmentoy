@@ -85,8 +85,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     const auto hasErrors = [&](const int tab)
     {
         const auto source = shaderSourceForTab(tab);
-        return std::any_of(frame.shaderDiagnostics.begin(), frame.shaderDiagnostics.end(),
-                           [source](const auto& item) { return item.source == source; });
+        return std::ranges::any_of(frame.shaderDiagnostics,
+                                   [source](const auto& item) { return item.source == source; });
     };
     const auto tabLabel = [&](const std::string& name, const int tab)
     {
@@ -232,7 +232,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             const auto bottom = top + row.size.y;
             if (left >= right)
                 return;
-            const auto textColor = IM_COL32(255, 245, 245, 255);
+            constexpr auto textColor = IM_COL32(255, 245, 245, 255);
             draw->AddRectFilled({left, top}, {right, bottom}, IM_COL32(165, 35, 42, 255));
             const auto textX = left + 4.0f;
             const auto ellipsisWidth = ImGui::CalcTextSize("...").x;
