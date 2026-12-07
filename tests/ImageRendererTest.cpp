@@ -384,6 +384,50 @@ void mainImage(out vec4 color, in vec2 p) {
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+TEST_F(ImageRendererTest, ReaddedGenerationsReplaceOnlyTheirHistoriesAfterSuccessfulCompile)
+{
+    ImageProject project;
+    for (int i = 0; i < 2; ++i)
+    {
+        project.buffers[i].emplace();
+        project.buffers[i]->channels[0].buffer = i;
+        project.buffers[i]->source = "void mainImage(out vec4 c,in vec2 p)"
+            "{c=vec4(texture(iChannel0,vec2(0.5)).r+0.125,0,0,1);}";
+    }
+    project.cubeA.emplace();
+    project.cubeA->channels[0].cubeA = true;
+    project.cubeA->source = "void mainCubemap(out vec4 c,in vec2 p,in vec3 o,in vec3 d)"
+        "{c=vec4(texture(iChannel0,d).r+0.125,0,0,1);}";
+    project.image.channels[0].buffer = 0;
+    project.image.channels[1].cubeA = true;
+    project.image.channels[2].buffer = 1;
+    project.image.source = "void mainImage(out vec4 c,in vec2 p)"
+        "{c=vec4(texture(iChannel0,vec2(0.5)).r,texture(iChannel1,vec3(1,0,0)).r,"
+        "texture(iChannel2,vec2(0.5)).r,1);}";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 32, 1);
+
+    // Simulate removing and re-adding A and Cube A without publishing an intermediate compile.
+    ++project.bufferGenerations[0];
+    ++project.cubeGeneration;
+    project.common = "invalid syntax";
+    EXPECT_FALSE(renderer.compile(project, error));
+    const auto retained = pixel(renderer);
+    EXPECT_NEAR(retained[0], 64, 1);
+    EXPECT_NEAR(retained[1], 64, 1);
+    EXPECT_NEAR(retained[2], 64, 1);
+
+    project.common.clear();
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    const auto replaced = pixel(renderer);
+    EXPECT_NEAR(replaced[0], 32, 1);
+    EXPECT_NEAR(replaced[1], 32, 1);
+    EXPECT_NEAR(replaced[2], 96, 1);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
 TEST_F(ImageRendererTest, FailedCommonCompilationPreservesAllPassesAndFeedback)
 {
     ImageRenderer renderer;

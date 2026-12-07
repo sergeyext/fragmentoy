@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <cxxmcp/protocol/tool.hpp>
 #include "app/ProjectOperations.hpp"
+#include "project/ProjectPaths.hpp"
 #include "app/ProjectSession.hpp"
 #include "project/ProjectFile.hpp"
 
@@ -639,4 +640,146 @@ TEST(ProjectOperationsTest, DefaultCubeSourceIsLoadedFromResource)
     EXPECT_NE(source.find("mainCubemap"), std::string::npos);
     app::ProjectSession session(FRAGMENTOY_RESOURCES);
     EXPECT_FALSE(session.getProject().cubeA);
+}
+
+TEST(ProjectOperationsTest, SharedPassAndChannelOperationsAreAtomic)
+{
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    EXPECT_EQ(app::listPasses(session.getProject()), (std::vector<std::string>{"image"}));
+    app::addPass(session.getProject(), "bufferA", "buffer", "cube");
+    app::addPass(session.getProject(), "cubeA", "buffer", "cube");
+    EXPECT_EQ(app::listPasses(session.getProject()),
+        (std::vector<std::string>{"bufferA", "cubeA", "image"}));
+    app::ChannelPatch patch;
+    patch.source = app::ChannelSourceValue{project::ChannelSource::Buffer, {}, {}, 0};
+    patch.repeat = false;
+    patch.anisotropy = 8;
+    EXPECT_TRUE(session.updateChannel("cubeA", 0, patch));
+    EXPECT_FALSE(session.updateChannel("cubeA", 0, patch));
+    patch.source = app::ChannelSourceValue{project::ChannelSource::CubeA, {}, {}, -1};
+    EXPECT_THROW(session.updateChannel("cubeA", 0, patch), std::runtime_error);
+    EXPECT_EQ(session.getProject().cubeA->channels[0].source, project::ChannelSource::Buffer);
+    app::removePass(session.getProject(), "bufferA");
+    EXPECT_EQ(session.getProject().cubeA->channels[0].source, project::ChannelSource::None);
+    EXPECT_EQ(session.getProject().cubeA->channels[0].sampler.anisotropy, 8);
+}
+
+TEST(ProjectOperationsTest, SharedOperationsValidateBeforeMutationAndPreservePreferences)
+{
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto& project = session.getProject();
+    EXPECT_THROW(app::addPass(project, "image", "b", "c"), std::runtime_error);
+    EXPECT_THROW(app::removePass(project, "image"), std::runtime_error);
+    EXPECT_THROW(app::removePass(project, "cubeA"), std::runtime_error);
+    EXPECT_THROW(app::getChannel(project, "common", 0), std::runtime_error);
+    EXPECT_THROW(app::getChannel(project, "image", 4), std::runtime_error);
+    app::addPass(project, "bufferA", "buffer-default", "cube-default");
+    app::addPass(project, "bufferB", "buffer-default", "cube-default");
+    app::addPass(project, "cubeA", "buffer-default", "cube-default");
+    EXPECT_EQ(project.buffers[0]->source, "buffer-default");
+    EXPECT_EQ(project.cubeA->source, "cube-default");
+    EXPECT_THROW(app::addPass(project, "bufferA", "", ""), std::runtime_error);
+    app::ChannelPatch patch;
+    patch.source = app::ChannelSourceValue {project::ChannelSource::Buffer, {}, {}, 1};
+    patch.filter = project::ProjectSampler::Filter::Mipmap;
+    patch.repeat = false;
+    patch.anisotropy = 16;
+    EXPECT_TRUE(session.updateChannel("bufferA", 0, patch));
+    const auto before = project;
+    const auto count = session.getAssets().size();
+    patch.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, "bad-id", {}, -1};
+    EXPECT_THROW(session.updateChannel("bufferA", 0, patch), std::runtime_error);
+    EXPECT_EQ(project, before);
+    EXPECT_EQ(session.getAssets().size(), count);
+    patch.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, {}, "missing.png", -1};
+    EXPECT_THROW(session.updateChannel("bufferA", 0, patch), std::runtime_error);
+    EXPECT_EQ(project, before);
+    patch.source = app::ChannelSourceValue {project::ChannelSource::CubeA, {}, {}, -1};
+    EXPECT_THROW(session.updateChannel("bufferA", 0, patch), std::runtime_error);
+    EXPECT_EQ(project, before);
+    app::ChannelPatch clear;
+    clear.source = app::ChannelSourceValue {};
+    EXPECT_TRUE(session.updateChannel("bufferA", 0, clear));
+    EXPECT_FALSE(session.updateChannel("bufferA", 0, clear));
+    EXPECT_EQ(project.buffers[0]->channels[0].sampler.anisotropy, 16);
+    EXPECT_FALSE(project.buffers[0]->channels[0].sampler.repeat);
+    app::ChannelPatch invalid;
+    invalid.anisotropy = 17;
+    EXPECT_THROW(session.updateChannel("bufferA", 0, invalid), std::runtime_error);
+    EXPECT_THROW(session.updateChannel("bufferA", 0, {}), std::runtime_error);
+    const auto generation = session.prepareRenderProject().bufferGenerations[1];
+    session.removePass("bufferB");
+    EXPECT_EQ(session.prepareRenderProject().bufferGenerations[1], generation + 1);
+    EXPECT_THROW(session.removePass("bufferB"), std::runtime_error);
+    EXPECT_EQ(session.prepareRenderProject().bufferGenerations[1], generation + 1);
+}
+
+TEST(ProjectOperationsTest, SharedChannelAssetsAndPartialUpdates)
+{
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto& project = session.getProject();
+    app::addPass(project, "bufferA", "b", "c");
+    app::addPass(project, "cubeA", "b", "c");
+    for (const auto source : {project::ChannelSource::Texture2D, project::ChannelSource::Cubemap,
+                              project::ChannelSource::Volume})
+    {
+        const auto kind = source == project::ChannelSource::Texture2D ? render::StaticMediaKind::Texture2D :
+            source == project::ChannelSource::Cubemap ? render::StaticMediaKind::Cubemap : render::StaticMediaKind::Volume;
+        const auto catalog = session.getCatalog();
+        const auto asset = std::ranges::find_if(catalog, [kind](const auto& item) { return item.kind == kind; });
+        ASSERT_NE(asset, catalog.end());
+        app::ChannelPatch patch;
+        patch.source = app::ChannelSourceValue {source, project::pathUtf8(asset->path.stem()), {}, -1};
+        patch.filter = project::ProjectSampler::Filter::Nearest;
+        patch.anisotropy = 4;
+        EXPECT_TRUE(session.updateChannel("image", 0, patch));
+        EXPECT_FALSE(session.updateChannel("image", 0, patch));
+        EXPECT_EQ(project.image.channels[0].source, source);
+    }
+    const auto before = project;
+    const auto count = session.getAssets().size();
+    app::ChannelPatch invalid;
+    const auto volume = std::ranges::find_if(session.getCatalog(), [](const auto& item)
+        { return item.kind == render::StaticMediaKind::Volume; });
+    ASSERT_NE(volume, session.getCatalog().end());
+    invalid.source = app::ChannelSourceValue {project::ChannelSource::Cubemap,
+        project::pathUtf8(volume->path.stem()), {}, -1};
+    EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
+    invalid.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, "id", "also.png", -1};
+    EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
+    invalid.source = app::ChannelSourceValue {project::ChannelSource::Keyboard, "id", {}, -1};
+    EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
+    EXPECT_EQ(project, before);
+    EXPECT_EQ(session.getAssets().size(), count);
+    const auto dir = fs::temp_directory_path() / "fragmentoy-channel-operation-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    session.save(dir / "project.json");
+    const auto texture = std::ranges::find_if(session.getCatalog(), [](const auto& item)
+        { return item.kind == render::StaticMediaKind::Texture2D; });
+    ASSERT_NE(texture, session.getCatalog().end());
+    fs::copy_file(texture->path, dir / "external.png");
+    app::ChannelPatch external;
+    external.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, {}, "external.png", -1};
+    EXPECT_TRUE(session.updateChannel("image", 0, external));
+    EXPECT_EQ(session.getAssets().size(), count + 1);
+    EXPECT_FALSE(session.updateChannel("image", 0, external));
+    const auto saved = project;
+    invalid.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, {}, "missing.png", -1};
+    EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
+    EXPECT_EQ(project, saved);
+    EXPECT_EQ(session.getAssets().size(), count + 1);
+    invalid.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, {}, "/absolute.png", -1};
+    EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
+    app::ChannelPatch keyboard;
+    keyboard.source = app::ChannelSourceValue {project::ChannelSource::Keyboard, {}, {}, -1};
+    EXPECT_TRUE(session.updateChannel("image", 0, keyboard));
+    EXPECT_EQ(project.image.channels[0].sampler.anisotropy, 4);
+    keyboard.repeat = false;
+    EXPECT_THROW(session.updateChannel("image", 0, keyboard), std::runtime_error);
+    app::ChannelPatch cube;
+    cube.source = app::ChannelSourceValue {project::ChannelSource::CubeA, {}, {}, -1};
+    EXPECT_TRUE(session.updateChannel("bufferA", 0, cube));
+    EXPECT_TRUE(session.updateChannel("cubeA", 0, cube));
+    fs::remove_all(dir);
 }

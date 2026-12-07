@@ -243,9 +243,40 @@ void ProjectSession::save(const std::filesystem::path& filePath)
     savedProject = std::move(candidateSaved);
 }
 
+bool ProjectSession::updateChannel(const std::string_view pass, const int index, const ChannelPatch& patch)
+{
+    auto& current = getChannel(project, pass, index);
+    auto candidate = makeChannelCandidate(project, current, patch);
+    if (candidate == current)
+        return false;
+    if (patch.source && (candidate.source == project::ChannelSource::Texture2D ||
+        candidate.source == project::ChannelSource::Cubemap || candidate.source == project::ChannelSource::Volume))
+    {
+        if (!candidate.assetPath.empty() && project::utf8Path(candidate.assetPath).is_absolute())
+            throw std::runtime_error("Asset path must be relative to the project");
+        const auto asset = assets::resolveChannelAsset(candidate, getCatalog(), path);
+        static_cast<void>(assets::decodeChannel(asset, candidate.flipY));
+        if (!candidate.assetPath.empty() && std::ranges::none_of(assets, [&](const auto& item)
+            { return item.path == asset.path && item.kind == asset.kind; }))
+            assets.push_back(asset);
+    }
+    current = std::move(candidate);
+    return true;
+}
+
+void ProjectSession::removePass(const std::string_view pass)
+{
+    app::removePass(project, pass);
+    if (pass == "cubeA") ++cubeGeneration;
+    else if (pass.size() == 7 && pass.substr(0, 6) == "buffer" && pass[6] >= 'A' && pass[6] <= 'D')
+        ++bufferGenerations[pass[6] - 'A'];
+}
+
 render::ImageProject ProjectSession::prepareRenderProject() const
 {
     auto rendered = render::ImageProject {};
+    rendered.bufferGenerations = bufferGenerations;
+    rendered.cubeGeneration = cubeGeneration;
     if (project.common)
         rendered.common = *project.common;
     const auto populate = [&](render::ImagePass& pass, const project::ProjectPass& authored)

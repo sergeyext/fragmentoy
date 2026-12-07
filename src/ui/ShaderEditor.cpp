@@ -134,7 +134,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             if (!project.common && ImGui::MenuItem("Common"))
             {
                 sourceChanged = true;
-                project.common.emplace();
+                app::addPass(project, "common", defaultBufferSource, defaultCubeSource);
                 editors[5].SetText("");
                 requestedTab = 5;
             }
@@ -144,8 +144,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 if (!project.buffers[i] && ImGui::MenuItem(label.c_str()))
                 {
                     sourceChanged = true;
-                    project.buffers[i].emplace();
-                    project.buffers[i]->source = defaultBufferSource;
+                    app::addPass(project, std::string("buffer") + char('A' + i), defaultBufferSource, defaultCubeSource);
                     editors[i + 1].SetText(project.buffers[i]->source);
                     requestedTab = i + 1;
                     compilePending = true;
@@ -154,8 +153,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             if (!project.cubeA && ImGui::MenuItem("Cube A"))
             {
                 sourceChanged = true;
-                project.cubeA.emplace();
-                project.cubeA->source = defaultCubeSource;
+                app::addPass(project, "cubeA", defaultBufferSource, defaultCubeSource);
                 editors[6].SetText(project.cubeA->source);
                 requestedTab = 6;
                 compilePending = true;
@@ -184,7 +182,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             if (!openTab)
             {
                 sourceChanged = true;
-                app::removeBuffer(project, i);
+                frame.removePass(std::string("buffer") + char('A' + i));
                 if (selected == i + 1)
                 {
                     selected = 0;
@@ -206,7 +204,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             if (!openTab)
             {
                 sourceChanged = true;
-                app::removeCubeA(project);
+                frame.removePass("cubeA");
                 if (selected == 6)
                 {
                     selected = 0;
@@ -228,7 +226,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             if (!openTab)
             {
                 sourceChanged = true;
-                project.common.reset();
+                frame.removePass("common");
                 if (selected == 5)
                 {
                     selected = 0;

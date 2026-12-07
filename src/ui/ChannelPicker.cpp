@@ -236,7 +236,8 @@ void drawChannelCards(
             ImGui::SameLine();
         ImGui::PushID(i);
         ImGui::BeginGroup();
-        auto& channel = channels[i];
+        auto channel = channels[i];
+        bool changed = false;
         const auto texture = channel.source == project::ChannelSource::CubeA ? 0 : frame.channelPreview(channel);
         const bool flipPreview = channel.source == project::ChannelSource::Buffer ||
                                  (channel.source == project::ChannelSource::Texture2D && !channel.flipY);
@@ -294,31 +295,31 @@ void drawChannelCards(
         if (beginChannelSettingsPopup())
         {
             ImGui::Text("iChannel%d", i);
-            if (channel.source != project::ChannelSource::None && channel.source != project::ChannelSource::Keyboard)
+            const auto applicable = app::samplerApplicability(channel.source);
+            if (applicable.filter)
             {
                 ImGui::SetNextItemWidth(100);
                 int filter = static_cast<int>(channel.sampler.filter);
                 if (ImGui::Combo("Filter", &filter, "Nearest\0Linear\0Mipmap\0"))
                 {
                     channel.sampler.filter = static_cast<project::ProjectSampler::Filter>(filter);
-                    frame.compilePending = true;
+                    changed = true;
                 }
-                if (channel.source != project::ChannelSource::Cubemap &&
-                    channel.source != project::ChannelSource::CubeA)
+                if (applicable.repeat)
                 {
                     ImGui::SameLine();
                     if (ImGui::Checkbox("Repeat", &channel.sampler.repeat))
-                        frame.compilePending = true;
+                        changed = true;
                 }
                 ImGui::SetNextItemWidth(100);
                 if (ImGui::SliderInt("Anisotropy", &channel.sampler.anisotropy, 1, 16, "%d",
                     ImGuiSliderFlags_AlwaysClamp))
-                    frame.compilePending = true;
+                    changed = true;
                 if (channel.source == project::ChannelSource::Texture2D)
                 {
                     ImGui::SameLine();
                     if (ImGui::Checkbox("Flip Y", &channel.flipY))
-                        frame.compilePending = true;
+                        changed = true;
                 }
             }
             drawChannelSourceTabs(channel,
@@ -326,7 +327,29 @@ void drawChannelCards(
                 consumerBuffer,
                 std::span(frame.assets).first(frame.catalogSize),
                 frame.catalogPreview,
-                frame.compilePending);
+                changed);
+            if (changed)
+            {
+                const auto& old = channels[i];
+                app::ChannelPatch patch;
+                if (channel.source != old.source || channel.assetId != old.assetId ||
+                    channel.assetPath != old.assetPath || channel.buffer != old.buffer)
+                    patch.source = app::ChannelSourceValue {channel.source, channel.assetId,
+                        channel.assetPath, channel.buffer};
+                if (channel.sampler.repeat != old.sampler.repeat) patch.repeat = channel.sampler.repeat;
+                if (channel.sampler.filter != old.sampler.filter) patch.filter = channel.sampler.filter;
+                if (channel.sampler.anisotropy != old.sampler.anisotropy)
+                    patch.anisotropy = channel.sampler.anisotropy;
+                const auto pass = consumerBuffer < 0 ? std::string("image") : consumerBuffer == 4 ?
+                    std::string("cubeA") : std::string("buffer") + char('A' + consumerBuffer);
+                if (patch.source || patch.repeat || patch.filter || patch.anisotropy)
+                    frame.compilePending |= frame.updateChannel(pass, i, patch);
+                if (channel.flipY != channels[i].flipY)
+                {
+                    channels[i].flipY = channel.flipY;
+                    frame.compilePending = true;
+                }
+            }
             ImGui::EndPopup();
         }
         ImGui::EndGroup();

@@ -55,6 +55,9 @@ struct ImageProject
     std::array<std::optional<ImagePass>, 4> buffers{};
     std::optional<ImagePass> cubeA;
     ImagePass image;
+    // Transient identities distinguish a re-added pass from its last published instance.
+    std::array<std::uint64_t, 4> bufferGenerations{};
+    std::uint64_t cubeGeneration = 0;
 };
 
 struct ImageFrame

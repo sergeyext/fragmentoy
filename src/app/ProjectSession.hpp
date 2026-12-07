@@ -10,6 +10,7 @@
 #include "assets/ChannelAssets.hpp"
 #include "project/Project.hpp"
 #include "render/ImageInputs.hpp"
+#include "app/ProjectOperations.hpp"
 
 
 namespace app
@@ -30,6 +31,8 @@ public:
     void create();
     void open(const std::filesystem::path& filePath);
     void save(const std::filesystem::path& filePath);
+    bool updateChannel(std::string_view pass, int index, const ChannelPatch& patch);
+    void removePass(std::string_view pass);
     [[nodiscard]] render::ImageProject prepareRenderProject() const;
 
 private:
@@ -39,6 +42,8 @@ private:
     std::filesystem::path path;
     std::vector<assets::ChannelAsset> assets;
     std::size_t catalogSize = 0;
+    std::array<std::uint64_t, 4> bufferGenerations {};
+    std::uint64_t cubeGeneration = 0;
 };
 
 std::string loadDefaultBufferSource(const std::filesystem::path& resources);

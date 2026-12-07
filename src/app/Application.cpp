@@ -235,6 +235,25 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },
+        .updateChannel = [&](const std::string_view pass, const int index, const ChannelPatch& patch)
+        {
+            try
+            {
+                const auto previousSize = session.getAssets().size();
+                const bool changed = session.updateChannel(pass, index, patch);
+                for (auto i = previousSize; i < session.getAssets().size(); ++i)
+                    session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
+                return changed;
+            }
+            catch (const std::exception& error)
+            {
+                projectError = error.what();
+                actions.showError = true;
+                actions.projectErrorOpen = true;
+                return false;
+            }
+        },
+        .removePass = [&](const std::string_view pass) { session.removePass(pass); },
         .restart = [&]
         {
             playback.restart(desktop.getTime());

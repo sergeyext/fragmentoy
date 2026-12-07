@@ -320,11 +320,15 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
     if (failed)
         return false;
     std::array<Buffer, 4> added{};
+    std::array<bool, 4> replaceBuffer{};
+    for (int i = 0; i < 4; ++i)
+        replaceBuffer[i] = !candidates[i].program || !passes[i].program ||
+            project.bufferGenerations[i] != bufferGenerations[i];
     if (targetWidth > 0)
     {
         for (int i = 0; i < 4; ++i)
         {
-            if (candidates[i].program && !passes[i].program && !createBuffer(targetWidth, targetHeight, added[i]))
+            if (candidates[i].program && replaceBuffer[i] && !createBuffer(targetWidth, targetHeight, added[i]))
             {
                 for (auto& buffer : added)
                     glDeleteTextures(2, buffer.textures.data());
@@ -334,21 +338,22 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
         }
     }
     Buffer addedCube;
-    if (candidates[5].program && !passes[5].program && !createCube(addedCube))
+    const bool replaceCube = !candidates[5].program || !passes[5].program || project.cubeGeneration != cubeGeneration;
+    if (candidates[5].program && replaceCube && !createCube(addedCube))
     {
         for (auto& buffer : added)
             glDeleteTextures(2, buffer.textures.data());
         error = "Cannot create Cube A targets";
         return false;
     }
-    if (!candidates[5].program || !passes[5].program)
+    if (replaceCube)
     {
         glDeleteTextures(2, cube.textures.data());
         cube = addedCube;
     }
     for (int i = 0; i < 4; ++i)
     {
-        if (!candidates[i].program || !passes[i].program)
+        if (replaceBuffer[i])
         {
             captureValid[i] = false;
             glDeleteTextures(2, buffers[i].textures.data());
@@ -359,6 +364,8 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
     {
         passes[i] = std::move(candidates[i]);
     }
+    bufferGenerations = project.bufferGenerations;
+    cubeGeneration = project.cubeGeneration;
     imageDirty = true;
     return true;
 }

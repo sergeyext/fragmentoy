@@ -11,6 +11,7 @@
 #include <imgui.h>
 
 #include "app/Playback.hpp"
+#include "app/ProjectOperations.hpp"
 #include "assets/ChannelAssets.hpp"
 #include "git/LineDiff.hpp"
 #include "project/Project.hpp"
@@ -78,6 +79,8 @@ struct WorkspaceFrame
     std::function<unsigned(app::PreviewInput)> renderPreview;
     std::function<unsigned(const project::ProjectChannel&)> channelPreview;
     std::function<unsigned(std::size_t)> catalogPreview;
+    std::function<bool(std::string_view, int, const app::ChannelPatch&)> updateChannel;
+    std::function<void(std::string_view)> removePass;
     std::function<void()> restart;
     std::function<void()> togglePause;
     std::function<double()> now;

@@ -82,6 +82,8 @@ private:
     std::array<Pass, 6> passes{};
     std::array<Buffer, 4> buffers{};
     Buffer cube;
+    std::array<std::uint64_t, 4> bufferGenerations{};
+    std::uint64_t cubeGeneration = 0;
     unsigned vao = 0, framebuffer = 0, imageOutput = 0, fallback = 0, keyboardTexture = 0;
     unsigned captureReadFramebuffer = 0, captureDrawFramebuffer = 0, captureTexture = 0;
     int captureWidth = 0, captureHeight = 0;
