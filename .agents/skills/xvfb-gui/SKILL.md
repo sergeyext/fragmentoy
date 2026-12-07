@@ -13,6 +13,7 @@ Follow the task's constraints and the project's `AGENTS.md`. Use this workflow w
 - Start a dedicated Xvfb with GLX and a screen large enough for the test. Use `-displayfd` or otherwise choose a free display; do not connect to or stop an existing server. Disable TCP listening. Ensure the server actually started before running a test, and terminate and reap only processes started for the test, even on failure.
 - Set `DISPLAY` for the test and unset `WAYLAND_DISPLAY` for the test process so GLFW uses the isolated X11 server. Use a temporary absolute `XDG_CONFIG_HOME`, temporary projects and a disposable MCP token/port when applicable. The application-image smoke test already sets its own isolated configuration and token.
 - Sandbox restrictions may prevent X socket creation or localhost access. Inspect the actual error and use the available approval mechanism when appropriate; never treat failed display or network setup as an application failure without further evidence.
+- The regular CTest suite also contains MCP tests that bind localhost, even when no GUI test is selected. Check whether the execution environment permits local sockets before the run; if sandbox restrictions block binding, rerun the affected tests with the available approval mechanism and report both outcomes.
 
 From the repository root, an example for the existing capture test is:
 
