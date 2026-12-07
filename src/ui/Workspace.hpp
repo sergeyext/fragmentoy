@@ -16,6 +16,7 @@
 #include "project/Project.hpp"
 #include "render/ImageInputs.hpp"
 #include "render/ShaderDiagnostic.hpp"
+#include "ui/ChannelDrag.hpp"
 
 
 namespace ui
@@ -59,6 +60,7 @@ struct WorkspaceFrame
     const std::string& projectError;
     WorkspaceActions& actions;
     bool fullscreen;
+    bool focused;
     McpStatus mcpStatus;
     int mcpPort;
     const bool& appImageEnabled;
@@ -89,12 +91,6 @@ struct WorkspaceShortcuts
 
 WorkspaceShortcuts getWorkspaceShortcuts();
 
-enum class ChannelDock
-{
-    Left,
-    Right
-};
-
 ImVec2 channelCardSize(float width);
 float channelPanelHeight(float width);
 
@@ -122,6 +118,9 @@ private:
     int requestedTab = -1;
     float previewFraction = 0.5f;
     ChannelDock channelDock = ChannelDock::Right;
+    ChannelDrag channelDrag;
+    bool channelDragStarted = false;
+    std::array<ImVec2, 2> channelSlots {};
     bool sourceChanged = false;
     bool markersRemapped = false;
 };

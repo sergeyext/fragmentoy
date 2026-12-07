@@ -159,8 +159,10 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::EndPopup();
     }
     const auto available = ImGui::GetContentRegionAvail();
+    channelDragStarted = false;
     if (fullscreen)
     {
+        advanceChannelDrag(channelDrag, false, ImGui::IsMouseDown(ImGuiMouseButton_Left), true, std::nullopt);
         const float previewWidth = std::max(0.0f, std::min(available.x, available.y * 16.0f / 9.0f));
         const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
         const auto origin = ImGui::GetCursorScreenPos();
@@ -206,8 +208,37 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
             {splitterPos.x + actualGap * 0.5f, splitterPos.y + contentAvailable.y}, splitterColor);
         ImGui::SameLine(0, 0);
         drawEditorColumn(frame, viewport, horizontalMargin, editorWidth, false);
+        const auto mouse = ImGui::GetIO().MousePos;
+        const auto insideY = mouse.y >= columnOrigin.y && mouse.y < columnOrigin.y + contentAvailable.y;
+        const auto insideLeft = insideY && mouse.x >= columnOrigin.x && mouse.x < columnOrigin.x + previewWidth;
+        const auto editorX = columnOrigin.x + previewWidth + actualGap;
+        const auto insideRight = insideY && mouse.x >= editorX && mouse.x < editorX + editorWidth;
+        const auto popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        const auto cancel = !frame.focused || selected == 5 || popupOpen || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        const auto target = insideLeft ? std::optional{ChannelDock::Left} :
+            insideRight ? std::optional{ChannelDock::Right} : std::nullopt;
+        const auto moved = advanceChannelDrag(channelDrag, channelDragStarted,
+            ImGui::IsMouseDown(ImGuiMouseButton_Left), cancel, target);
+        if (channelDrag.active && target && !cancel)
+        {
+            const auto left = *target == ChannelDock::Left;
+            const auto x = left ? columnOrigin.x : editorX;
+            const auto width = left ? previewWidth : editorWidth;
+            const auto y = std::clamp(channelSlots[left ? 0 : 1].y, columnOrigin.y,
+                columnOrigin.y + contentAvailable.y - 1.0f);
+            auto* draw = ImGui::GetForegroundDrawList();
+            assert(draw != nullptr);
+            const auto color = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
+            draw->AddRect({x, columnOrigin.y}, {x + width, columnOrigin.y + contentAvailable.y}, color, 0.0f, 0, 2.0f);
+            draw->AddLine({x + 3.0f, y}, {x + width - 3.0f, y}, color, 3.0f);
+        }
+        // Both columns have finished drawing before a drop changes the host.
+        if (moved)
+            channelDock = *moved;
         ImGui::EndChild();
     }
+    else
+        advanceChannelDrag(channelDrag, false, ImGui::IsMouseDown(ImGuiMouseButton_Left), true, std::nullopt);
     if (statusHeight >= 1.0f && available.x >= 1.0f)
     {
         ImGui::SetCursorScreenPos({contentOrigin.x, contentOrigin.y + available.y - statusHeight});
@@ -344,13 +375,22 @@ ImVec2 channelCardSize(const float width)
 float channelPanelHeight(const float width)
 {
     const auto& style = ImGui::GetStyle();
-    return channelLayout(width, style.ItemSpacing.x, style.ItemSpacing.y, ImGui::GetTextLineHeight()).panelHeight;
+    return channelLayout(width, style.ItemSpacing.x, style.ItemSpacing.y, ImGui::GetTextLineHeight()).panelHeight +
+        ImGui::GetFrameHeight() * 0.5f + style.ItemSpacing.y;
 }
 
 void Workspace::drawChannelPanel(const WorkspaceFrame& frame)
 {
     if (selected == 5)
         return;
+    const auto handleHeight = ImGui::GetFrameHeight() * 0.5f;
+    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.6f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {ImGui::GetStyle().FramePadding.x, 0.0f});
+    ImGui::Button("<===========>", {0, handleHeight});
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+    ImGui::SetItemTooltip("Drag channels to the other column");
+    channelDragStarted = ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
     auto& pass = selected == 0 ? project.image : *project.buffers[selected - 1];
     drawChannelCards(pass.channels, project, selected - 1, frame, channelCardSize(ImGui::GetContentRegionAvail().x));
 }
@@ -397,6 +437,7 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     ImGui::TextUnformatted(
         project.metadata.createdDate.empty() ? "Not saved yet" : project.metadata.createdDate.c_str());
     editMetadataField("Description", "Add description", project.metadata.description, true);
+    channelSlots[0] = ImGui::GetCursorScreenPos();
     if (channelDock == ChannelDock::Left)
         drawChannelPanel(frame);
     ImGui::EndChild();

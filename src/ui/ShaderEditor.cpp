@@ -368,6 +368,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         ImGui::PopTextWrapPos();
         ImGui::EndPopup();
     }
+    channelSlots[1] = ImGui::GetCursorScreenPos();
     if (channelDock == ChannelDock::Right)
         drawChannelPanel(frame);
     ImGui::EndChild();
