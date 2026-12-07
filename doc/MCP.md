@@ -73,6 +73,17 @@ python3 tests/mcp_smoke.py cmake-build-debug/fragmentoy
 
 The script starts a disposable GUI instance with a temporary token and port, uses temporary project files, exercises authentication and the editing workflow, and terminates the instance. It is a small HTTP protocol smoke client; it does not replace the CTest suite, visual editor checks, or checks with an actual MCP SDK client. Its process termination does not test graceful window-close shutdown.
 
+For the application framebuffer and menu, run the following on a dedicated X11
+display with a working OpenGL context and the X11 and XTest libraries available:
+
+```sh
+DISPLAY=:97 python3 tests/mcp_app_image_smoke.py cmake-build-debug/fragmentoy
+```
+
+Start the display separately, for example with Xvfb. The test sends real mouse
+input, so do not run it on a desktop in use. It isolates application settings
+and checks the menu, modal capture, resizing, pause and restart.
+
 ## Verification record
 
 On Linux, the commands below passed with a desktop and GL context available:
