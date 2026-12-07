@@ -322,8 +322,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 compilePending = false;
                 shortcutCompilePending = false;
                 result.value = diagnostic;
-                constexpr std::array<const char*, 6> names {
-                    "image", "bufferA", "bufferB", "bufferC", "bufferD", "common"};
+                constexpr std::array<const char*, 7> names {
+                    "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA"};
                 for (const auto& item : shaderDiagnostics)
                     result.diagnostics.push_back(
                         {names[static_cast<std::size_t>(item.source)], item.line, item.column, item.message});

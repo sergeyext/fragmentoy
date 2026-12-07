@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 
 namespace render
@@ -13,7 +14,8 @@ enum class ShaderSource
     BufferB,
     BufferC,
     BufferD,
-    Common
+    Common,
+    CubeA
 };
 
 struct ShaderDiagnostic
@@ -23,4 +25,11 @@ struct ShaderDiagnostic
     std::string message;
     std::size_t column = 0;
 };
+
+void appendShaderDiagnostics(
+    const std::string& log,
+    ShaderSource passSource,
+    const std::string& common,
+    const std::string& pass,
+    std::vector<ShaderDiagnostic>& diagnostics);
 } // namespace render

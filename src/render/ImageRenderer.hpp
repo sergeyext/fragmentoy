@@ -51,7 +51,8 @@ private:
         unsigned program = 0;
         std::array<unsigned, 4> textures{}, samplers{};
         std::array<unsigned, 4> targets{};
-        std::array<bool, 4> mipmaps{}, keyboards{};
+        std::array<bool, 4> mipmaps{}, keyboards{}, cubes{};
+        std::string faceUniform;
         std::array<int, 4> widths{}, heights{}, depths{}, buffers{{-1, -1, -1, -1}};
         void release();
     };
@@ -74,11 +75,13 @@ private:
         std::vector<ShaderDiagnostic>* diagnostics);
 
     bool createBuffer(int width, int height, Buffer& buffer) const;
+    bool createCube(Buffer& cube) const;
     bool resize(int width, int height);
     void clearBuffers();
-    void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame);
-    std::array<Pass, 5> passes{};
+    void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame, int face = -1);
+    std::array<Pass, 6> passes{};
     std::array<Buffer, 4> buffers{};
+    Buffer cube;
     unsigned vao = 0, framebuffer = 0, imageOutput = 0, fallback = 0, keyboardTexture = 0;
     unsigned captureReadFramebuffer = 0, captureDrawFramebuffer = 0, captureTexture = 0;
     int captureWidth = 0, captureHeight = 0;

@@ -16,6 +16,8 @@
 namespace render
 {
 
+static constexpr int CubeSize = 1024;
+
 struct ChannelType
 {
     const char* sampler;
@@ -25,6 +27,8 @@ struct ChannelType
 
 static ChannelType channelType(const ImageChannel& channel)
 {
+    if (channel.cubeA)
+        return { "samplerCube", GL_SAMPLER_CUBE, GL_TEXTURE_CUBE_MAP };
     if (channel.buffer < 0 && !channel.keyboard && channel.width != 0)
     {
         switch (channel.kind)
@@ -52,7 +56,7 @@ static ChannelType channelType(const ImageChannel& channel)
     };
 }
 
-static void appendDiagnostics(
+void appendShaderDiagnostics(
     const std::string& log,
     const ShaderSource passSource,
     const std::string& common,
@@ -91,7 +95,21 @@ static void appendDiagnostics(
         }
         auto message = line.substr(static_cast<std::size_t>(match.length()));
         if (sourceResult.ec != std::errc{} || lineResult.ec != std::errc{} || sourceLine == 0 ||
-            (sourceId != 1 && sourceId != 2) || std::regex_search(message, warning))
+            std::regex_search(message, warning))
+            continue;
+        if (sourceId == 3 && passSource == ShaderSource::CubeA)
+        {
+            // A parser may discover an unfinished authored statement at the wrapper boundary.
+            // The wrapper's line is not an authored location, so identify the approximation.
+            const auto last = pass.find_last_not_of(" \t\r\n");
+            if (last == std::string::npos)
+                continue;
+            const auto lineNumber = static_cast<std::size_t>(std::count(pass.begin(), pass.begin() + last, '\n')) + 1;
+            diagnostics.emplace_back(passSource, lineNumber,
+                "Generated wrapper error (approximate location): " + message, 0);
+            continue;
+        }
+        if (sourceId != 1 && sourceId != 2)
             continue;
         const auto& authored = sourceId == 1 ? common : pass;
         const auto lineCount = static_cast<std::size_t>(std::ranges::count(authored, '\n')) + 1;
@@ -153,6 +171,7 @@ ImageRenderer::~ImageRenderer()
     glDeleteFramebuffers(1, &captureDrawFramebuffer);
     for (auto& buffer : buffers)
         glDeleteTextures(2, buffer.textures.data());
+    glDeleteTextures(2, cube.textures.data());
     glDeleteTextures(1, &keyboardTexture);
     glDeleteTextures(1, &fallback);
     glDeleteTextures(1, &imageOutput);
@@ -181,6 +200,8 @@ ImageRenderer::Pass& ImageRenderer::Pass::operator=(Pass&& other) noexcept
         targets = other.targets;
         mipmaps = other.mipmaps;
         keyboards = other.keyboards;
+        cubes = other.cubes;
+        faceUniform = std::move(other.faceUniform);
         widths = other.widths;
         heights = other.heights;
         depths = other.depths;
@@ -215,17 +236,21 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
     error.clear();
     if (diagnostics != nullptr)
         diagnostics->clear();
-    const auto hasCubeInput = [](const ImagePass& pass)
+    const auto validInputs = [&](const ImagePass& pass)
     {
-        return std::ranges::any_of(pass.channels, [](const ImageChannel& channel) { return channel.cubeA; });
+        return std::ranges::all_of(pass.channels, [&](const ImageChannel& channel)
+        {
+            return !channel.cubeA || (project.cubeA && channel.buffer < 0 && !channel.keyboard &&
+                                      channel.width == 0 && channel.height == 0);
+        });
     };
-    if (project.cubeA || hasCubeInput(project.image) ||
-        std::ranges::any_of(project.buffers, [&](const auto& pass) { return pass && hasCubeInput(*pass); }))
+    if (!validInputs(project.image) || (project.cubeA && !validInputs(*project.cubeA)) ||
+        std::ranges::any_of(project.buffers, [&](const auto& pass) { return pass && !validInputs(*pass); }))
     {
-        error = "Cube A rendering is not supported yet";
+        error = "Invalid Cube A channel reference";
         return false;
     }
-    std::array<Pass, 5> candidates{};
+    std::array<Pass, 6> candidates{};
     struct VertexShader
     {
         unsigned id;
@@ -243,14 +268,17 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
         return false;
     }
     bool failed = false;
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
     {
-        const ImagePass* pass = i == 4 ? &project.image : project.buffers[i] ? &*project.buffers[i] : nullptr;
+        const ImagePass* pass = i == 4 ? &project.image : i == 5 ?
+            (project.cubeA ? &*project.cubeA : nullptr) : project.buffers[i] ? &*project.buffers[i] : nullptr;
         if (!pass)
             continue;
-        const auto name = i == 4 ? std::string("Image") : std::string("Buffer ") + char('A' + i);
+        const auto name = i == 4 ? std::string("Image") : i == 5 ? std::string("Cube A") :
+            std::string("Buffer ") + char('A' + i);
         auto passError = std::string{};
-        const auto passSource = i == 4 ? ShaderSource::Image : static_cast<ShaderSource>(i + 1);
+        const auto passSource = i == 4 ? ShaderSource::Image : i == 5 ? ShaderSource::CubeA :
+            static_cast<ShaderSource>(i + 1);
         std::vector<ShaderDiagnostic> passDiagnostics;
         auto* output = diagnostics != nullptr ? &passDiagnostics : nullptr;
         if (!compilePass(project.common, *pass, name, vertex.id, candidates[i], passError, passSource, output))
@@ -305,6 +333,19 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
             }
         }
     }
+    Buffer addedCube;
+    if (candidates[5].program && !passes[5].program && !createCube(addedCube))
+    {
+        for (auto& buffer : added)
+            glDeleteTextures(2, buffer.textures.data());
+        error = "Cannot create Cube A targets";
+        return false;
+    }
+    if (!candidates[5].program || !passes[5].program)
+    {
+        glDeleteTextures(2, cube.textures.data());
+        cube = addedCube;
+    }
     for (int i = 0; i < 4; ++i)
     {
         if (!candidates[i].program || !passes[i].program)
@@ -314,7 +355,7 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
             buffers[i] = added[i];
         }
     }
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
     {
         passes[i] = std::move(candidates[i]);
     }
@@ -390,14 +431,31 @@ bool ImageRenderer::compilePass(
     for (int i = 0; i < 4; ++i)
         frag += std::string("uniform ") + channelType(channels[i]).sampler +
                 " iChannel" + std::to_string(i) + ";\n";
-    frag += "#line 1 1\n" + common + "\n#line 1 2\n" + source +
-            "\n#line 1 3\nout vec4 outputColor; void main(){ "
-            "mainImage(outputColor, gl_FragCoord.xy); }\n";
+    std::string faceUniform;
+    if (passSource == ShaderSource::CubeA)
+    {
+        faceUniform = "fragmentoyCubeFace";
+        while (common.find(faceUniform) != std::string::npos || source.find(faceUniform) != std::string::npos)
+            faceUniform += "_";
+        frag += "uniform int " + faceUniform + ";\n";
+    }
+    frag += "#line 1 1\n" + common + "\n#line 1 2\n" + source + "\n#line 1 3\n";
+    if (passSource == ShaderSource::CubeA)
+        frag += "out vec4 outputColor; void main(){ vec2 uv=2.0*gl_FragCoord.xy/1024.0-1.0; "
+                "vec3 d; if (" + faceUniform + "==0) d=vec3(1,-uv.y,-uv.x); "
+                "else if (" + faceUniform + "==1) d=vec3(-1,-uv.y,uv.x); "
+                "else if (" + faceUniform + "==2) d=vec3(uv.x,1,uv.y); "
+                "else if (" + faceUniform + "==3) d=vec3(uv.x,-1,-uv.y); "
+                "else if (" + faceUniform + "==4) d=vec3(uv.x,-uv.y,1); "
+                "else d=vec3(-uv.x,-uv.y,-1); "
+                "mainCubemap(outputColor,gl_FragCoord.xy,vec3(0),normalize(d)); }\n";
+    else
+        frag += "out vec4 outputColor; void main(){ mainImage(outputColor, gl_FragCoord.xy); }\n";
     auto fs = shader(GL_FRAGMENT_SHADER, frag, error);
     if (!fs)
     {
         if (diagnostics != nullptr)
-            appendDiagnostics(error, passSource, common, source, *diagnostics);
+            appendShaderDiagnostics(error, passSource, common, source, *diagnostics);
         error = name + " (source 1: Common, source 2: " + name + "): " + error;
         return false;
     }
@@ -551,7 +609,7 @@ bool ImageRenderer::compilePass(
     for (int i = 0; i < 4; ++i)
     {
         const auto& c = channels[i];
-        const bool bound = c.buffer >= 0 || c.width > 0 || c.keyboard;
+        const bool bound = c.buffer >= 0 || c.width > 0 || c.keyboard || c.cubeA;
         glSamplerParameteri(samplers[i],
                             GL_TEXTURE_MIN_FILTER,
                             !bound || c.keyboard || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST
@@ -560,7 +618,7 @@ bool ImageRenderer::compilePass(
         glSamplerParameteri(samplers[i],
                             GL_TEXTURE_MAG_FILTER,
                             !bound || c.keyboard || c.filter == ImageChannel::Filter::Nearest ? GL_NEAREST : GL_LINEAR);
-        const auto wrap = bound && !c.keyboard && c.kind != StaticMediaKind::Cubemap && c.repeat
+        const auto wrap = bound && !c.keyboard && c.kind != StaticMediaKind::Cubemap && !c.cubeA && c.repeat
             ? GL_REPEAT : GL_CLAMP_TO_EDGE;
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T, wrap);
@@ -577,12 +635,14 @@ bool ImageRenderer::compilePass(
         glDeleteProgram(candidate);
         return false;
     }
+    result.faceUniform = std::move(faceUniform);
     result.program = candidate;
     result.textures = uploaded;
     result.samplers = samplers;
     for (int i = 0; i < 4; ++i)
     {
         result.keyboards[i] = channels[i].keyboard;
+        result.cubes[i] = channels[i].cubeA;
         result.targets[i] = channelType(channels[i]).target;
         result.mipmaps[i] = channels[i].filter == ImageChannel::Filter::Mipmap;
         result.widths[i] = channels[i].keyboard ? KeyboardWidth : channels[i].width;
@@ -628,6 +688,54 @@ bool ImageRenderer::createBuffer(const int width, const int height, Buffer& buff
     return valid;
 }
 
+bool ImageRenderer::createCube(Buffer& result) const
+{
+    GLint limit = 0, unpackBuffer = 0;
+    glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &limit);
+    if (limit < CubeSize)
+        return false;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    while (glGetError() != GL_NO_ERROR) {}
+    glGenTextures(2, result.textures.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    constexpr float zero[] = {0, 0, 0, 0};
+    bool valid = true;
+    for (const auto texture : result.textures)
+    {
+        glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        for (int face = 0; face < 6; ++face)
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_RGBA16F,
+                CubeSize, CubeSize, 0, GL_RGBA, GL_FLOAT, nullptr);
+        for (int face = 0; face < 6; ++face)
+        {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, texture, 0);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            {
+                valid = false;
+                break;
+            }
+            glClearBufferfv(GL_COLOR, 0, zero);
+        }
+        if (!valid)
+            break;
+    }
+    valid = glGetError() == GL_NO_ERROR && valid;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
+    if (!valid)
+    {
+        glDeleteTextures(2, result.textures.data());
+        result = {};
+    }
+    return valid;
+}
+
 bool ImageRenderer::resize(const int width, const int height)
 {
     int maxSize = 0;
@@ -668,7 +776,6 @@ bool ImageRenderer::resize(const int width, const int height)
     targetWidth = width;
     targetHeight = height;
     captureValid.fill(false);
-    resetPending = false;
     imageDirty = true;
     return true;
 }
@@ -691,14 +798,29 @@ void ImageRenderer::clearBuffers()
             glClearBufferfv(GL_COLOR, 0, zero);
         }
     }
+    if (cube.textures[0])
+    {
+        cube.current = 0;
+        cube.mipDirty = {true, true};
+        for (const auto texture : cube.textures)
+            for (int face = 0; face < 6; ++face)
+            {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                    GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, texture, 0);
+                glClearBufferfv(GL_COLOR, 0, zero);
+            }
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame& frame)
+void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame& frame, const int face)
 {
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
-    glViewport(0, 0, targetWidth, targetHeight);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+        face < 0 ? GL_TEXTURE_2D : GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, target, 0);
+    const int width = face < 0 ? targetWidth : CubeSize;
+    const int height = face < 0 ? targetHeight : CubeSize;
+    glViewport(0, 0, width, height);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_SCISSOR_TEST);
@@ -710,7 +832,9 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     glUseProgram(pass.program);
     glBindVertexArray(vao);
     auto loc = [&pass](const char* name) { return glGetUniformLocation(pass.program, name); };
-    glUniform3f(loc("iResolution"), targetWidth, targetHeight, 1);
+    glUniform3f(loc("iResolution"), width, height, 1);
+    if (face >= 0)
+        glUniform1i(loc(pass.faceUniform.c_str()), face);
     glUniform1f(loc("iTime"), frame.time);
     glUniform1f(loc("iTimeDelta"), frame.delta);
     glUniform1f(loc("iFrameRate"), frame.rate);
@@ -724,13 +848,15 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     {
         const int source = pass.buffers[i];
         const bool activeBuffer = source >= 0 && passes[source].program;
-        const unsigned texture = activeBuffer        ? buffers[source].textures[buffers[source].current]
+        const unsigned texture = pass.cubes[i] ? cube.textures[cube.current]
+                                 : activeBuffer        ? buffers[source].textures[buffers[source].current]
                                  : source >= 0       ? fallback
                                  : pass.keyboards[i] ? keyboardTexture
                                  : pass.textures[i] ? pass.textures[i]
                                                     : fallback;
         glActiveTexture(GL_TEXTURE0 + i);
-        const auto textureTarget = source < 0 && pass.textures[i] ? pass.targets[i] : GL_TEXTURE_2D;
+        const auto textureTarget = pass.cubes[i] ? GL_TEXTURE_CUBE_MAP :
+            source < 0 && pass.textures[i] ? pass.targets[i] : GL_TEXTURE_2D;
         glBindTexture(textureTarget, texture);
         if (activeBuffer && pass.mipmaps[i])
         {
@@ -741,13 +867,21 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
                 buffer.mipDirty[buffer.current] = false;
             }
         }
+        if (pass.cubes[i] && pass.mipmaps[i] && cube.mipDirty[cube.current])
+        {
+            glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+            cube.mipDirty[cube.current] = false;
+        }
         glBindSampler(i, source >= 0 && !activeBuffer ? 0 : pass.samplers[i]);
         glUniform1i(loc(("iChannel" + std::to_string(i)).c_str()), i);
-        const int width = activeBuffer ? targetWidth : source >= 0 ? 0 : pass.widths[i];
-        const int height = activeBuffer ? targetHeight : source >= 0 ? 0 : pass.heights[i];
-        resolutions[3 * i] = static_cast<float>(width);
-        resolutions[3 * i + 1] = static_cast<float>(height);
-        resolutions[3 * i + 2] = width ? static_cast<float>(activeBuffer ? 1 : pass.depths[i]) : 0.0f;
+        const int channelWidth = pass.cubes[i] ? CubeSize :
+            activeBuffer ? targetWidth : source >= 0 ? 0 : pass.widths[i];
+        const int channelHeight = pass.cubes[i] ? CubeSize :
+            activeBuffer ? targetHeight : source >= 0 ? 0 : pass.heights[i];
+        resolutions[3 * i] = static_cast<float>(channelWidth);
+        resolutions[3 * i + 1] = static_cast<float>(channelHeight);
+        resolutions[3 * i + 2] = channelWidth ?
+            static_cast<float>(activeBuffer || pass.cubes[i] ? 1 : pass.depths[i]) : 0.0f;
     }
     glUniform3fv(loc("iChannelResolution[0]"), 4, resolutions);
     glUniform1fv(loc("iChannelTime[0]"), 4, times);
@@ -801,6 +935,14 @@ bool ImageRenderer::render(const int width, const int height, const ImageFrame& 
             buffer.current = next;
             buffer.mipDirty[next] = true;
             captureValid[i] = true;
+        }
+        if (passes[5].program)
+        {
+            const int next = 1 - cube.current;
+            for (int face = 0; face < 6; ++face)
+                drawPass(passes[5], cube.textures[next], frame, face);
+            cube.current = next;
+            cube.mipDirty[next] = true;
         }
     }
     if (advance || imageDirty)

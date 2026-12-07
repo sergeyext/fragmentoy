@@ -790,6 +790,289 @@ TEST_F(ImageRendererTest, CubemapSamplerAlwaysClamps)
     }
 }
 
+TEST_F(ImageRendererTest, CubeFacesUseFaceCoordinatesAndUniforms)
+{
+    ImageRenderer renderer;
+    std::string error;
+    ImageProject project;
+    project.cubeA.emplace();
+    project.cubeA->source = R"(
+void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) {
+    c = vec4(0.5 + 0.5*d, length(o) + abs(length(d)-1.0) +
+        abs(iResolution.x-1024.0) + abs(iResolution.y-1024.0) + abs(iResolution.z-1.0) +
+        abs(fract(p.x)-0.5) + abs(fract(p.y)-0.5));
+})";
+    project.image.channels[0].cubeA = true;
+    project.image.channels[0].filter = ImageChannel::Filter::Nearest;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    int i = int(p.x);
+    vec3 d = i==0 ? vec3(1,-0.5,0.5) : i==1 ? vec3(-1,-0.5,-0.5) :
+             i==2 ? vec3(-0.5,1,-0.5) : i==3 ? vec3(-0.5,-1,0.5) :
+             i==4 ? vec3(-0.5,-0.5,1) : vec3(0.5,-0.5,-1);
+    c = texture(iChannel0, d);
+    c.a += abs(iChannelResolution[0].x-1024.0) + abs(iChannelResolution[0].y-1024.0) +
+           abs(iChannelResolution[0].z-1.0);
+})";
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(6, 1, {}));
+    std::array<unsigned char, 24> values{};
+    glBindTexture(GL_TEXTURE_2D, renderer.getTexture());
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, values.data());
+    constexpr std::array<std::array<int, 3>, 6> expected{{
+        {{232, 75, 180}}, {{23, 75, 75}}, {{75, 232, 75}},
+        {{75, 23, 180}}, {{75, 75, 232}}, {{180, 75, 23}}
+    }};
+    for (int i = 0; i < 6; ++i)
+    {
+        for (int component = 0; component < 3; ++component)
+            EXPECT_NEAR(values[i * 4 + component], expected[i][component], 1) << i << ":" << component;
+        EXPECT_EQ(values[i * 4 + 3], 0);
+    }
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST(ShaderDiagnosticTest, WrapperBoundaryErrorUsesApproximateCubeLocation)
+{
+    const std::string log = "3(1) : warning C7022: unrecognized profile specifier\n"
+                            "3(1) : error C0502: syntax error at token invalid\n"
+                            "1(2) : error C0000: common error\n"
+                            "2(1) : error C0000: cube error\n";
+    std::vector<render::ShaderDiagnostic> diagnostics;
+    render::appendShaderDiagnostics(log, render::ShaderSource::CubeA, "first\nsecond", "first\ninvalid syntax\n",
+        diagnostics);
+    ASSERT_EQ(diagnostics.size(), 3u);
+    EXPECT_EQ(diagnostics[0].source, render::ShaderSource::CubeA);
+    EXPECT_EQ(diagnostics[0].line, 2u);
+    EXPECT_NE(diagnostics[0].message.find("approximate location"), std::string::npos);
+    EXPECT_NE(diagnostics[0].message.find("syntax error at token invalid"), std::string::npos);
+    EXPECT_EQ(diagnostics[1].source, render::ShaderSource::Common);
+    EXPECT_EQ(diagnostics[1].line, 2u);
+    EXPECT_EQ(diagnostics[2].source, render::ShaderSource::CubeA);
+    EXPECT_EQ(diagnostics[2].line, 1u);
+}
+
+TEST_F(ImageRendererTest, CubeFeedbackPreservesHistoryAndTransactionalCompiles)
+{
+    ImageRenderer renderer;
+    std::string error;
+    ImageProject project;
+    project.cubeA.emplace();
+    project.cubeA->channels[0].cubeA = true;
+    project.cubeA->channels[0].filter = ImageChannel::Filter::Mipmap;
+    project.cubeA->source = R"(
+void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) {
+    c = vec4(textureLod(iChannel0, -d, 2.0).r + 0.125, 0, 0, 1);
+})";
+    project.image.channels[0].cubeA = true;
+    project.image.channels[0].filter = ImageChannel::Filter::Mipmap;
+    project.image.source = "void mainImage(out vec4 c,in vec2 p){c=textureLod(iChannel0,vec3(1,0,0),2.0);}";
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 32, 1);
+    EXPECT_NEAR(pixel(renderer)[0], 64, 1);
+    ASSERT_FALSE(renderer.render(1, 1, {}, false));
+    glBindTexture(GL_TEXTURE_2D, renderer.getTexture());
+    std::array<unsigned char, 4> paused{};
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, paused.data());
+    EXPECT_NEAR(paused[0], 64, 1);
+    ASSERT_TRUE(renderer.render(2, 1, {}));
+    glBindTexture(GL_TEXTURE_2D, renderer.getTexture());
+    std::array<unsigned char, 8> resized{};
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, resized.data());
+    EXPECT_NEAR(resized[0], 96, 1);
+    project.cubeA->source += "\ninvalid syntax";
+    std::vector<render::ShaderDiagnostic> diagnostics;
+    EXPECT_FALSE(renderer.compile(project, error, &diagnostics));
+    ASSERT_FALSE(diagnostics.empty()) << error;
+    EXPECT_EQ(diagnostics[0].source, render::ShaderSource::CubeA);
+    EXPECT_NEAR(pixel(renderer)[0], 128, 1);
+    renderer.restart();
+    ASSERT_TRUE(renderer.render(3, 1, {}));
+    glBindTexture(GL_TEXTURE_2D, renderer.getTexture());
+    std::array<unsigned char, 12> restarted{};
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, restarted.data());
+    EXPECT_NEAR(restarted[0], 32, 1);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, CubeFeedbackReadsOppositeFaceFromOneCompletePreviousCube)
+{
+    ImageProject project;
+    project.cubeA.emplace();
+    project.cubeA->channels[0].cubeA = true;
+    project.cubeA->channels[0].filter = ImageChannel::Filter::Nearest;
+    project.cubeA->source = R"(
+void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) {
+    if (iFrame == 0)
+        c = vec4(d.x > 0.0 ? 0.125 : 0.375, 0, 0, 1);
+    else
+        c = texture(iChannel0, -d);
+})";
+    project.image.channels[0].cubeA = true;
+    project.image.channels[0].filter = ImageChannel::Filter::Nearest;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    c = texture(iChannel0, p.x < 1.0 ? vec3(1,0,0) : vec3(-1,0,0));
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    std::array<unsigned char, 8> pixels{};
+    ImageFrame frame;
+    for (int iteration = 0; iteration < 3; ++iteration)
+    {
+        frame.frame = iteration;
+        ASSERT_TRUE(renderer.render(2, 1, frame));
+        glBindTexture(GL_TEXTURE_2D, renderer.getTexture());
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        const bool swapped = iteration == 1;
+        EXPECT_NEAR(pixels[0], swapped ? 96 : 32, 1) << iteration;
+        EXPECT_NEAR(pixels[4], swapped ? 32 : 96, 1) << iteration;
+    }
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, CubePassSharesFrameSnapshotWithBufferAndImage)
+{
+    ImageProject project;
+    project.buffers[0].emplace();
+    project.buffers[0]->source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    c = vec4(iTime, iTimeDelta, iFrameRate / 100.0, float(iFrame) / 100.0);
+})";
+    project.cubeA.emplace();
+    project.cubeA->channels[0].buffer = 0;
+    project.cubeA->source = R"(
+void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) {
+    vec4 here = vec4(iTime, iTimeDelta, iFrameRate / 100.0, float(iFrame) / 100.0);
+    c = abs(texture(iChannel0, vec2(0.5)) - here);
+})";
+    project.image.channels[0].cubeA = true;
+    project.image.channels[1].buffer = 0;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    vec4 here = vec4(iTime, iTimeDelta, iFrameRate / 100.0, float(iFrame) / 100.0);
+    c = texture(iChannel0, vec3(1,0,0)) + abs(texture(iChannel1, vec2(0.5)) - here);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ImageFrame frame;
+    frame.time = 0.25f;
+    frame.delta = 0.125f;
+    frame.rate = 50.0f;
+    frame.frame = 25;
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    std::array<unsigned char, 4> pixels{};
+    glBindTexture(GL_TEXTURE_2D, renderer.getTexture());
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    for (const auto value : pixels)
+        EXPECT_EQ(value, 0);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, CubePassOrderRecompileAndReactivation)
+{
+    ImageProject project;
+    for (int i = 0; i < 4; ++i)
+    {
+        project.buffers[i].emplace();
+        auto& pass = *project.buffers[i];
+        pass.source = "void mainImage(out vec4 c,in vec2 p){c=vec4(texture(iChannel0,vec2(0.5)).r+0.0625,0,0,1);}";
+        if (i > 0)
+            pass.channels[0].buffer = i - 1;
+        else
+        {
+            pass.channels[0].cubeA = true;
+            pass.source = "void mainImage(out vec4 c,in vec2 p)"
+                          "{c=vec4(texture(iChannel0,vec3(1,0,0)).r+0.0625,0,0,1);}";
+        }
+    }
+    project.cubeA.emplace();
+    project.cubeA->channels[0].buffer = 3;
+    project.cubeA->source = "void mainCubemap(out vec4 c,in vec2 p,in vec3 o,in vec3 d)"
+                            "{c=vec4(texture(iChannel0,vec2(0.5)).r+0.0625,0,0,1);}";
+    project.image.channels[0].cubeA = true;
+    project.image.source = "void mainImage(out vec4 c,in vec2 p){c=texture(iChannel0,vec3(1,0,0));}";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 80, 1);
+    EXPECT_FALSE(renderer.render(0, 1, {}));
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 159, 1);
+    project.common = "invalid syntax";
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_NEAR(pixel(renderer)[0], 239, 1);
+    project.common.clear();
+    project.cubeA.reset();
+    project.buffers[0]->channels[0].cubeA = false;
+    project.buffers[0]->source = "void mainImage(out vec4 c,in vec2 p){c=vec4(0);}";
+    project.image.channels[0].cubeA = false;
+    project.image.source = "void mainImage(out vec4 c,in vec2 p){c=vec4(0,1,0,1);}";
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_EQ(pixel(renderer)[1], 255);
+    project.cubeA.emplace();
+    project.cubeA->channels[0].cubeA = true;
+    project.cubeA->source = "void mainCubemap(out vec4 c,in vec2 p,in vec3 o,in vec3 d)"
+                            "{c=vec4(texture(iChannel0,d).r+0.125,0,0,1);}";
+    project.image.channels[0].cubeA = true;
+    project.image.source = "void mainImage(out vec4 c,in vec2 p){c=texture(iChannel0,vec3(1,0,0));}";
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 32, 1);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, CubeBindingsHaveIndependentSamplerState)
+{
+    ImageProject project;
+    project.cubeA.emplace();
+    project.cubeA->source = "void mainCubemap(out vec4 c,in vec2 p,in vec3 o,in vec3 d){c=vec4(1);}";
+    for (int i = 0; i < 2; ++i)
+    {
+        project.image.channels[i].cubeA = true;
+        project.image.channels[i].repeat = true;
+    }
+    project.image.channels[0].filter = ImageChannel::Filter::Nearest;
+    project.image.channels[1].filter = ImageChannel::Filter::Mipmap;
+    project.image.channels[1].anisotropy = 8;
+    auto& staticCube = project.image.channels[2];
+    staticCube.kind = render::StaticMediaKind::Cubemap;
+    staticCube.width = staticCube.height = 1;
+    for (auto& face : staticCube.pixels)
+        face = {0, 0, 255, 255};
+    project.image.source = "void mainImage(out vec4 c,in vec2 p)"
+                           "{c=texture(iChannel0,vec3(1,0,0))+texture(iChannel1,vec3(1,0,0))"
+                           "+texture(iChannel2,vec3(1,0,0));}";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    std::array<GLint, 2> samplers{};
+    for (GLuint i = 0; i < 2; ++i)
+    {
+        glGetIntegeri_v(GL_SAMPLER_BINDING, i, &samplers[i]);
+        ASSERT_NE(samplers[i], 0);
+        GLint wrap = 0, filter = 0;
+        for (const auto axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+        {
+            glGetSamplerParameteriv(samplers[i], axis, &wrap);
+            EXPECT_EQ(wrap, GL_CLAMP_TO_EDGE);
+        }
+        glGetSamplerParameteriv(samplers[i], GL_TEXTURE_MIN_FILTER, &filter);
+        EXPECT_EQ(filter, i == 0 ? GL_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
+    }
+    EXPECT_NE(samplers[0], samplers[1]);
+    if (GLEW_VERSION_4_6 || GLEW_ARB_texture_filter_anisotropic || GLEW_EXT_texture_filter_anisotropic)
+    {
+        GLfloat maximum = 0, value = 0;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maximum);
+        glGetSamplerParameterfv(samplers[1], GL_TEXTURE_MAX_ANISOTROPY, &value);
+        EXPECT_FLOAT_EQ(value, std::min(maximum, 8.0f));
+    }
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
 TEST_F(ImageRendererTest, AnisotropyUsesIndependentBindingSamplers)
 {
     if (!GLEW_VERSION_4_6 && !GLEW_ARB_texture_filter_anisotropic && !GLEW_EXT_texture_filter_anisotropic)
@@ -830,22 +1113,46 @@ TEST_F(ImageRendererTest, AnisotropyUsesIndependentBindingSamplers)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
-TEST_F(ImageRendererTest, CubePassIsRejectedUntilRenderingIsAvailable)
+TEST_F(ImageRendererTest, CubePassRejectsMissingProducerAndRetainsPreview)
 {
-    ImageProject project;
-    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
     ImageRenderer renderer;
     std::string error;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p){ c=vec4(1,0,0,1); }";
     ASSERT_TRUE(renderer.compile(project, error)) << error;
-    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 255, 255, 255}));
-    project.cubeA.emplace();
-    EXPECT_FALSE(renderer.compile(project, error));
-    EXPECT_NE(error.find("Cube A"), std::string::npos);
-    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 255, 255, 255}));
-    project.cubeA.reset();
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
     project.image.channels[0].cubeA = true;
     EXPECT_FALSE(renderer.compile(project, error));
     EXPECT_NE(error.find("Cube A"), std::string::npos);
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+}
+
+TEST_F(ImageRendererTest, CubePassRendersDirectionAndFeedback)
+{
+    ImageRenderer renderer;
+    std::string error;
+    ImageProject project;
+    project.cubeA.emplace();
+    project.cubeA->channels[0].cubeA = true;
+    project.cubeA->source = R"(
+void mainCubemap(out vec4 c, in vec2 p, in vec3 origin, in vec3 direction) {
+    c = vec4(0.5 + 0.25 * direction, texture(iChannel0, direction).a + 0.25);
+})";
+    project.image.channels[0].cubeA = true;
+    project.image.channels[0].filter = ImageChannel::Filter::Nearest;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    c = texture(iChannel0, vec3(1, 0, 0));
+})";
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    const auto first = pixel(renderer);
+    EXPECT_NEAR(first[0], 191, 1);
+    EXPECT_NEAR(first[1], 127, 1);
+    EXPECT_NEAR(first[2], 127, 1);
+    EXPECT_NEAR(first[3], 64, 1);
+    const auto second = pixel(renderer);
+    EXPECT_NEAR(second[3], 128, 1);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
 TEST_F(ImageRendererTest, AnisotropyAppliesToStaticMedia)
