@@ -21,8 +21,7 @@ public:
         const server::ToolContext&, const std::function<bool()>&)>;
     Service(int port, const std::string& token, Dispatcher& dispatcher,
         AppImageHandler appImageHandler = {}, bool appImageEnabled = false);
-    // Returns an empty string on success; availability has changed even if notification fails.
-    [[nodiscard]] std::string setAppImageEnabled(bool enabled);
+    void setAppImageEnabled(bool enabled);
     ~Service();
     void stop();
     Service(const Service&) = delete;

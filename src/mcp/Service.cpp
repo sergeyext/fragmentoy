@@ -231,6 +231,9 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             return handler(context, [this, accepted] { return !appImagePolicy.accepts(accepted); });
         });
     }
+    protocol::ServerCapabilities capabilities;
+    capabilities.tools.enabled = true;
+    builder.with_capabilities(std::move(capabilities));
     auto result = builder.build();
     if (!result)
         throw std::runtime_error("Cannot initialize MCP server: " + result.error().message);
@@ -252,13 +255,9 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     });
 }
 
-std::string Service::setAppImageEnabled(const bool enabled)
+void Service::setAppImageEnabled(const bool enabled)
 {
-    if (!appImagePolicy.setEnabled(enabled))
-        return {};
-    const auto sent = transport->broadcast_initialized_notification(
-        protocol::make_notification(protocol::ToolsListChangedNotificationMethod));
-    return sent ? std::string{} : sent.error().message;
+    appImagePolicy.setEnabled(enabled);
 }
 
 Service::~Service()

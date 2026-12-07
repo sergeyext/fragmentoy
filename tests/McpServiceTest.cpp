@@ -104,7 +104,7 @@ TEST(McpServiceTest, OptionalAvailabilityInvalidatesQueuedRequestsAcrossTransiti
     EXPECT_TRUE(policy.accepts(policy.snapshot()));
 }
 
-TEST(McpServiceTest, DynamicDiscoveryAndNotificationsReachBothSessions)
+TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
 {
     httplib::Server temporaryServer;
     const auto port = temporaryServer.bind_to_any_port("127.0.0.1");
@@ -136,7 +136,7 @@ TEST(McpServiceTest, DynamicDiscoveryAndNotificationsReachBothSessions)
             if (response && response->status == 200)
             {
                 const auto body = mcp::protocol::Json::parse(response->body);
-                EXPECT_TRUE(body["result"]["capabilities"]["tools"]["listChanged"].get<bool>());
+                EXPECT_FALSE(body["result"]["capabilities"]["tools"].value("listChanged", false));
                 return response->get_header_value("Mcp-Session-Id");
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -144,11 +144,7 @@ TEST(McpServiceTest, DynamicDiscoveryAndNotificationsReachBothSessions)
         return {};
     };
     const auto first = initialize();
-    const auto second = initialize();
-    const auto uninitialized = initialize();
-    ASSERT_FALSE(uninitialized.empty());
     ASSERT_FALSE(first.empty());
-    ASSERT_FALSE(second.empty());
     auto headers = [&](const std::string& session)
     {
         auto result = base;
@@ -156,13 +152,10 @@ TEST(McpServiceTest, DynamicDiscoveryAndNotificationsReachBothSessions)
         result.emplace("MCP-Protocol-Version", "2025-03-26");
         return result;
     };
-    for (const auto& session : {first, second})
-    {
-        const auto initialized = client.Post("/mcp", headers(session),
-            R"({"jsonrpc":"2.0","method":"notifications/initialized"})", "application/json");
-        ASSERT_TRUE(initialized);
-        ASSERT_EQ(initialized->status, 202);
-    }
+    const auto initialized = client.Post("/mcp", headers(first),
+        R"({"jsonrpc":"2.0","method":"notifications/initialized"})", "application/json");
+    ASSERT_TRUE(initialized);
+    ASSERT_EQ(initialized->status, 202);
     auto call = [&](const std::string& body)
     {
         return client.Post("/mcp", headers(first), body, "application/json");
@@ -177,7 +170,7 @@ TEST(McpServiceTest, DynamicDiscoveryAndNotificationsReachBothSessions)
     response = call(invoke);
     ASSERT_TRUE(response);
     EXPECT_NE(response->body.find("disabled"), std::string::npos);
-    ASSERT_TRUE(service.setAppImageEnabled(true).empty());
+    service.setAppImageEnabled(true);
     response = call(list);
     ASSERT_TRUE(response);
     const auto tools = mcp::protocol::Json::parse(response->body)["result"]["tools"];
@@ -188,61 +181,16 @@ TEST(McpServiceTest, DynamicDiscoveryAndNotificationsReachBothSessions)
     ASSERT_TRUE(response);
     EXPECT_NE(response->body.find("stub"), std::string::npos);
 
-    // A session initialized after the transition must not receive its old event.
-    const auto initialized = client.Post("/mcp", headers(uninitialized),
-        R"({"jsonrpc":"2.0","method":"notifications/initialized"})", "application/json");
-    ASSERT_TRUE(initialized);
-    ASSERT_EQ(initialized->status, 202);
-    httplib::Client inactiveStream("127.0.0.1", port);
-    inactiveStream.set_read_timeout(0, 200000);
-    auto inactiveHeaders = headers(uninitialized);
-    inactiveHeaders.erase("Accept");
-    inactiveHeaders.emplace("Accept", "text/event-stream");
-    std::string inactiveData;
-    inactiveStream.Get("/mcp", inactiveHeaders, [&](const char* data, std::size_t size)
-    {
-        inactiveData.append(data, size);
-        return true;
-    });
-    EXPECT_EQ(inactiveData.find("notifications/tools/list_changed"), std::string::npos);
-
-    for (const auto& session : {first, second})
-    {
-        httplib::Client streamClient("127.0.0.1", port);
-        streamClient.set_read_timeout(3, 0);
-        auto streamHeaders = headers(session);
-        streamHeaders.erase("Accept");
-        streamHeaders.emplace("Accept", "text/event-stream");
-        std::string received;
-        streamClient.Get("/mcp", streamHeaders, [&](const char* data, std::size_t size)
-        {
-            received.append(data, size);
-            return received.find("notifications/tools/list_changed") == std::string::npos;
-        });
-        EXPECT_NE(received.find("notifications/tools/list_changed"), std::string::npos);
-    }
-    const auto deleted = client.Delete("/mcp", headers(second));
-    ASSERT_TRUE(deleted);
-    EXPECT_EQ(deleted->status, 204);
-    ASSERT_TRUE(service.setAppImageEnabled(false).empty());
-    ASSERT_TRUE(service.setAppImageEnabled(true).empty());
-    ASSERT_TRUE(service.setAppImageEnabled(true).empty());
-    ASSERT_TRUE(service.setAppImageEnabled(false).empty());
+    service.setAppImageEnabled(false);
+    service.setAppImageEnabled(true);
+    service.setAppImageEnabled(true);
+    service.setAppImageEnabled(false);
     response = call(list);
     ASSERT_TRUE(response);
     EXPECT_EQ(response->body.find("get_app_image"), std::string::npos);
     response = call(invoke);
     ASSERT_TRUE(response);
     EXPECT_NE(response->body.find("disabled"), std::string::npos);
-    // The bounded transport queue reports saturation instead of silently dropping events.
-    bool saturated = false;
-    for (int i = 0; i < 1100 && !saturated; ++i)
-        saturated = !service.setAppImageEnabled((i % 2) == 0).empty();
-    EXPECT_TRUE(saturated);
-    service.stop();
-    const auto stoppedOff = service.setAppImageEnabled(false);
-    const auto stoppedOn = service.setAppImageEnabled(true);
-    EXPECT_TRUE(!stoppedOff.empty() || !stoppedOn.empty());
 }
 
 TEST(McpServiceTest, DisableRejectsQueuedRequestBeforeExecution)

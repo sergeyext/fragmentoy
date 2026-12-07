@@ -100,12 +100,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             return;
         }
         if (service)
-        {
-            const auto error = service->setAppImageEnabled(enabled);
-            if (!error.empty())
-                reportProjectError(std::runtime_error("Tool availability changed, but clients could not all be notified: "
-                    + error + ". Refresh or reconnect MCP clients."));
-        }
+            service->setAppImageEnabled(enabled);
     };
     const auto save = [&](const bool saveAs)
     {

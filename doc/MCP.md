@@ -128,10 +128,10 @@ high-quality area filter for large reductions. Readback synchronizes with the GP
 and PNG encoding uses CPU time and memory. Capture dimensions that exceed the PNG encoder limits return an error; scale is
 never changed automatically.
 
-When optional tools become available or unavailable, the server sends the
-standard `notifications/tools/list_changed` notification to initialized HTTP
-sessions. Clients that cache tool descriptions may need to refresh their tool
-list or reconnect. Previously sent model context cannot be removed by the server.
+The server does not send tool-list change notifications when optional tools
+become available or unavailable. Clients that cache tool descriptions need to
+refresh their tool list or reconnect. Previously sent model context cannot be
+removed by the server.
 
 ## Application framebuffer images
 
@@ -161,5 +161,4 @@ otherwise. On Windows it is `%LOCALAPPDATA%/Fragmentoy/settings.json`.
 Missing settings default to disabled. Invalid or unsupported files are left
 untouched; repair or remove the file and restart Fragmentoy to enable saving.
 Save errors are displayed and the checkbox and runtime availability retain
-their previous values. If notification delivery fails after a successful
-change, refresh or reconnect affected MCP clients.
+their previous values.
