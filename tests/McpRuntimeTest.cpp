@@ -218,3 +218,117 @@ TEST(McpRuntimeTest, OccupiedPortFailsAndCanBeRetried)
     ASSERT_TRUE(waitFor([&] { runtime.update(); return !initialize(port).empty(); }));
     EXPECT_EQ(runtime.getStatus(), app::McpRuntime::Status::Enabled);
 }
+
+TEST(McpRuntimeTest, SecurityAndCapturePreferenceSurviveRepeatedGenerations)
+{
+    httplib::Server reserve;
+    const auto port = reserve.bind_to_any_port("127.0.0.1");
+    ASSERT_GT(port, 0);
+    std::thread listener([&] { reserve.listen_after_bind(); });
+    reserve.wait_until_ready();
+    reserve.stop();
+    listener.join();
+
+    app::McpRuntime runtime(port, "test-token", false);
+    constexpr auto list = R"({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}})";
+    constexpr auto capture = R"({"jsonrpc":"2.0","id":3,"method":"tools/call",)"
+        R"("params":{"name":"get_app_image","arguments":{}}})";
+    for (int generation = 0; generation < 3; ++generation)
+    {
+        const auto enabled = generation == 1;
+        runtime.setAppImageEnabled(enabled);
+        runtime.start();
+        std::string session;
+        ASSERT_TRUE(waitFor([&] { runtime.update(); session = initialize(port); return !session.empty(); }));
+        httplib::Client client("127.0.0.1", port);
+        client.set_read_timeout(3, 0);
+        const httplib::Headers base {{"Authorization", "Bearer test-token"},
+            {"Accept", "application/json, text/event-stream"}, {"Mcp-Session-Id", session},
+            {"MCP-Protocol-Version", "2025-03-26"}};
+        auto badHeaders = base;
+        badHeaders.erase("Authorization");
+        auto response = client.Post("/mcp", badHeaders, list, "application/json");
+        ASSERT_TRUE(response);
+        EXPECT_EQ(response->status, 401);
+        badHeaders = base;
+        badHeaders.erase("Authorization");
+        badHeaders.emplace("Authorization", "Bearer wrong");
+        response = client.Post("/mcp", badHeaders, list, "application/json");
+        ASSERT_TRUE(response);
+        EXPECT_EQ(response->status, 401);
+        badHeaders = base;
+        badHeaders.emplace("Host", "invalid.example");
+        response = client.Post("/mcp", badHeaders, list, "application/json");
+        ASSERT_TRUE(response);
+        EXPECT_EQ(response->status, 403);
+        badHeaders = base;
+        badHeaders.emplace("Origin", "https://invalid.example");
+        response = client.Post("/mcp", badHeaders, list, "application/json");
+        ASSERT_TRUE(response);
+        EXPECT_EQ(response->status, 400);
+        response = client.Post("/mcp", base, R"({"jsonrpc":"2.0","method":"notifications/initialized"})",
+            "application/json");
+        ASSERT_TRUE(response);
+        ASSERT_EQ(response->status, 202);
+        response = client.Post("/mcp", base, list, "application/json");
+        ASSERT_TRUE(response);
+        ASSERT_EQ(response->status, 200);
+        EXPECT_EQ(response->body.find("get_app_image") != std::string::npos, enabled);
+        runtime.setAppImageEnabled(false);
+        response = client.Post("/mcp", base, capture, "application/json");
+        ASSERT_TRUE(response);
+        EXPECT_NE(response->body.find("disabled"), std::string::npos);
+        EXPECT_EQ(runtime.getDispatcher()->pending(), 0);
+        runtime.setAppImageEnabled(true);
+        response = client.Post("/mcp", base, list, "application/json");
+        ASSERT_TRUE(response);
+        EXPECT_NE(response->body.find("get_app_image"), std::string::npos);
+        runtime.stop();
+        ASSERT_TRUE(waitFor([&] { runtime.update(); return runtime.getStatus() == app::McpRuntime::Status::Disabled; }));
+        response = client.Post("/mcp", base, list, "application/json");
+        EXPECT_FALSE(response);
+    }
+}
+
+TEST(McpRuntimeTest, ActiveEventStreamClosesOnStopAndPortCanBeReused)
+{
+    httplib::Server reserve;
+    const auto port = reserve.bind_to_any_port("127.0.0.1");
+    ASSERT_GT(port, 0);
+    std::thread listener([&] { reserve.listen_after_bind(); });
+    reserve.wait_until_ready();
+    reserve.stop();
+    listener.join();
+
+    app::McpRuntime runtime(port, "test-token", false);
+    runtime.start();
+    std::string session;
+    ASSERT_TRUE(waitFor([&] { session = initialize(port); return !session.empty(); }));
+    const httplib::Headers headers {{"Authorization", "Bearer test-token"},
+        {"Accept", "application/json, text/event-stream"}, {"Mcp-Session-Id", session},
+        {"MCP-Protocol-Version", "2025-03-26"}};
+    httplib::Client client("127.0.0.1", port);
+    const auto initialized = client.Post("/mcp", headers,
+        R"({"jsonrpc":"2.0","method":"notifications/initialized"})", "application/json");
+    ASSERT_TRUE(initialized);
+    ASSERT_EQ(initialized->status, 202);
+    std::promise<int> streamStatus;
+    auto streamReady = streamStatus.get_future();
+    auto stream = std::async(std::launch::async, [&]
+    {
+        httplib::Client streamClient("127.0.0.1", port);
+        streamClient.set_read_timeout(3, 0);
+        return streamClient.Get("/mcp", headers,
+            [&](const httplib::Response& response) { streamStatus.set_value(response.status); return true; },
+            [](const char*, std::size_t) { return true; });
+    });
+    ASSERT_EQ(streamReady.wait_for(2s), std::future_status::ready);
+    ASSERT_EQ(streamReady.get(), 200);
+    runtime.stop();
+    EXPECT_EQ(stream.wait_for(2s), std::future_status::ready);
+    runtime.start();
+    ASSERT_TRUE(waitFor([&] { runtime.update(); return runtime.getDispatcher() != nullptr; }));
+    ASSERT_TRUE(waitFor([&] { return !initialize(port).empty(); }));
+    if (stream.wait_for(0s) == std::future_status::ready)
+        stream.get();
+}
