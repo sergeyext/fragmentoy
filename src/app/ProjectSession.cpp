@@ -159,7 +159,7 @@ static std::pair<project::Project, std::vector<assets::ChannelAsset>> loadCandid
                 channel.source != project::ChannelSource::Volume)
                 continue;
             const auto asset = assets::resolveChannelAsset(channel, catalog, assetBase);
-            static_cast<void>(assets::decodeChannel(asset, channel.sampler.flipY));
+            static_cast<void>(assets::decodeChannel(asset, channel.flipY));
             if (channel.assetPath.empty())
                 continue;
             const auto found = std::ranges::find_if(candidateAssets,
@@ -245,7 +245,7 @@ render::ImageProject ProjectSession::prepareRenderProject() const
                 selection.source == project::ChannelSource::Volume)
             {
                 const auto asset = assets::resolveChannelAsset(selection, getCatalog(), path);
-                channel = assets::decodeChannel(asset, selection.sampler.flipY);
+                channel = assets::decodeChannel(asset, selection.flipY);
             }
             if (selection.source == project::ChannelSource::Keyboard)
                 channel.keyboard = true;
@@ -253,6 +253,7 @@ render::ImageProject ProjectSession::prepareRenderProject() const
                 channel.buffer = selection.buffer;
             channel.filter = static_cast<render::ImageChannel::Filter>(selection.sampler.filter);
             channel.repeat = selection.sampler.repeat;
+            channel.anisotropy = selection.sampler.anisotropy;
         }
     };
     populate(rendered.image, project.image);

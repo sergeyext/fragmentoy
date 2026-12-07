@@ -482,6 +482,7 @@ TEST(ProjectOperationsTest, VolumeBindingsRoundTripAndRejectBrokenAssets)
     project.image.channels[0].assetId = "27012b4eadd0c3ce12498b867058e4f717ce79e10a99568cca461682d84a4b04";
     project.image.channels[0].sampler.filter = project::ProjectSampler::Filter::Mipmap;
     project.image.channels[0].sampler.repeat = false;
+    project.image.channels[0].sampler.anisotropy = 8;
     project.buffers[0].emplace();
     project.buffers[0]->channels[1].source = project::ChannelSource::Volume;
     project.buffers[0]->channels[1].assetId = "aea6b99da1d53055107966b59ac5444fc8bc7b3ce2d0bbb6a4a3cbae1d97f3aa";
@@ -496,9 +497,11 @@ TEST(ProjectOperationsTest, VolumeBindingsRoundTripAndRejectBrokenAssets)
     EXPECT_EQ(render.image.channels[0].format.channels, 1);
     EXPECT_EQ(render.image.channels[0].filter, render::ImageChannel::Filter::Mipmap);
     EXPECT_FALSE(render.image.channels[0].repeat);
+    EXPECT_EQ(render.image.channels[0].anisotropy, 8);
     ASSERT_TRUE(render.buffers[0]);
     EXPECT_EQ(render.buffers[0]->channels[1].kind, render::StaticMediaKind::Volume);
     EXPECT_EQ(render.buffers[0]->channels[1].format.channels, 4);
+    EXPECT_EQ(render.buffers[0]->channels[1].anisotropy, 1);
     auto broken = saved;
     broken.image.channels[0].assetId = "missing";
     project::saveProject(dir / "missing.json", broken);
@@ -520,4 +523,19 @@ TEST(ProjectOperationsTest, VolumeBindingsRoundTripAndRejectBrokenAssets)
     EXPECT_EQ(session.prepareRenderProject().image.channels[0].depth, 32);
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "relative.bin");
     fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SamplerAndOrientationPreferencesParticipateInDirtyState)
+{
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto& channel = session.getProject().image.channels[0];
+    EXPECT_FALSE(session.isDirty());
+    channel.sampler.anisotropy = 5;
+    EXPECT_TRUE(session.isDirty());
+    channel.sampler.anisotropy = 1;
+    EXPECT_FALSE(session.isDirty());
+    channel.flipY = false;
+    EXPECT_TRUE(session.isDirty());
+    channel.flipY = true;
+    EXPECT_FALSE(session.isDirty());
 }

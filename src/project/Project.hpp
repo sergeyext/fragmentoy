@@ -27,7 +27,7 @@ struct ProjectSampler
     };
     Filter filter = Filter::Linear;
     bool repeat = true;
-    bool flipY = true;
+    int anisotropy = 1;
     [[nodiscard]] bool operator==(const ProjectSampler&) const = default;
 };
 
@@ -35,6 +35,7 @@ struct ProjectChannel
 {
     ChannelSource source = ChannelSource::None;
     ProjectSampler sampler;
+    bool flipY = true;
     std::string assetId;
     std::string assetPath;
     int buffer = -1;

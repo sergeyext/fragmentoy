@@ -33,6 +33,7 @@ struct ImageChannel
     };
     Filter filter = Filter::Linear;
     bool repeat = true;
+    int anisotropy = 1;
     StaticMediaKind kind = StaticMediaKind::Texture2D;
     bool keyboard = false;
     int buffer = -1;

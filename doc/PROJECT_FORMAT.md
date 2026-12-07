@@ -26,7 +26,7 @@ successful save of a project that has no creation date and preserves it on
 subsequent saves, including Save As.
 
 An empty channel is `null`, or an object with `"type": "none"` to retain
-sampler preferences. Other channel types are `texture2d`, `cubemap`,
+sampler and orientation preferences. Other channel types are `texture2d`, `cubemap`,
 `buffer`, `volume`, and `keyboard`. A buffer channel has a `buffer`
 field containing `"A"`, `"B"`, `"C"`, or `"D"`; the corresponding
 buffer pass must be present. A texture, cubemap, or volume channel has an
@@ -38,13 +38,19 @@ five faces beside it using suffixes `_1` through `_5` before the extension.
 Save As updates relative paths to keep pointing to the same assets.
 
 An object channel may contain a `sampler` object with `filter` set to
-`nearest`, `linear`, or `mipmap`, `wrap` set to `repeat` or `clamp`,
-and `flipY` set to a boolean. Omitted fields default to `linear`,
-`repeat`, and `true`. Volume channels are reserved for future runtime support. They are retained
-when a project is opened and saved, and produce a warning in stderr. Keyboard
-channels use nearest filtering and clamp-to-edge at runtime while preserving
-the saved sampler preferences. Non-default flip settings for source types
-without flip support also produce a warning.
+`nearest`, `linear`, or `mipmap`, `wrap` set to `repeat` or `clamp`, and
+integer `anisotropy` from 1 through 16. Defaults are `linear`, `repeat`, and 1.
+Texture 2D, buffer and volume channels use all three settings. Cubemaps use
+filter and anisotropy with fixed clamp addressing. Future Cube A bindings must
+use the same cubemap rules. Keyboard and empty channels use fixed nearest,
+clamp and anisotropy 1 while retaining saved preferences. The GPU may apply a
+lower anisotropy limit; the requested value remains in the project.
+
+The channel-level boolean `flipY` defaults to true and controls Texture 2D
+orientation. Other source types do not apply it; non-default values for bound
+non-2D sources produce a warning. Existing version 3 files with `sampler.flipY` still load;
+saving moves it to the channel level. If both fields occur, they must agree.
+Files using the new fields may not open in older versions of Fragmentoy.
 
 ## Example project
 
@@ -62,7 +68,7 @@ without flip support also produce a warning.
     "image": {
       "sourceFile": "image.glsl",
       "channels": [
-        {"type": "buffer", "buffer": "A", "sampler": {"filter": "linear", "wrap": "clamp", "flipY": true}},
+        {"type": "buffer", "buffer": "A", "sampler": {"filter": "linear", "wrap": "clamp", "anisotropy": 1}, "flipY": true},
         {"type": "texture2d", "asset": {"path": "textures/image.png"}},
         null,
         null

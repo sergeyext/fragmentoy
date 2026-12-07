@@ -790,6 +790,115 @@ TEST_F(ImageRendererTest, CubemapSamplerAlwaysClamps)
     }
 }
 
+TEST_F(ImageRendererTest, AnisotropyUsesIndependentBindingSamplers)
+{
+    if (!GLEW_VERSION_4_6 && !GLEW_ARB_texture_filter_anisotropic && !GLEW_EXT_texture_filter_anisotropic)
+        GTEST_SKIP() << "Anisotropic filtering is unavailable";
+    GLfloat maximum = 0;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maximum);
+    ASSERT_GE(maximum, 1.0f);
+    ImageProject project;
+    project.buffers[0].emplace();
+    project.buffers[0]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    project.image.channels[0].buffer = 0;
+    project.image.channels[1].buffer = 0;
+    project.image.channels[0].anisotropy = 1;
+    project.image.channels[1].anisotropy = 64; // Exercise clamping even when the device supports 16.
+    project.image.channels[1].filter = ImageChannel::Filter::Nearest;
+    project.image.channels[2].keyboard = true;
+    project.image.channels[2].anisotropy = 16;
+    project.image.channels[3].anisotropy = 16;
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    std::array<GLint, 4> samplers{};
+    for (GLuint i = 0; i < samplers.size(); ++i)
+        glGetIntegeri_v(GL_SAMPLER_BINDING, i, &samplers[i]);
+    ASSERT_NE(samplers[0], samplers[1]);
+    for (int i = 0; i < 4; ++i)
+    {
+        ASSERT_NE(samplers[i], 0);
+        GLfloat value = 0;
+        glGetSamplerParameterfv(static_cast<GLuint>(samplers[i]), GL_TEXTURE_MAX_ANISOTROPY, &value);
+        EXPECT_FLOAT_EQ(value, i == 1 ? std::min(64.0f, maximum) : 1.0f);
+    }
+    GLint filter = 0;
+    glGetSamplerParameteriv(static_cast<GLuint>(samplers[1]), GL_TEXTURE_MIN_FILTER, &filter);
+    EXPECT_EQ(filter, GL_NEAREST);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, AnisotropyAppliesToStaticMedia)
+{
+    if (!GLEW_VERSION_4_6 && !GLEW_ARB_texture_filter_anisotropic && !GLEW_EXT_texture_filter_anisotropic)
+        GTEST_SKIP() << "Anisotropic filtering is unavailable";
+    GLfloat maximum = 0;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maximum);
+    std::array<ImageChannel, 4> channels{};
+    for (int i = 0; i < 3; ++i)
+    {
+        channels[i].width = channels[i].height = 1;
+        channels[i].anisotropy = 8;
+        channels[i].pixels[0] = {255, 0, 0, 255};
+    }
+    channels[1].kind = render::StaticMediaKind::Volume;
+    channels[2].kind = render::StaticMediaKind::Cubemap;
+    for (auto& face : channels[2].pixels)
+        face = {255, 0, 0, 255};
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }", channels, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    for (GLuint i = 0; i < 3; ++i)
+    {
+        GLint sampler = 0;
+        glGetIntegeri_v(GL_SAMPLER_BINDING, i, &sampler);
+        ASSERT_NE(sampler, 0);
+        GLfloat value = 0;
+        glGetSamplerParameterfv(static_cast<GLuint>(sampler), GL_TEXTURE_MAX_ANISOTROPY, &value);
+        EXPECT_FLOAT_EQ(value, std::min(8.0f, maximum));
+    }
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, UnsupportedAnisotropyKeepsOrdinaryFiltering)
+{
+    // Exercise capability detection even when the test driver exposes the extension.
+    struct RestoreCapabilities
+    {
+        GLboolean version = GLEW_VERSION_4_6;
+        GLboolean arb = GLEW_ARB_texture_filter_anisotropic;
+        GLboolean ext = GLEW_EXT_texture_filter_anisotropic;
+        ~RestoreCapabilities()
+        {
+            __GLEW_VERSION_4_6 = version;
+            __GLEW_ARB_texture_filter_anisotropic = arb;
+            __GLEW_EXT_texture_filter_anisotropic = ext;
+        }
+    } restore;
+    __GLEW_VERSION_4_6 = GL_FALSE;
+    __GLEW_ARB_texture_filter_anisotropic = GL_FALSE;
+    __GLEW_EXT_texture_filter_anisotropic = GL_FALSE;
+    std::array<ImageChannel, 4> channels{};
+    channels[0].width = channels[0].height = 1;
+    channels[0].pixels[0] = {255, 0, 0, 255};
+    channels[0].anisotropy = 16;
+    channels[0].filter = ImageChannel::Filter::Linear;
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile("void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec2(0.5)); }",
+        channels, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+    GLint sampler = 0, filter = 0;
+    glGetIntegeri_v(GL_SAMPLER_BINDING, 0, &sampler);
+    ASSERT_NE(sampler, 0);
+    glGetSamplerParameteriv(static_cast<GLuint>(sampler), GL_TEXTURE_MIN_FILTER, &filter);
+    EXPECT_EQ(filter, GL_LINEAR);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
 TEST(ChannelAssetsTest, BundledFilesDecode)
 {
     const auto assets = assets::channelAssets(FRAGMENTOY_RESOURCES);

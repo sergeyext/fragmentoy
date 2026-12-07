@@ -533,6 +533,11 @@ bool ImageRenderer::compilePass(
     glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, imageHeight);
     glPixelStorei(GL_UNPACK_SKIP_IMAGES, skipImages);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
+    const bool anisotropySupported = GLEW_VERSION_4_6 || GLEW_ARB_texture_filter_anisotropic ||
+        GLEW_EXT_texture_filter_anisotropic;
+    GLfloat maxAnisotropy = 1.0f;
+    if (anisotropySupported)
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maxAnisotropy);
     for (int i = 0; i < 4; ++i)
     {
         const auto& c = channels[i];
@@ -550,6 +555,9 @@ bool ImageRenderer::compilePass(
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T, wrap);
         glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_R, wrap);
+        if (anisotropySupported && bound && !c.keyboard)
+            glSamplerParameterf(samplers[i], GL_TEXTURE_MAX_ANISOTROPY,
+                std::clamp(static_cast<float>(c.anisotropy), 1.0f, std::max(1.0f, maxAnisotropy)));
     }
     if (glGetError() != GL_NO_ERROR)
     {

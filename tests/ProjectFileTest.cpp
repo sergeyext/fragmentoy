@@ -65,11 +65,13 @@ TEST_F(ProjectFileTest, RoundTripAllPassesSourcesAndSamplerSettings)
     image[0].assetId = "catalog-texture-0123";
     image[0].sampler.filter = project::ProjectSampler::Filter::Nearest;
     image[0].sampler.repeat = false;
-    image[0].sampler.flipY = false;
+    image[0].flipY = false;
+    image[0].sampler.anisotropy = 16;
     image[1].source = project::ChannelSource::Cubemap;
     image[1].assetPath =
         reinterpret_cast<const char*>(u8"../assets/\u0442\u0435\u043a\u0441\u0442\u0443\u0440\u0430.png");
     image[1].sampler.filter = project::ProjectSampler::Filter::Mipmap;
+    image[1].sampler.anisotropy = 4;
     image[2].source = project::ChannelSource::Buffer;
     image[2].buffer = 3;
     image[3].source = project::ChannelSource::Texture2D;
@@ -101,7 +103,7 @@ TEST_F(ProjectFileTest, KeyboardAndVolumeRoundTripWithWarnings)
     project.image.channels[1].assetId = "volume-stable-id";
     project.image.channels[1].sampler.filter = project::ProjectSampler::Filter::Mipmap;
     project.image.channels[1].sampler.repeat = false;
-    project.image.channels[1].sampler.flipY = false;
+    project.image.channels[1].flipY = false;
     const auto path = directory / "inputs.json";
     ASSERT_NO_THROW(project::saveProject(path, project));
     std::vector<std::string> warnings;
@@ -126,7 +128,8 @@ TEST_F(ProjectFileTest, ReadsDefaultsAndRejectsInvalidDocuments)
     const auto defaults = project::loadProject(path, warnings);
     EXPECT_EQ(defaults.image.channels[0].sampler.filter, project::ProjectSampler::Filter::Linear);
     EXPECT_TRUE(defaults.image.channels[0].sampler.repeat);
-    EXPECT_TRUE(defaults.image.channels[0].sampler.flipY);
+    EXPECT_TRUE(defaults.image.channels[0].flipY);
+    EXPECT_EQ(defaults.image.channels[0].sampler.anisotropy, 1);
     const std::vector<std::string> invalid = {
         "{",
         R"({"format":"fragmentoy","version":1,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})",
@@ -159,6 +162,52 @@ TEST_F(ProjectFileTest, ReadsDefaultsAndRejectsInvalidDocuments)
         warnings.clear();
         EXPECT_ANY_THROW(project::loadProject(path, warnings));
     }
+}
+
+TEST_F(ProjectFileTest, MigratesOrientationAndValidatesAnisotropy)
+{
+    const auto path = directory / "sampler.json";
+    write(directory / "image.glsl", "x");
+    const auto document = [](const std::string& channel)
+    {
+        return R"({"format":"fragmentoy","version":3,"passes":{"image":{"sourceFile":"image.glsl","channels":[)" +
+               channel + R"(,null,null,null]}}})";
+    };
+    std::vector<std::string> warnings;
+    write(path, document(R"({"type":"texture2d","asset":{"id":"texture"},"sampler":{"flipY":false}})"));
+    const auto legacy = project::loadProject(path, warnings);
+    EXPECT_FALSE(legacy.image.channels[0].flipY);
+    EXPECT_EQ(legacy.image.channels[0].sampler.anisotropy, 1);
+    write(path, document(R"({"type":"none","sampler":{"flipY":false,"anisotropy":16}})"));
+    const auto migrated = project::loadProject(path, warnings);
+    EXPECT_FALSE(migrated.image.channels[0].flipY);
+    EXPECT_EQ(migrated.image.channels[0].sampler.anisotropy, 16);
+    const auto snapshot = project::serializeProjectSnapshot(migrated);
+    EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("anisotropy"\s*:\s*16)")));
+    EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("flipY"\s*:\s*false)")));
+    EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("sourceFile"\s*:\s*"image.glsl")")));
+    EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("source"\s*:\s*"x")")));
+    EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("version"\s*:\s*2)")));
+    project::saveProject(path, migrated);
+    const auto saved = read(path);
+    EXPECT_NE(saved.find("\"anisotropy\": 16"), std::string::npos);
+    EXPECT_NE(saved.find("\"flipY\": false"), std::string::npos);
+    EXPECT_EQ(project::loadProject(path, warnings), migrated);
+    write(path, document(R"({"type":"none","flipY":false,"sampler":{"flipY":false,"anisotropy":7}})"));
+    const auto matching = project::loadProject(path, warnings);
+    EXPECT_FALSE(matching.image.channels[0].flipY);
+    EXPECT_EQ(matching.image.channels[0].sampler.anisotropy, 7);
+    for (const auto& value : { "0", "17", "-1", "true", "1.5", "null", "\"2\"", "18446744073709551616" })
+    {
+        SCOPED_TRACE(value);
+        write(path, document(std::string(R"({"type":"none","sampler":{"anisotropy":)") + value + "}}"));
+        EXPECT_ANY_THROW(project::loadProject(path, warnings));
+    }
+    write(path, document(R"({"type":"none","flipY":true,"sampler":{"flipY":false}})"));
+    EXPECT_ANY_THROW(project::loadProject(path, warnings));
+    auto invalidProject = migrated;
+    invalidProject.image.channels[0].sampler.anisotropy = 17;
+    EXPECT_ANY_THROW(project::saveProject(path, invalidProject));
 }
 
 TEST_F(ProjectFileTest, MetadataRoundTripsInVersionThree)

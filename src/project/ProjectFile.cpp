@@ -124,7 +124,7 @@ static ProjectSampler readSampler(const Json& channel, const std::string& where)
     const auto it = channel.find("sampler");
     if (it == channel.end())
         return sampler;
-    objectKeys(*it, where + ".sampler", { "filter", "wrap", "flipY" });
+    objectKeys(*it, where + ".sampler", { "filter", "wrap", "flipY", "anisotropy" });
     if (const auto field = it->find("filter"); field != it->end())
     {
         const auto filter = stringValue(*field, where + ".sampler.filter");
@@ -147,11 +147,11 @@ static ProjectSampler readSampler(const Json& channel, const std::string& where)
         else
             invalid(where + ".sampler.wrap", "unsupported wrap " + wrap);
     }
-    if (const auto field = it->find("flipY"); field != it->end())
+    if (const auto field = it->find("anisotropy"); field != it->end())
     {
-        if (!field->is_boolean())
-            invalid(where + ".sampler.flipY", "expected boolean");
-        sampler.flipY = field->get<bool>();
+        if (!field->is_number_integer() || *field < 1 || *field > 16)
+            invalid(where + ".sampler.anisotropy", "expected integer from 1 to 16");
+        sampler.anisotropy = field->get<int>();
     }
     return sampler;
 }
@@ -161,7 +161,7 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
     ProjectChannel channel;
     if (value.is_null())
         return channel;
-    objectKeys(value, where, { "type", "sampler", "asset", "buffer" });
+    objectKeys(value, where, { "type", "sampler", "asset", "buffer", "flipY" });
     const auto type = stringValue(required(value, "type", where), where + ".type");
     if (type == "none")
         channel.source = ChannelSource::None;
@@ -179,6 +179,20 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
         invalid(where + ".type", "unsupported channel type " + type);
 
     channel.sampler = readSampler(value, where);
+    const auto orientation = value.find("flipY");
+    const auto sampler = value.find("sampler");
+    const auto legacy = sampler == value.end() ? Json::const_iterator {} : sampler->find("flipY");
+    const bool hasLegacy = sampler != value.end() && legacy != sampler->end();
+    if (orientation != value.end() && !orientation->is_boolean())
+        invalid(where + ".flipY", "expected boolean");
+    if (hasLegacy && !legacy->is_boolean())
+        invalid(where + ".sampler.flipY", "expected boolean");
+    if (orientation != value.end() && hasLegacy && *orientation != *legacy)
+        invalid(where + ".flipY", "conflicts with sampler.flipY");
+    if (orientation != value.end())
+        channel.flipY = orientation->get<bool>();
+    else if (hasLegacy)
+        channel.flipY = legacy->get<bool>();
     const bool assetType = channel.source == ChannelSource::Texture2D || channel.source == ChannelSource::Cubemap ||
                            channel.source == ChannelSource::Volume;
     if (assetType)
@@ -213,7 +227,7 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
     {
         invalid(where + ".buffer", "not applicable to " + type);
     }
-    if (!channel.sampler.flipY &&
+    if (!channel.flipY &&
         (channel.source == ChannelSource::Cubemap || channel.source == ChannelSource::Buffer ||
          channel.source == ChannelSource::Keyboard || channel.source == ChannelSource::Volume))
         warnings.push_back(where + ": flipY is not supported for " + type + " channels");
@@ -281,7 +295,7 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
 static Json writeChannel(const ProjectChannel& channel)
 {
     if (channel.source == ChannelSource::None && channel.sampler == ProjectSampler {} && channel.assetId.empty() &&
-        channel.assetPath.empty() && channel.buffer == -1)
+        channel.assetPath.empty() && channel.buffer == -1 && channel.flipY)
         return nullptr;
     std::string type;
     switch (channel.source)
@@ -322,11 +336,14 @@ static Json writeChannel(const ProjectChannel& channel)
     default:
         throw std::runtime_error("Invalid project sampler filter");
     }
+    if (channel.sampler.anisotropy < 1 || channel.sampler.anisotropy > 16)
+        throw std::runtime_error("Invalid project sampler anisotropy");
     Json result = { { "type", type },
+                    { "flipY", channel.flipY },
                     { "sampler",
                       { { "filter", filter },
                         { "wrap", channel.sampler.repeat ? "repeat" : "clamp" },
-                        { "flipY", channel.sampler.flipY } } } };
+                        { "anisotropy", channel.sampler.anisotropy } } } };
     if (!channel.assetId.empty() || !channel.assetPath.empty())
     {
         result["asset"] = Json::object();

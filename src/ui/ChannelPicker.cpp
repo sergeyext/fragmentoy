@@ -225,7 +225,7 @@ void drawChannelCards(
         auto& channel = channels[i];
         const auto texture = frame.channelPreview(channel);
         const bool flipPreview = channel.source == project::ChannelSource::Buffer ||
-                                 (channel.source == project::ChannelSource::Texture2D && !channel.sampler.flipY);
+                                 (channel.source == project::ChannelSource::Texture2D && !channel.flipY);
         const auto start = ImGui::GetCursorScreenPos();
         const ImVec2 end(start.x + size.x, start.y + size.y);
         if (ImGui::InvisibleButton("channel", size))
@@ -256,27 +256,32 @@ void drawChannelCards(
         if (beginChannelSettingsPopup())
         {
             ImGui::Text("iChannel%d", i);
-            ImGui::BeginDisabled(channel.source == project::ChannelSource::None ||
-                                 channel.source == project::ChannelSource::Keyboard);
-            ImGui::SetNextItemWidth(100);
-            int filter = static_cast<int>(channel.sampler.filter);
-            if (ImGui::Combo("Filter", &filter, "Nearest\0Linear\0Mipmap\0"))
+            if (channel.source != project::ChannelSource::None && channel.source != project::ChannelSource::Keyboard)
             {
-                channel.sampler.filter = static_cast<project::ProjectSampler::Filter>(filter);
-                frame.compilePending = true;
-            }
-            if (channel.source != project::ChannelSource::Cubemap)
-            {
-                ImGui::SameLine();
-                if (ImGui::Checkbox("Repeat", &channel.sampler.repeat))
+                ImGui::SetNextItemWidth(100);
+                int filter = static_cast<int>(channel.sampler.filter);
+                if (ImGui::Combo("Filter", &filter, "Nearest\0Linear\0Mipmap\0"))
+                {
+                    channel.sampler.filter = static_cast<project::ProjectSampler::Filter>(filter);
                     frame.compilePending = true;
+                }
+                if (channel.source != project::ChannelSource::Cubemap)
+                {
+                    ImGui::SameLine();
+                    if (ImGui::Checkbox("Repeat", &channel.sampler.repeat))
+                        frame.compilePending = true;
+                }
+                ImGui::SetNextItemWidth(100);
+                if (ImGui::SliderInt("Anisotropy", &channel.sampler.anisotropy, 1, 16, "%d",
+                    ImGuiSliderFlags_AlwaysClamp))
+                    frame.compilePending = true;
+                if (channel.source == project::ChannelSource::Texture2D)
+                {
+                    ImGui::SameLine();
+                    if (ImGui::Checkbox("Flip Y", &channel.flipY))
+                        frame.compilePending = true;
+                }
             }
-            ImGui::SameLine();
-            ImGui::BeginDisabled(channel.source != project::ChannelSource::Texture2D);
-            if (ImGui::Checkbox("Flip Y", &channel.sampler.flipY))
-                frame.compilePending = true;
-            ImGui::EndDisabled();
-            ImGui::EndDisabled();
             drawChannelSourceTabs(channel,
                 project,
                 consumerBuffer,
