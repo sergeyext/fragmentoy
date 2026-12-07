@@ -1,13 +1,38 @@
 # Local MCP access
 
-MCP is disabled by default. Start Fragmentoy with a bearer token in its environment:
+MCP is disabled by default. Set a bearer token in Fragmentoy's environment before
+launching it, including when you intend to enable the server later from the menu:
 
 ```sh
 export FRAGMENTOY_MCP_TOKEN='replace-with-a-private-random-token'
+./fragmentoy
+```
+
+Choose **MCP → Enable MCP server** to start it. Alternatively, request the initial
+enabled state at launch:
+
+```sh
 ./fragmentoy --mcp
 ```
 
-The endpoint is `http://127.0.0.1:8765/mcp`; use `--mcp-port 9000` to choose another port. The token must be a nonempty valid bearer token and is required on every HTTP request. Keep it private and out of project files, command history and version control. A port conflict is reported on standard error while the editor continues running. Stop the server by closing Fragmentoy.
+The endpoint is `http://127.0.0.1:8765/mcp`. Use `--mcp-port 9000` to choose
+another port, whether or not `--mcp` is present. The token must be a nonempty
+valid bearer token and is required on every HTTP request. Keep it private and out
+of project files, command history and version control.
+
+Use the same menu item to stop and restart the server. Its enabled state is not
+saved between launches. During shutdown the status bar shows **MCP: Stopping**
+and the server checkbox is temporarily unavailable. The status bar otherwise
+shows **Disabled**, **Enabled** with the configured address, or **Failed to
+start**. Enabled indicates that startup was requested; it does not confirm that
+the listener is ready. On failure, the checkbox is unchecked and the editor
+remains usable. Hover over the failure status for guidance and see standard error
+for details; after correcting the cause, check the item to retry. The token is
+read at application launch, so an absent or invalid token requires restarting
+Fragmentoy with a valid one in its environment.
+
+Stopping closes the current server sessions. After restarting the server, clients
+must establish a new MCP session and refresh their tool list.
 
 For Codex CLI, make the same token available in Codex's environment and register the HTTP endpoint:
 

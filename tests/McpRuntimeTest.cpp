@@ -86,6 +86,7 @@ TEST(McpRuntimeTest, RestartsWithFreshAuthenticatedSessionsAndCancelsBothQueues)
     ASSERT_TRUE(waitFor([&] { return runtime.getDispatcher()->pending() == 2; }));
     runtime.stop();
     runtime.stop();
+    EXPECT_EQ(runtime.getStatus(), app::McpRuntime::Status::Stopping);
     ASSERT_EQ(normal.wait_for(1s), std::future_status::ready);
     ASSERT_EQ(capture.wait_for(1s), std::future_status::ready);
     for (auto* future : {&normal, &capture})

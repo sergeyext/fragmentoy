@@ -75,6 +75,8 @@ void McpRuntime::setAppImageEnabled(const bool enabled)
 
 McpRuntime::Status McpRuntime::getStatus() const
 {
+    if (stopping.valid())
+        return Status::Stopping;
     if (!requested)
         return Status::Disabled;
     if (!error.empty() || (generation && generation->service->hasStartupFailed()))

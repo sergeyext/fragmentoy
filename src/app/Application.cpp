@@ -3,6 +3,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -54,6 +55,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     bool compileFlashSuccess = false;
     double saveFlashUntil = 0;
     bool toggleFullscreen = false;
+    std::optional<bool> mcpEnabledRequest;
 
     std::filesystem::path settingsPath;
     try
@@ -227,6 +229,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .compilePending = compilePending,
         .toggleFullscreen = toggleFullscreen,
         .save = save,
+        .setMcpEnabled = [&](const bool enabled) { mcpEnabledRequest = enabled; },
         .setAppImageEnabled = setAppImageEnabled,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
@@ -384,7 +387,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         frame.focused = desktop.focused();
         const auto mcpStatus = mcpRuntime.getStatus();
         frame.mcpStatus = mcpStatus == McpRuntime::Status::Disabled ? ui::McpStatus::Disabled :
-            mcpStatus == McpRuntime::Status::Failed ? ui::McpStatus::Failed : ui::McpStatus::Enabled;
+            mcpStatus == McpRuntime::Status::Failed ? ui::McpStatus::Failed :
+            mcpStatus == McpRuntime::Status::Stopping ? ui::McpStatus::Stopping : ui::McpStatus::Enabled;
         frame.compileDuration = compileDuration;
         frame.compileFlashSuccess = compileFlashSuccess;
         workspace.drawFrame(frame);
@@ -399,6 +403,14 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 return result;
             });
         });
+        if (mcpEnabledRequest.has_value())
+        {
+            if (*mcpEnabledRequest)
+                mcpRuntime.start();
+            else
+                mcpRuntime.stop();
+            mcpEnabledRequest.reset();
+        }
     }
 }
 } // namespace app

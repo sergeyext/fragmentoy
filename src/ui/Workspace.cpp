@@ -102,6 +102,10 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         }
         if (ImGui::BeginMenu("MCP"))
         {
+            const auto enabled = frame.mcpStatus == McpStatus::Enabled;
+            if (ImGui::MenuItem("Enable MCP server", nullptr, enabled, frame.mcpStatus != McpStatus::Stopping))
+                frame.setMcpEnabled(!enabled);
+            ImGui::Separator();
             if (ImGui::MenuItem("Enable get_app_image", nullptr, frame.appImageEnabled))
                 frame.setAppImageEnabled(!frame.appImageEnabled);
             ImGui::EndMenu();
@@ -250,6 +254,8 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::AlignTextToFramePadding();
         if (frame.mcpStatus == McpStatus::Disabled)
             ImGui::TextDisabled("MCP: Disabled");
+        else if (frame.mcpStatus == McpStatus::Stopping)
+            ImGui::TextDisabled("MCP: Stopping");
         else if (frame.mcpStatus == McpStatus::Failed)
         {
             ImGui::TextColored({1.0f, 0.35f, 0.35f, 1.0f}, "MCP: Failed to start");

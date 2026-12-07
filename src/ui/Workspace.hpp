@@ -45,7 +45,8 @@ enum class McpStatus
 {
     Disabled,
     Enabled,
-    Failed
+    Failed,
+    Stopping
 };
 
 struct WorkspaceFrame
@@ -72,6 +73,7 @@ struct WorkspaceFrame
     bool& compilePending;
     bool& toggleFullscreen;
     std::function<bool(bool)> save;
+    std::function<void(bool)> setMcpEnabled;
     std::function<void(bool)> setAppImageEnabled;
     std::function<unsigned(app::PreviewInput)> renderPreview;
     std::function<unsigned(const project::ProjectChannel&)> channelPreview;

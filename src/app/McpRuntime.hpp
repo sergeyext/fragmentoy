@@ -14,7 +14,7 @@ namespace app
 class McpRuntime
 {
 public:
-    enum class Status { Disabled, Enabled, Failed };
+    enum class Status { Disabled, Enabled, Failed, Stopping };
 
     McpRuntime(int port, std::string token, bool appImageEnabled);
     ~McpRuntime();
