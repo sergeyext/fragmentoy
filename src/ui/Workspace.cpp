@@ -5,6 +5,8 @@
 
 #include <imgui.h>
 
+#include "ChannelLayout.hpp"
+#include "ChannelPicker.hpp"
 #include "Workspace.hpp"
 
 #include <imgui_stdlib.h>
@@ -181,6 +183,12 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         const float minimumWidth = std::min(160.0f, panelWidth * 0.5f);
         const float previewWidth = std::clamp(std::floor(panelWidth * previewFraction),
             minimumWidth, panelWidth - minimumWidth);
+        // Resolve tab changes before either channel slot, but render the preview before channel thumbnails.
+        const auto columnOrigin = ImGui::GetCursorScreenPos();
+        const auto editorWidth = panelWidth - previewWidth;
+        ImGui::SetCursorScreenPos({columnOrigin.x + previewWidth + actualGap, columnOrigin.y});
+        drawEditorColumn(frame, viewport, horizontalMargin, editorWidth, true);
+        ImGui::SetCursorScreenPos(columnOrigin);
         drawPreviewColumn(frame, previewWidth);
         ImGui::SameLine(0, 0);
         const ImVec2 splitterPos = ImGui::GetCursorScreenPos();
@@ -197,7 +205,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::GetWindowDrawList()->AddLine({splitterPos.x + actualGap * 0.5f, splitterPos.y},
             {splitterPos.x + actualGap * 0.5f, splitterPos.y + contentAvailable.y}, splitterColor);
         ImGui::SameLine(0, 0);
-        drawEditorColumn(frame, viewport, horizontalMargin);
+        drawEditorColumn(frame, viewport, horizontalMargin, editorWidth, false);
         ImGui::EndChild();
     }
     if (statusHeight >= 1.0f && available.x >= 1.0f)
@@ -326,11 +334,39 @@ static void editMetadataField(const char* label, const char* placeholder, std::s
 }
 
 
-void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float columnWidth) const
+ImVec2 channelCardSize(const float width)
+{
+    const auto& style = ImGui::GetStyle();
+    const auto layout = channelLayout(width, style.ItemSpacing.x, style.ItemSpacing.y, ImGui::GetTextLineHeight());
+    return {layout.cardWidth, layout.cardHeight};
+}
+
+float channelPanelHeight(const float width)
+{
+    const auto& style = ImGui::GetStyle();
+    return channelLayout(width, style.ItemSpacing.x, style.ItemSpacing.y, ImGui::GetTextLineHeight()).panelHeight;
+}
+
+void Workspace::drawChannelPanel(const WorkspaceFrame& frame)
+{
+    if (selected == 5)
+        return;
+    auto& pass = selected == 0 ? project.image : *project.buffers[selected - 1];
+    drawChannelCards(pass.channels, project, selected - 1, frame, channelCardSize(ImGui::GetContentRegionAvail().x));
+}
+
+void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float columnWidth)
 {
     ImGui::BeginChild("Preview column", {columnWidth, 0});
     const auto content = ImGui::GetContentRegionAvail();
-    const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 5.0f + 35.0f;
+    const auto descriptionWidth = std::max(1.0f, content.x - ImGui::CalcTextSize("Description").x -
+        ImGui::GetStyle().ItemSpacing.x);
+    const auto descriptionHeight = project.metadata.description.empty() ? ImGui::GetTextLineHeight() :
+        ImGui::CalcTextSize(project.metadata.description.c_str(), nullptr, false, descriptionWidth).y;
+    const auto wrappedExtra = std::max(0.0f, descriptionHeight - ImGui::GetTextLineHeight());
+    const auto channelsHeight = channelDock == ChannelDock::Left && selected != 5 ?
+        channelPanelHeight(content.x) + ImGui::GetStyle().ItemSpacing.y : 0.0f;
+    const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 5.0f + 35.0f + wrappedExtra + channelsHeight;
     const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - metadataHeight) * 16.0f / 9.0f));
     const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
     const auto [width, height] = drawPreview(size, frame);
@@ -361,6 +397,8 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     ImGui::TextUnformatted(
         project.metadata.createdDate.empty() ? "Not saved yet" : project.metadata.createdDate.c_str());
     editMetadataField("Description", "Add description", project.metadata.description, true);
+    if (channelDock == ChannelDock::Left)
+        drawChannelPanel(frame);
     ImGui::EndChild();
 }
 

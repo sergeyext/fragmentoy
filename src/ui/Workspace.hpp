@@ -89,6 +89,15 @@ struct WorkspaceShortcuts
 
 WorkspaceShortcuts getWorkspaceShortcuts();
 
+enum class ChannelDock
+{
+    Left,
+    Right
+};
+
+ImVec2 channelCardSize(float width);
+float channelPanelHeight(float width);
+
 class Workspace
 {
 public:
@@ -99,8 +108,10 @@ public:
     void drawFrame(WorkspaceFrame& frame);
 
 private:
-    void drawPreviewColumn(const WorkspaceFrame& frame, float columnWidth) const;
-    void drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, float horizontalMargin);
+    void drawPreviewColumn(const WorkspaceFrame& frame, float columnWidth);
+    void drawChannelPanel(const WorkspaceFrame& frame);
+    void drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, float horizontalMargin,
+        float columnWidth, bool tabsOnly);
 
     project::Project& project;
     std::string defaultBufferSource;
@@ -110,6 +121,7 @@ private:
     int selected = 0;
     int requestedTab = -1;
     float previewFraction = 0.5f;
+    ChannelDock channelDock = ChannelDock::Right;
     bool sourceChanged = false;
     bool markersRemapped = false;
 };

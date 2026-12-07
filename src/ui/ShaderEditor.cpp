@@ -95,7 +95,8 @@ void Workspace::syncEditor(const int index)
         editors[index].SetText(project.buffers[index - 1]->source);
 }
 
-void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, const float horizontalMargin)
+void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, const float horizontalMargin,
+    const float columnWidth, const bool tabsOnly)
 {
     assert(viewport != nullptr);
     auto& compilePending = frame.compilePending;
@@ -112,8 +113,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     {
         return name + (hasErrors(tab) ? " [error]" : "") + "###" + name;
     };
-    ImGui::BeginChild("Editor column", {0, 0});
-    if (ImGui::BeginTabBar("Passes"))
+    ImGui::BeginChild("Editor column", {columnWidth, 0});
+    if (tabsOnly && ImGui::BeginTabBar("Passes"))
     {
         if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Leading))
             ImGui::OpenPopup("Add pass");
@@ -211,13 +212,17 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         if (requestedTab == selected)
             requestedTab = -1;
     }
+    if (tabsOnly)
+    {
+        ImGui::EndChild();
+        return;
+    }
     if (ImGui::CollapsingHeader("Shader Inputs"))
         ImGui::TextWrapped("iResolution  iTime  iTimeDelta  iFrame  iFrameRate  iMouse  iDate  "
                            "iSampleRate  iChannelTime  iChannelResolution  iChannel0-3");
     const auto& style = ImGui::GetStyle();
-    const float cardWidth = std::max(24.0f, (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x * 3.0f) / 4.0f);
-    const ImVec2 cardSize(cardWidth, std::clamp(cardWidth * 0.56f, 50.0f, 110.0f));
-    const float cardHeight = selected == 5 ? 0.0f : cardSize.y + ImGui::GetTextLineHeight() + style.ItemSpacing.y;
+    const float cardHeight = selected != 5 && channelDock == ChannelDock::Right ?
+        channelPanelHeight(ImGui::GetContentRegionAvail().x) : 0.0f;
     const float footerHeight = cardHeight + ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f;
     const float editorHeight = std::max(60.0f, ImGui::GetContentRegionAvail().y - footerHeight);
     ImGui::PushFont(codeFont, codeFontSize);
@@ -363,11 +368,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         ImGui::PopTextWrapPos();
         ImGui::EndPopup();
     }
-    if (selected != 5)
-    {
-        auto& pass = selected == 0 ? project.image : *project.buffers[selected - 1];
-        drawChannelCards(pass.channels, project, selected - 1, frame, cardSize);
-    }
+    if (channelDock == ChannelDock::Right)
+        drawChannelPanel(frame);
     ImGui::EndChild();
 }
 
