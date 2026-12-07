@@ -38,6 +38,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
     GitGutter gitGutter;
     ui::Workspace workspace(session.getProject(), desktop.getCodeFont(), loadDefaultBufferSource(FRAGMENTOY_RESOURCES),
+        loadDefaultCubeSource(FRAGMENTOY_RESOURCES),
         [&](const int index, const std::string& text)
         {
             gitGutter.sourceEdited(static_cast<std::size_t>(index), text, GitGutter::Clock::now());

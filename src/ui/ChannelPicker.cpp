@@ -112,7 +112,7 @@ static void drawChannelSourceTabs(
     const auto source = channel.source;
 
     const bool misc = source == project::ChannelSource::None || source == project::ChannelSource::Keyboard ||
-                      source == project::ChannelSource::Buffer;
+                      source == project::ChannelSource::Buffer || source == project::ChannelSource::CubeA;
     if (ImGui::BeginTabItem("Misc", nullptr, selectOnOpen(misc)))
     {
         if (ImGui::BeginChild("source list", ImVec2(0.0f, 0.0f)))
@@ -147,6 +147,20 @@ static void drawChannelSourceTabs(
                 }
                 ImGui::EndDisabled();
             }
+            ImGui::BeginDisabled(!project.cubeA);
+            if (ImGui::Selectable("Cubemap A  (1024 x 1024, 4 ch, Float16, linear)",
+                                  source == project::ChannelSource::CubeA))
+            {
+                channel.source = project::ChannelSource::CubeA;
+                channel.assetId.clear();
+                channel.assetPath.clear();
+                channel.buffer = -1;
+                compilePending = true;
+                ImGui::CloseCurrentPopup();
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s frame", consumerBuffer >= 0 ? "Previous" : "Current");
+            ImGui::EndDisabled();
             if (ImGui::Selectable("Keyboard", source == project::ChannelSource::Keyboard))
             {
                 channel.source = project::ChannelSource::Keyboard;
@@ -223,7 +237,7 @@ void drawChannelCards(
         ImGui::PushID(i);
         ImGui::BeginGroup();
         auto& channel = channels[i];
-        const auto texture = frame.channelPreview(channel);
+        const auto texture = channel.source == project::ChannelSource::CubeA ? 0 : frame.channelPreview(channel);
         const bool flipPreview = channel.source == project::ChannelSource::Buffer ||
                                  (channel.source == project::ChannelSource::Texture2D && !channel.flipY);
         const auto start = ImGui::GetCursorScreenPos();
@@ -251,7 +265,31 @@ void drawChannelCards(
             const auto label = "Channel " + std::to_string(i);
             draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), label.c_str());
         }
+        else if (channel.source == project::ChannelSource::CubeA)
+        {
+            const auto color = IM_COL32(160, 195, 230, 255);
+            const ImVec2 center((start.x + end.x) * 0.5f, (start.y + end.y) * 0.5f);
+            const float radius = std::min(size.x, size.y) * 0.19f;
+            const ImVec2 top(center.x, center.y - radius), left(center.x - radius, center.y - radius * 0.5f);
+            const ImVec2 right(center.x + radius, center.y - radius * 0.5f);
+            const ImVec2 bottom(center.x, center.y + radius);
+            const ImVec2 lowerLeft(center.x - radius, center.y + radius * 0.5f);
+            const ImVec2 lowerRight(center.x + radius, center.y + radius * 0.5f);
+            draw->AddLine(top, left, color);
+            draw->AddLine(top, right, color);
+            draw->AddLine(left, center, color);
+            draw->AddLine(right, center, color);
+            draw->AddLine(center, bottom, color);
+            draw->AddLine(left, lowerLeft, color);
+            draw->AddLine(right, lowerRight, color);
+            draw->AddLine(lowerLeft, bottom, color);
+            draw->AddLine(lowerRight, bottom, color);
+            draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), "Cubemap A");
+        }
         draw->AddRect(start, end, IM_COL32(88, 103, 122, 255), 4.0f);
+        if (channel.source == project::ChannelSource::CubeA && ImGui::IsItemHovered())
+            ImGui::SetTooltip("Cubemap A\n1024 x 1024, 4 ch, Float16, linear\n%s frame",
+                consumerBuffer >= 0 ? "Previous" : "Current");
         ImGui::Text("iChannel%d", i);
         if (beginChannelSettingsPopup())
         {
@@ -265,7 +303,8 @@ void drawChannelCards(
                     channel.sampler.filter = static_cast<project::ProjectSampler::Filter>(filter);
                     frame.compilePending = true;
                 }
-                if (channel.source != project::ChannelSource::Cubemap)
+                if (channel.source != project::ChannelSource::Cubemap &&
+                    channel.source != project::ChannelSource::CubeA)
                 {
                     ImGui::SameLine();
                     if (ImGui::Checkbox("Repeat", &channel.sampler.repeat))

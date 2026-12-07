@@ -21,6 +21,18 @@
 
 namespace app
 {
+std::string loadDefaultCubeSource(const std::filesystem::path& resources)
+{
+    const auto path = resources / "default_project" / "cube-a.glsl";
+    auto file = std::ifstream(path, std::ios::binary);
+    if (!file)
+        throw std::runtime_error("Cannot open default Cube A shader: " + path.string());
+    auto source = std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    if (file.bad())
+        throw std::runtime_error("Cannot read default Cube A shader: " + path.string());
+    return source;
+}
+
 std::string loadDefaultBufferSource(const std::filesystem::path& resources)
 {
     const auto path = resources / "default_buffer.glsl";

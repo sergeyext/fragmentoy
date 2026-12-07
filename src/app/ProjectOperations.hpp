@@ -14,4 +14,6 @@ void openProject(ProjectSession& session, const std::filesystem::path& path, boo
 void reloadProject(ProjectSession& session, bool discardUnsaved);
 void saveProject(ProjectSession& session, const std::filesystem::path& path = {}, bool requireAbsolute = true);
 int setShaderSource(project::Project& project, std::string_view pass, std::string code);
+void removeBuffer(project::Project& project, int index);
+void removeCubeA(project::Project& project);
 } // namespace app

@@ -20,9 +20,9 @@
 namespace app
 {
 
-using GitMarkers = std::array<std::vector<git::LineChange>, 6>;
+using GitMarkers = std::array<std::vector<git::LineChange>, 7>;
 
-// Editor order: Image, Buffer A-D, Common. All public methods run on the main thread.
+// Editor order: Image, Buffer A-D, Common, Cube A. All public methods run on the main thread.
 class GitGutter
 {
 public:
@@ -71,19 +71,19 @@ private:
     void run(std::stop_token stop);
     void schedule(std::size_t index, bool refresh);
 
-    std::array<Snapshot, 6> snapshots;
+    std::array<Snapshot, 7> snapshots;
     GitMarkers markers;
     std::filesystem::path projectPath;
     std::filesystem::path projectKey;
     std::uint64_t generation = 0;
     std::uint64_t nextSerial = 0;
-    std::array<std::uint64_t, 6> latestSerial {};
+    std::array<std::uint64_t, 7> latestSerial {};
     Clock::time_point nextPoll {};
     bool wasFocused = false;
     std::mutex mutex;
     std::condition_variable_any changed;
-    std::array<std::optional<Job>, 6> jobs;
-    std::array<std::optional<Result>, 6> results;
+    std::array<std::optional<Job>, 7> jobs;
+    std::array<std::optional<Result>, 7> results;
     std::function<void()> beforeWork;
     bool busy = false;
     std::jthread worker;

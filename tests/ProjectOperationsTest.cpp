@@ -580,3 +580,44 @@ TEST(ProjectOperationsTest, CubePassRebasesAssetsAndProducesDistinctRenderInputs
     EXPECT_EQ(session.prepareRenderProject().cubeA->channels[1].kind, render::StaticMediaKind::Volume);
     fs::remove_all(dir);
 }
+
+TEST(ProjectOperationsTest, RemovingPassesClearsReferencesAndRetainsSampler)
+{
+    project::Project project;
+    project.buffers[0].emplace();
+    project.cubeA.emplace();
+    project.image.channels[0].source = project::ChannelSource::CubeA;
+    project.image.channels[0].sampler.anisotropy = 8;
+    project.buffers[0]->channels[0].source = project::ChannelSource::CubeA;
+    project.cubeA->channels[0].source = project::ChannelSource::Buffer;
+    project.cubeA->channels[0].buffer = 0;
+    project.cubeA->channels[0].sampler.repeat = false;
+    app::removeBuffer(project, 0);
+    EXPECT_EQ(project.cubeA->channels[0].source, project::ChannelSource::None);
+    EXPECT_FALSE(project.cubeA->channels[0].sampler.repeat);
+    project.buffers[0].emplace();
+    project.buffers[0]->channels[0].source = project::ChannelSource::CubeA;
+    app::removeCubeA(project);
+    EXPECT_FALSE(project.cubeA);
+    EXPECT_EQ(project.image.channels[0].source, project::ChannelSource::None);
+    EXPECT_EQ(project.image.channels[0].sampler.anisotropy, 8);
+    EXPECT_EQ(project.buffers[0]->channels[0].source, project::ChannelSource::None);
+    const auto dir = fs::temp_directory_path() / "fragmentoy-removed-cube-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    project::saveProject(dir / "project.json", project);
+    std::vector<std::string> warnings;
+    EXPECT_EQ(project::loadProject(dir / "project.json", warnings), project);
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, DefaultCubeSourceIsLoadedFromResource)
+{
+    const auto source = app::loadDefaultCubeSource(FRAGMENTOY_RESOURCES);
+    std::ifstream file(fs::path(FRAGMENTOY_RESOURCES) / "default_project" / "cube-a.glsl", std::ios::binary);
+    ASSERT_TRUE(file);
+    EXPECT_EQ(source, std::string(std::istreambuf_iterator<char>(file), {}));
+    EXPECT_NE(source.find("mainCubemap"), std::string::npos);
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    EXPECT_FALSE(session.getProject().cubeA);
+}

@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include "app/ProjectOperations.hpp"
 #include "git/LineDiff.hpp"
 
 #include "ChannelPicker.hpp"
@@ -25,17 +26,19 @@ static render::ShaderSource shaderSourceForTab(const int tab)
     case 3: return render::ShaderSource::BufferC;
     case 4: return render::ShaderSource::BufferD;
     case 5: return render::ShaderSource::Common;
+    case 6: return render::ShaderSource::CubeA;
     default: return render::ShaderSource::Image;
     }
 }
 
 Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std::string bufferSource,
+    std::string cubeSource,
     std::function<void(int, const std::string&)> onSourceEdit)
-    : project(authoredProject), defaultBufferSource(std::move(bufferSource)),
+    : project(authoredProject), defaultBufferSource(std::move(bufferSource)), defaultCubeSource(std::move(cubeSource)),
       onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
 {
     assert(codeFont != nullptr);
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
     {
         auto& editor = editors[i];
         editor.SetLanguage(TextEditor::LookupLanguage("GLSL"));
@@ -61,6 +64,11 @@ Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std:
                     project.buffers[i - 1]->source = editors[i].GetText();
                     text = &project.buffers[i - 1]->source;
                 }
+                else if (i == 6 && project.cubeA)
+                {
+                    project.cubeA->source = editors[i].GetText();
+                    text = &project.cubeA->source;
+                }
                 if (text != nullptr && this->onSourceEdit)
                 {
                     this->onSourceEdit(i, *text);
@@ -78,6 +86,7 @@ void Workspace::resetEditors()
     for (int i = 0; i < 4; ++i)
         editors[i + 1].SetText(project.buffers[i] ? project.buffers[i]->source : "");
     editors[5].SetText(project.common ? *project.common : "");
+    editors[6].SetText(project.cubeA ? project.cubeA->source : "");
     selected = 0;
     requestedTab = 0;
     sourceChanged = false;
@@ -86,11 +95,13 @@ void Workspace::resetEditors()
 
 void Workspace::syncEditor(const int index)
 {
-    assert(index >= 0 && index < 6);
+    assert(index >= 0 && index < 7);
     if (index == 0)
         editors[index].SetText(project.image.source);
     else if (index == 5)
         editors[index].SetText(*project.common);
+    else if (index == 6)
+        editors[index].SetText(project.cubeA->source);
     else
         editors[index].SetText(project.buffers[index - 1]->source);
 }
@@ -140,6 +151,15 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                     compilePending = true;
                 }
             }
+            if (!project.cubeA && ImGui::MenuItem("Cube A"))
+            {
+                sourceChanged = true;
+                project.cubeA.emplace();
+                project.cubeA->source = defaultCubeSource;
+                editors[6].SetText(project.cubeA->source);
+                requestedTab = 6;
+                compilePending = true;
+            }
             ImGui::EndPopup();
         }
         const auto imageLabel = tabLabel("Image", 0);
@@ -164,21 +184,30 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             if (!openTab)
             {
                 sourceChanged = true;
-                project.buffers[i].reset();
-                auto clearReferences = [i](project::ProjectPass& pass)
-                {
-                    for (auto& channel : pass.channels)
-                        if (channel.source == project::ChannelSource::Buffer && channel.buffer == i)
-                        {
-                            channel.source = project::ChannelSource::None;
-                            channel.buffer = -1;
-                        }
-                };
-                clearReferences(project.image);
-                for (auto& pass : project.buffers)
-                    if (pass)
-                        clearReferences(*pass);
+                app::removeBuffer(project, i);
                 if (selected == i + 1)
+                {
+                    selected = 0;
+                    requestedTab = 0;
+                }
+                compilePending = true;
+            }
+        }
+        if (project.cubeA)
+        {
+            bool openTab = true;
+            const auto cubeLabel = tabLabel("Cube A", 6);
+            if (ImGui::BeginTabItem(cubeLabel.c_str(), &openTab,
+                                    requestedTab == 6 ? ImGuiTabItemFlags_SetSelected : 0))
+            {
+                selected = 6;
+                ImGui::EndTabItem();
+            }
+            if (!openTab)
+            {
+                sourceChanged = true;
+                app::removeCubeA(project);
+                if (selected == 6)
                 {
                     selected = 0;
                     requestedTab = 0;
@@ -236,7 +265,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         if (item.source == source && item.line > 0 && item.line <= annotationRows.size())
             ++annotationRows[item.line - 1];
     const auto& sourceText = selected == 0 ? project.image.source : selected == 5 ? *project.common
-        : project.buffers[selected - 1]->source;
+        : selected == 6 ? project.cubeA->source : project.buffers[selected - 1]->source;
     auto lineCount = git::logicalLineCount(sourceText);
     auto refreshedLineCount = false;
     editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});

@@ -401,8 +401,9 @@ void Workspace::drawChannelPanel(const WorkspaceFrame& frame)
     ImGui::PopFont();
     ImGui::SetItemTooltip("Drag channels to the other column");
     channelDragStarted = ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
-    auto& pass = selected == 0 ? project.image : *project.buffers[selected - 1];
-    drawChannelCards(pass.channels, project, selected - 1, frame, channelCardSize(ImGui::GetContentRegionAvail().x));
+    auto& pass = selected == 0 ? project.image : selected == 6 ? *project.cubeA : *project.buffers[selected - 1];
+    const int consumer = selected == 6 ? 4 : selected - 1;
+    drawChannelCards(pass.channels, project, consumer, frame, channelCardSize(ImGui::GetContentRegionAvail().x));
 }
 
 void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float columnWidth)

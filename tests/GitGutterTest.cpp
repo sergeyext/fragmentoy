@@ -132,8 +132,11 @@ TEST(GitGutterTest, DebouncesEditsAndMapsPasses)
     project.common = "common\n";
     project.buffers[3] = project::ProjectPass {};
     project.buffers[3]->source = "buffer\n";
+    project.cubeA.emplace();
+    project.cubeA->source = "cube\nfirst\nsecond\n";
     project.sourceFiles[1] = "custom/common.glsl";
     project.sourceFiles[5] = "custom/buffer-d.glsl";
+    project.sourceFiles[6] = "custom/cube-a.glsl";
     const auto projectPath = path / "test.fragmentoy.json";
     const auto initial = app::GitGutter::Clock::time_point {} + 1s;
     {
@@ -144,6 +147,8 @@ TEST(GitGutterTest, DebouncesEditsAndMapsPasses)
         ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
         ASSERT_EQ(gutter.getMarkers()[4].size(), 1);
         ASSERT_EQ(gutter.getMarkers()[5].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[6].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[6][0].count, 3);
         EXPECT_TRUE(gutter.getMarkers()[1].empty());
         project.image.source = "one\ntwo\n";
         gutter.update(projectPath, project, initial + 10ms, true);

@@ -6,6 +6,39 @@
 
 namespace app
 {
+static void clearReferences(project::Project& project, const project::ChannelSource source, const int buffer)
+{
+    const auto clear = [source, buffer](project::ProjectPass& pass)
+    {
+        for (auto& channel : pass.channels)
+            if (channel.source == source && (source != project::ChannelSource::Buffer || channel.buffer == buffer))
+            {
+                channel.source = project::ChannelSource::None;
+                channel.buffer = -1;
+            }
+    };
+    clear(project.image);
+    for (auto& pass : project.buffers)
+        if (pass)
+            clear(*pass);
+    if (project.cubeA)
+        clear(*project.cubeA);
+}
+
+void removeBuffer(project::Project& project, const int index)
+{
+    if (index < 0 || index >= static_cast<int>(project.buffers.size()))
+        throw std::out_of_range("Invalid buffer index");
+    project.buffers[index].reset();
+    clearReferences(project, project::ChannelSource::Buffer, index);
+}
+
+void removeCubeA(project::Project& project)
+{
+    project.cubeA.reset();
+    clearReferences(project, project::ChannelSource::CubeA, -1);
+}
+
 int setShaderSource(project::Project& project, const std::string_view pass, std::string code)
 {
     if (pass == "image")
