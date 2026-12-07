@@ -38,6 +38,9 @@ def main():
     x.XResizeWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_uint, ctypes.c_uint]
     x.XFlush.argtypes = [ctypes.c_void_p]
     xtest.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+    xtest.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+    x.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x.XKeysymToKeycode.restype = ctypes.c_uint
     display = x.XOpenDisplay(None)
     assert display, "Cannot open X11 display"
 
@@ -73,6 +76,28 @@ def main():
     def toggle(window):
         click(window, 75, 10)
         click(window, 100, 30)
+
+    def escape():
+        key = x.XKeysymToKeycode(display, 0xff1b)
+        xtest.XTestFakeKeyEvent(display, key, 1, 0)
+        xtest.XTestFakeKeyEvent(display, key, 0, 0)
+        x.XFlush(display)
+        time.sleep(0.5)
+
+    def save_shortcut():
+        ctrl = x.XKeysymToKeycode(display, 0xffe3)
+        key = x.XKeysymToKeycode(display, ord("s"))
+        xtest.XTestFakeKeyEvent(display, ctrl, 1, 0)
+        xtest.XTestFakeKeyEvent(display, key, 1, 0)
+        xtest.XTestFakeKeyEvent(display, key, 0, 0)
+        xtest.XTestFakeKeyEvent(display, ctrl, 0, 0)
+        x.XFlush(display)
+        time.sleep(0.5)
+
+    def status_pixels(rows):
+        # At 1200x720 the strip occupies the bottom margin and its left text is
+        # outside the animated preview. Compare it without depending on fonts.
+        return tuple(bytes(row[16 * 4:300 * 4]) for row in rows[688:704])
 
     with tempfile.TemporaryDirectory(prefix="fragmentoy-app-image-") as temporary:
         config = Path(temporary) / "fragmentoy" / "settings.json"
@@ -156,6 +181,66 @@ def main():
             assert (width, height) == (1200, 720)
             assert all(value == 255 for row in rows for value in row[3::4])
             assert len({bytes(row) for row in rows}) > 10
+            status = status_pixels(rows)
+            assert len({pixel for row in status for pixel in zip(row[0::4], row[1::4], row[2::4])}) > 2, \
+                "Expected visible status text and separator"
+            project_path = str(Path(temporary) / "status-project.json")
+            assert not call("save_project", {"path": project_path}).get("isError")
+            assert not call("get_project")["structuredContent"]["dirty"]
+            assert status_pixels(decode_png(call("get_app_image")["content"])[2]) == status
+            assert not call("open_project", {"path": project_path}).get("isError")
+            assert not call("get_project")["structuredContent"]["dirty"]
+            assert status_pixels(decode_png(call("get_app_image")["content"])[2]) == status
+            toggle(window)
+            assert "get_app_image" not in tools()
+            assert not call("get_project")["structuredContent"]["dirty"]
+            toggle(window)
+            assert "get_app_image" in tools()
+            assert status_pixels(decode_png(call("get_app_image")["content"])[2]) == status
+            click(window, 575, 373)
+            full_width, full_height, full_rows = decode_png(call("get_app_image")["content"])
+            assert (full_width, full_height) == (1600, 1000)
+            assert all(full_rows[y][xpos] == 0 for y in range(970, 990)
+                       for xpos in range(16 * 4, 300 * 4) if xpos % 4 != 3), \
+                "Fullscreen preview should have no status text"
+            escape()
+            width, height, restored_rows = decode_png(call("get_app_image")["content"])
+            assert (width, height) == (1200, 720)
+            assert status_pixels(restored_rows) == status
+            original = call("get_project")["structuredContent"]["project"]["passes"]["image"]["source"]
+            long_source = "\n".join("// scroll test line " + str(i) for i in range(100)) + "\n" + original
+            assert not call("set_shader_code", {"pass": "image", "code": long_source}).get("isError")
+            _, _, before_scroll = decode_png(call("get_app_image")["content"])
+            x.XWarpPointer(display, 0, window, 0, 0, 0, 0, 900, 300)
+            x.XFlush(display)
+            for _ in range(8):
+                xtest.XTestFakeButtonEvent(display, 5, 1, 0)
+                xtest.XTestFakeButtonEvent(display, 5, 0, 0)
+            x.XFlush(display)
+            time.sleep(0.5)
+            _, _, after_scroll = decode_png(call("get_app_image")["content"])
+            assert any(before_scroll[y][680 * 4:1100 * 4] != after_scroll[y][680 * 4:1100 * 4]
+                       for y in range(100, 500)), "Editor did not scroll"
+            mouse_shader = ("void mainImage(out vec4 c, in vec2 p) { "
+                            "c = vec4(iMouse.xy / iResolution.xy, 0.0, 1.0); }")
+            assert not call("set_shader_code", {"pass": "image", "code": mouse_shader}).get("isError")
+            click(window, 630, 570)  # Compile button
+            click(window, 100, 100)
+            _, _, first_mouse = decode_png(call("get_buffer_image", {"buffer": "image"})["content"])
+            click(window, 400, 250)
+            _, _, second_mouse = decode_png(call("get_buffer_image", {"buffer": "image"})["content"])
+            # Preview origin is (16,35), size 572x321; PNG is linear RGBA8.
+            for rows, expected in ((first_mouse, (37, 204)), (second_mouse, (171, 85))):
+                pixel = rows[len(rows) // 2][:4]
+                assert all(abs(pixel[i] - expected[i]) <= 2 for i in range(2)), \
+                    f"Unexpected preview mouse coordinates: {pixel!r}"
+            click(window, 900, 300)
+            _, _, editor_mouse = decode_png(call("get_buffer_image", {"buffer": "image"})["content"])
+            assert editor_mouse == second_mouse, "Editor input unexpectedly changed preview iMouse"
+            assert not call("set_shader_code", {"pass": "image", "code": original}).get("isError")
+            assert not call("compile").get("isError")
+            save_shortcut()
+            assert not call("get_project")["structuredContent"]["dirty"], "Save shortcut did not save"
             _, _, moving = decode_png(call("get_buffer_image", {"buffer": "image"})["content"])
             time.sleep(0.5)
             _, _, later = decode_png(call("get_buffer_image", {"buffer": "image"})["content"])
