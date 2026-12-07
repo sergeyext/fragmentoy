@@ -207,6 +207,15 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         return 0;
     };
 
+    const auto updateChannel = [&](const std::string_view pass, const int index, const ChannelPatch& patch)
+    {
+        const auto previousSize = session.getAssets().size();
+        const bool changed = session.updateChannel(pass, index, patch);
+        for (auto i = previousSize; i < session.getAssets().size(); ++i)
+            session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
+        return changed;
+    };
+
     ui::WorkspaceFrame frame {
         .assets = session.getAssets(),
         .gitMarkers = gitGutter.getMarkers(),
@@ -239,11 +248,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         {
             try
             {
-                const auto previousSize = session.getAssets().size();
-                const bool changed = session.updateChannel(pass, index, patch);
-                for (auto i = previousSize; i < session.getAssets().size(); ++i)
-                    session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
-                return changed;
+                return updateChannel(pass, index, patch);
             }
             catch (const std::exception& error)
             {
@@ -335,6 +340,19 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 if (command.passAction != mcp::Command::PassAction::List)
                     compilePending = true;
                 result.passes = listPasses(session.getProject());
+            }
+            else if (command.type == mcp::Command::Type::ControlChannel)
+            {
+                if (command.channelAction == mcp::Command::ChannelAction::Set)
+                    compilePending |= updateChannel(command.pass, command.channel, command.channelPatch);
+                else if (command.channelAction == mcp::Command::ChannelAction::Remove)
+                {
+                    ChannelPatch patch;
+                    patch.source = ChannelSourceValue {};
+                    compilePending |= updateChannel(command.pass, command.channel, patch);
+                }
+                result.channel = getChannel(session.getProject(), command.pass, command.channel);
+                result.samplerApplicability = samplerApplicability(result.channel.source);
             }
             else if (command.type == mcp::Command::Type::SetShaderCode)
             {

@@ -71,6 +71,21 @@ static `cubemap` assets. Cube A is omitted from the snapshot when absent.
   `add` and `remove` require a `pass` (`common`, `bufferA`–`bufferD`, or `cubeA`); `list` forbids it.
   Image is mandatory. New passes use the bundled defaults. Removing a producer clears its channel references
   while retaining sampler preferences; no shader files are written or deleted until an explicit save.
+- `control_channel(pass, channel, action="get", source?, sampler?)` reads, changes or clears one channel.
+  Pass is `image`, `bufferA`–`bufferD`, or `cubeA`, and channel is an integer from 0 to 3. `get` and
+  `remove` accept neither source nor sampler; `set` requires a source or at least one sampler field.
+  Every success returns the current source and applicable sampler values. None and Keyboard return an empty sampler.
+  Set validates the entire change before committing it; unspecified settings survive source changes and removal.
+
+  Source objects are `{"type":"none"}`, `{"type":"keyboard"}`, `{"type":"cubeA"}`,
+  `{"type":"buffer","buffer":"A"}`, or a `texture2d`, `cubemap` or `volume` with
+  `"asset":{"id":"..."}` for a standard catalog ID or `"asset":{"path":"..."}` for a
+  project-relative path. The referenced producer must exist. The sampler fields are `repeat` (boolean),
+  `filter` (`nearest`, `linear`, `mipmap`) and `anisotropy` (integer 1–16). Texture 2D, buffers and
+  volume allow all three; static cubemap and Cube A allow filter and anisotropy, with fixed clamp;
+  Keyboard and None allow none. Explicitly inapplicable fields are rejected. Values returned are authored
+  preferences, even if hardware limits anisotropy. `flipY` remains a separate GUI orientation setting;
+  neither `flipY` nor the disk-format `wrap` token is accepted by this tool.
 - `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, `cubeA`, or `bufferA` through `bufferD` pass. It does not create a pass, compile or save.
 - `compile()` compiles the current in-memory source and returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. It does not reread files. A shader error is a successful tool response with `success: false`; authored source remains available and a failed edit compile retains the last working preview.
 - `fragmentoy_status()` is a read-only connectivity check.
@@ -81,6 +96,12 @@ For example, call `control_passes` with `{}` to list passes, with
 `{"action":"add","pass":"bufferA"}` to add Buffer A, or with
 `{"action":"remove","pass":"cubeA"}` to remove Cube A. Changes are authored edits;
 use `compile()` to inspect compilation results and `save_project()` to persist them.
+
+For example, `control_channel` with `{"pass":"image","channel":0,"action":"set",
+"source":{"type":"buffer","buffer":"A"},"sampler":{"repeat":false,"filter":"nearest"}}`
+binds Buffer A. A later `{"pass":"image","channel":0,"action":"set","sampler":{"anisotropy":8}}`
+changes only anisotropy; `{"pass":"image","channel":0,"action":"remove"}` clears the binding
+without discarding the saved sampler preferences.
 
 Project operations return `success`, `path` and `dirty`; invalid arguments, absent passes, dirty refusal, I/O errors and busy or shutting-down application state are tool errors. Requests wait up to five seconds; a cancelled or expired queued request will not run. If a request has already started when its wait ends, its outcome is unknown and it may complete.
 

@@ -16,6 +16,7 @@
 namespace mcp
 {
 bool parseControlPassesArguments(const protocol::Json& arguments, Command& command, std::string& error);
+bool parseControlChannelArguments(const protocol::Json& arguments, Command& command, std::string& error);
 class Service
 {
 public:

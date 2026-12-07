@@ -203,6 +203,12 @@ TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
     EXPECT_EQ((*control)["inputSchema"]["additionalProperties"], false);
     EXPECT_EQ(std::count_if(tools.begin(), tools.end(), [](const auto& tool)
         { return tool["name"] == "control_passes"; }), 1);
+    const auto channel = std::find_if(tools.begin(), tools.end(), [](const auto& tool)
+        { return tool["name"] == "control_channel"; });
+    ASSERT_NE(channel, tools.end());
+    EXPECT_EQ((*channel)["inputSchema"]["properties"]["action"]["default"], "get");
+    EXPECT_EQ((*channel)["inputSchema"]["required"], (mcp::protocol::Json::array({"pass", "channel"})));
+    EXPECT_EQ((*channel)["inputSchema"]["additionalProperties"], false);
     EXPECT_EQ(std::count_if(tools.begin(), tools.end(), [](const auto& tool)
         { return tool["name"] == "get_app_image"; }), 1);
     EXPECT_NE(response->body.find("fragmentoy_status"), std::string::npos);
@@ -278,4 +284,27 @@ TEST(McpServiceTest, ValidatesControlPassesArguments)
              {{"action", "remove"}, {"pass", "CubeA"}}, {{"extra", 1}},
              {{"action", "add"}, {"pass", "common"}, {"extra", 1}} })
         EXPECT_FALSE(mcp::parseControlPassesArguments(args, command, error)) << args;
+}
+
+TEST(McpServiceTest, ValidatesControlChannelArguments)
+{
+    auto command = mcp::Command(mcp::Command::Type::ControlChannel);
+    std::string error;
+    EXPECT_TRUE(mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0}}, command, error));
+    EXPECT_EQ(command.channelAction, mcp::Command::ChannelAction::Get);
+    EXPECT_TRUE(mcp::parseControlChannelArguments({{"pass", "cubeA"}, {"channel", 3}, {"action", "set"},
+        {"source", {{"type", "buffer"}, {"buffer", "A"}}},
+        {"sampler", {{"repeat", false}, {"filter", "nearest"}, {"anisotropy", 16}}}}, command, error));
+    for (const auto& args : std::vector<mcp::protocol::Json> {
+        nullptr, {{"pass", "common"}, {"channel", 0}}, {{"pass", "image"}, {"channel", true}},
+        {{"pass", "image"}, {"channel", 1.5}}, {{"pass", "image"}, {"channel", 4}},
+        {{"pass", "image"}, {"channel", 0}, {"action", "set"}},
+        {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"sampler", mcp::protocol::Json::object()}},
+        {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"sampler", {{"flipY", false}}}},
+        {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"sampler", {{"anisotropy", true}}}},
+        {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"source", {{"type", "buffer"}, {"buffer", "a"}}}},
+        {{"pass", "image"}, {"channel", 0}, {"source", {{"type", "none"}}}},
+        {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"source", {{"type", "texture2d"},
+            {"asset", {{"id", "a"}, {"path", "b"}}}}}} })
+        EXPECT_FALSE(mcp::parseControlChannelArguments(args, command, error)) << args;
 }

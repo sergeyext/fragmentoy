@@ -16,6 +16,112 @@
 
 namespace mcp
 {
+static bool onlyKeys(const protocol::Json& object, const std::initializer_list<std::string_view> keys)
+{
+    if (!object.is_object()) return false;
+    for (auto it = object.begin(); it != object.end(); ++it)
+        if (std::ranges::find(keys, it.key()) == keys.end()) return false;
+    return true;
+}
+
+bool parseControlChannelArguments(const protocol::Json& args, Command& command, std::string& error)
+{
+    const auto invalid = [&error](const char* message) { error = message; return false; };
+    if (!onlyKeys(args, {"pass", "channel", "action", "source", "sampler"}) ||
+        !args.contains("pass") || !args["pass"].is_string() || !args.contains("channel") ||
+        !args["channel"].is_number_integer() || args["channel"] < 0 || args["channel"] > 3 ||
+        (args.contains("action") && !args["action"].is_string()))
+        return invalid("Expected render pass, channel integer 0 through 3 and optional action");
+    command.pass = args["pass"].get<std::string>();
+    constexpr std::array<std::string_view, 6> names {"image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"};
+    if (std::ranges::find(names, command.pass) == names.end()) return invalid("Unknown render pass");
+    command.channel = args["channel"].get<int>();
+    const auto action = args.value("action", std::string("get"));
+    if (action == "get") command.channelAction = Command::ChannelAction::Get;
+    else if (action == "set") command.channelAction = Command::ChannelAction::Set;
+    else if (action == "remove") command.channelAction = Command::ChannelAction::Remove;
+    else return invalid("Action must be get, set or remove");
+    command.channelPatch = {};
+    if (command.channelAction != Command::ChannelAction::Set)
+    {
+        if (args.contains("source") || args.contains("sampler"))
+            return invalid("Source and sampler are allowed only for set");
+        return true;
+    }
+    if (args.contains("source"))
+    {
+        const auto& source = args["source"];
+        if (!onlyKeys(source, {"type", "buffer", "asset"}) || !source.contains("type") || !source["type"].is_string())
+            return invalid("Expected a channel source object with type");
+        const auto type = source["type"].get<std::string>();
+        app::ChannelSourceValue value;
+        if (type == "none") value.type = project::ChannelSource::None;
+        else if (type == "keyboard") value.type = project::ChannelSource::Keyboard;
+        else if (type == "cubeA") value.type = project::ChannelSource::CubeA;
+        else if (type == "buffer") value.type = project::ChannelSource::Buffer;
+        else if (type == "texture2d") value.type = project::ChannelSource::Texture2D;
+        else if (type == "cubemap") value.type = project::ChannelSource::Cubemap;
+        else if (type == "volume") value.type = project::ChannelSource::Volume;
+        else return invalid("Unknown channel source type");
+        const bool asset = value.type == project::ChannelSource::Texture2D ||
+            value.type == project::ChannelSource::Cubemap || value.type == project::ChannelSource::Volume;
+        if (value.type == project::ChannelSource::Buffer)
+        {
+            if (source.size() != 2 || !source.contains("buffer") || !source["buffer"].is_string())
+                return invalid("Buffer source requires buffer A through D");
+            const auto name = source["buffer"].get<std::string>();
+            if (name.size() != 1 || name[0] < 'A' || name[0] > 'D')
+                return invalid("Buffer source requires buffer A through D");
+            value.buffer = name[0] - 'A';
+        }
+        else if (asset)
+        {
+            if (source.size() != 2 || !source.contains("asset") || !onlyKeys(source["asset"], {"id", "path"}) ||
+                source["asset"].size() != 1)
+                return invalid("Asset source requires exactly one id or relative path");
+            const auto& identity = source["asset"];
+            const auto key = identity.contains("id") ? "id" : "path";
+            if (!identity.contains(key) || !identity[key].is_string())
+                return invalid("Asset identity must be a string");
+            const auto text = identity[key].get<std::string>();
+            if (text.empty() || text.find('\0') != std::string::npos) return invalid("Asset identity must be nonempty");
+            if (identity.contains("id")) value.assetId = text;
+            else value.assetPath = text;
+        }
+        else if (source.size() != 1) return invalid("Unexpected channel source field");
+        command.channelPatch.source = std::move(value);
+    }
+    if (args.contains("sampler"))
+    {
+        const auto& sampler = args["sampler"];
+        if (!onlyKeys(sampler, {"repeat", "filter", "anisotropy"})) return invalid("Unknown sampler field");
+        if (sampler.contains("repeat"))
+        {
+            if (!sampler["repeat"].is_boolean()) return invalid("repeat must be boolean");
+            command.channelPatch.repeat = sampler["repeat"].get<bool>();
+        }
+        if (sampler.contains("filter"))
+        {
+            if (!sampler["filter"].is_string()) return invalid("filter must be nearest, linear or mipmap");
+            const auto filter = sampler["filter"].get<std::string>();
+            if (filter == "nearest") command.channelPatch.filter = project::ProjectSampler::Filter::Nearest;
+            else if (filter == "linear") command.channelPatch.filter = project::ProjectSampler::Filter::Linear;
+            else if (filter == "mipmap") command.channelPatch.filter = project::ProjectSampler::Filter::Mipmap;
+            else return invalid("filter must be nearest, linear or mipmap");
+        }
+        if (sampler.contains("anisotropy"))
+        {
+            const auto& value = sampler["anisotropy"];
+            if (!value.is_number_integer() || value < 1 || value > 16)
+                return invalid("anisotropy must be integer 1 through 16");
+            command.channelPatch.anisotropy = value.get<int>();
+        }
+    }
+    if (!command.channelPatch.source && !command.channelPatch.repeat && !command.channelPatch.filter &&
+        !command.channelPatch.anisotropy) return invalid("Set requires a source or nonempty sampler");
+    return true;
+}
+
 bool parseControlPassesArguments(const protocol::Json& arguments, Command& command, std::string& error)
 {
     if (!arguments.is_object() || arguments.size() > 2 ||
@@ -127,6 +233,33 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
         {"action", {{"type", "string"}, {"enum", {"list", "add", "remove"}}, {"default", "list"}}},
         {"pass", {{"type", "string"}, {"enum", {"image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"}}}}}},
         {"additionalProperties", false}};
+    protocol::ToolDefinition controlChannel;
+    controlChannel.name = "control_channel";
+    controlChannel.description = "Read or update a channel source and sampler";
+    const protocol::Json assetSchema = {{"type", "object"}, {"properties", {
+        {"id", {{"type", "string"}, {"minLength", 1}}}, {"path", {{"type", "string"}, {"minLength", 1}}}}},
+        {"oneOf", {{{"required", {"id"}}}, {{"required", {"path"}}}}}, {"additionalProperties", false}};
+    const protocol::Json sourceSchema = {{"oneOf", {
+        {{"type", "object"}, {"properties", {{"type", {{"type", "string"},
+            {"enum", {"none", "keyboard", "cubeA"}}}}}}, {"required", {"type"}}, {"additionalProperties", false}},
+        {{"type", "object"}, {"properties", {{"type", {{"const", "buffer"}}},
+            {"buffer", {{"type", "string"}, {"enum", {"A", "B", "C", "D"}}}}}},
+            {"required", {"type", "buffer"}}, {"additionalProperties", false}},
+        {{"type", "object"}, {"properties", {{"type", {{"type", "string"},
+            {"enum", {"texture2d", "cubemap", "volume"}}}}, {"asset", assetSchema}}},
+            {"required", {"type", "asset"}}, {"additionalProperties", false}}
+    }}};
+    const protocol::Json samplerSchema = {{"type", "object"}, {"properties", {
+        {"repeat", {{"type", "boolean"}}},
+        {"filter", {{"type", "string"}, {"enum", {"nearest", "linear", "mipmap"}}}},
+        {"anisotropy", {{"type", "integer"}, {"minimum", 1}, {"maximum", 16}}}}},
+        {"additionalProperties", false}};
+    controlChannel.input_schema = {{"type", "object"}, {"properties", {
+        {"pass", {{"type", "string"}, {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"}}}},
+        {"channel", {{"type", "integer"}, {"minimum", 0}, {"maximum", 3}}},
+        {"action", {{"type", "string"}, {"enum", {"get", "set", "remove"}}, {"default", "get"}}},
+        {"source", sourceSchema}, {"sampler", samplerSchema}}},
+        {"required", {"pass", "channel"}}, {"additionalProperties", false}};
     protocol::ToolDefinition compile;
     compile.name = "compile";
     compile.description = "Compile the authored shader and return diagnostics";
@@ -253,6 +386,46 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             if (!result.error.empty())
                 return protocol::ToolResult::error_text(std::move(result.error));
             protocol::Json state = {{"success", true}, {"passes", result.passes}};
+            auto response = protocol::ToolResult::text(state.dump());
+            response.structured_content = std::move(state);
+            return response;
+        })
+        .add_tool(std::move(controlChannel), [dispatch](const server::ToolContext& context)
+            -> core::Result<protocol::ToolResult>
+        {
+            auto command = Command(Command::Type::ControlChannel);
+            std::string error;
+            if (!parseControlChannelArguments(context.arguments, command, error))
+                return protocol::ToolResult::error_text(std::move(error));
+            auto result = dispatch(command, context);
+            if (!result.error.empty()) return protocol::ToolResult::error_text(std::move(result.error));
+            const auto& channel = result.channel;
+            protocol::Json source;
+            switch (channel.source)
+            {
+            case project::ChannelSource::None: source = {{"type", "none"}}; break;
+            case project::ChannelSource::Keyboard: source = {{"type", "keyboard"}}; break;
+            case project::ChannelSource::CubeA: source = {{"type", "cubeA"}}; break;
+            case project::ChannelSource::Buffer:
+                source = {{"type", "buffer"}, {"buffer", std::string(1, static_cast<char>('A' + channel.buffer))}};
+                break;
+            case project::ChannelSource::Texture2D:
+            case project::ChannelSource::Cubemap:
+            case project::ChannelSource::Volume:
+                source = {{"type", channel.source == project::ChannelSource::Texture2D ? "texture2d" :
+                    channel.source == project::ChannelSource::Cubemap ? "cubemap" : "volume"},
+                    {"asset", channel.assetId.empty() ? protocol::Json{{"path", channel.assetPath}} :
+                        protocol::Json{{"id", channel.assetId}}}};
+                break;
+            }
+            auto sampler = protocol::Json::object();
+            if (result.samplerApplicability.repeat) sampler["repeat"] = channel.sampler.repeat;
+            if (result.samplerApplicability.filter)
+                sampler["filter"] = channel.sampler.filter == project::ProjectSampler::Filter::Nearest ? "nearest" :
+                    channel.sampler.filter == project::ProjectSampler::Filter::Linear ? "linear" : "mipmap";
+            if (result.samplerApplicability.anisotropy) sampler["anisotropy"] = channel.sampler.anisotropy;
+            protocol::Json state = {{"success", true}, {"pass", command.pass}, {"channel", command.channel},
+                {"source", std::move(source)}, {"sampler", std::move(sampler)}};
             auto response = protocol::ToolResult::text(state.dump());
             response.structured_content = std::move(state);
             return response;

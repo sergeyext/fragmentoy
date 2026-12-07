@@ -73,6 +73,25 @@ TEST(McpDispatcherTest, CancelledPassMutationDoesNotExecute)
     EXPECT_FALSE(executed);
 }
 
+TEST(McpDispatcherTest, CancelledChannelMutationDoesNotExecute)
+{
+    mcp::Dispatcher queue;
+    std::atomic_bool cancelled = false;
+    auto request = std::async(std::launch::async, [&]
+    {
+        auto command = mcp::Command(CommandType::ControlChannel);
+        command.channelAction = mcp::Command::ChannelAction::Set;
+        command.channelPatch.source = app::ChannelSourceValue {project::ChannelSource::Keyboard, {}, {}, -1};
+        return queue.submit(command, 2s, [&] { return cancelled.load(); });
+    });
+    while (queue.pending() == 0) std::this_thread::yield();
+    cancelled = true;
+    EXPECT_FALSE(request.get().error.empty());
+    bool executed = false;
+    queue.drain([&](mcp::Command) { executed = true; return mcp::DispatchResult(); });
+    EXPECT_FALSE(executed);
+}
+
 TEST(McpDispatcherTest, PreservesOrderingAndPropagatesErrors)
 {
     mcp::Dispatcher queue(2);

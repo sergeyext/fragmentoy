@@ -155,6 +155,54 @@ def main():
             assert passes[name]["source"] == (root / "resources/default_buffer.glsl").read_text()
         for name in ("bufferA", "bufferB", "bufferC", "bufferD", "cubeA"):
             assert passes[name]["channels"] == [None] * 4
+        channel_schema = tools["control_channel"]["inputSchema"]
+        assert channel_schema["required"] == ["pass", "channel"]
+        assert channel_schema["properties"]["action"]["default"] == "get"
+        base = {"pass": "image", "channel": 0}
+        def channel_call(**kwargs):
+            return call("control_channel", {**base, **kwargs})["structuredContent"]
+        assert channel_call()["source"] == {"type": "none"}
+        before_invalid = call("get_project")["structuredContent"]
+        for invalid in ({"channel": True}, {"channel": 4}, {"channel": 1.5}, {"channel": 10**40},
+                        {"pass": "common"}, {"pass": "BufferA"}, {"action": None},
+                        {"action": "get", "source": None}, {"action": "remove", "sampler": {}},
+                        {"action": "set"}, {"action": "set", "sampler": {}},
+                        {"action": "set", "sampler": {"wrap": "clamp"}},
+                        {"action": "set", "sampler": {"flipY": True}},
+                        {"action": "set", "sampler": {"anisotropy": True}},
+                        {"action": "set", "sampler": {"anisotropy": 17}},
+                        {"action": "set", "source": {"type": "buffer", "buffer": "a"}},
+                        {"action": "set", "source": {"type": "texture2d", "asset": {"id": "x", "path": "x"}}}):
+            call("control_channel", {**base, **invalid}, error=True)
+        assert call("get_project")["structuredContent"] == before_invalid
+        buffer_source = {"type": "buffer", "buffer": "A"}
+        result = channel_call(action="set", source=buffer_source,
+                              sampler={"repeat": False, "filter": "mipmap", "anisotropy": 16})
+        assert result["source"] == buffer_source
+        assert result["sampler"] == {"repeat": False, "filter": "mipmap", "anisotropy": 16}
+        result = channel_call(action="set", sampler={"filter": "nearest"})
+        assert result["sampler"] == {"repeat": False, "filter": "nearest", "anisotropy": 16}
+        snapshot = call("get_project")["structuredContent"]
+        call("control_channel", {**base, "action": "set", "source": {"type": "cubeA"},
+                                 "sampler": {"repeat": False}}, error=True)
+        assert call("get_project")["structuredContent"] == snapshot
+        result = channel_call(action="set", source={"type": "cubeA"}, sampler={})
+        assert result["sampler"] == {"filter": "nearest", "anisotropy": 16}
+        assert channel_call(action="set", source={"type": "keyboard"})["sampler"] == {}
+        assert channel_call(action="remove")["sampler"] == {}
+        assert channel_call(action="remove")["source"] == {"type": "none"}
+        result = channel_call(action="set", source=buffer_source)
+        assert result["sampler"] == {"repeat": False, "filter": "nearest", "anisotropy": 16}
+        catalog = json.loads((root / "resources/assets.json").read_text())
+        for kind, category in (("texture2d", "textures"), ("cubemap", "cubemaps"), ("volume", "volumes")):
+            asset_id = next(iter(catalog[category]))
+            result = channel_call(action="set", source={"type": kind, "asset": {"id": asset_id}})
+            assert result["source"] == {"type": kind, "asset": {"id": asset_id}}
+            assert set(result["sampler"]) == ({"filter", "anisotropy"} if kind == "cubemap" else
+                                             {"repeat", "filter", "anisotropy"})
+        channel_call(action="set", source=buffer_source,
+                     sampler={"repeat": True, "filter": "linear", "anisotropy": 1})
+        channel_call(action="remove")
         for name in ("common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"):
             call("control_passes", {"action": "remove", "pass": name})
             call("control_passes", {"action": "remove", "pass": name}, error=True)
@@ -194,6 +242,21 @@ def main():
             assert not call("get_project")["structuredContent"]["dirty"]
             assert {p.relative_to(directory): p.read_bytes() for p in Path(directory).rglob("*")
                     if p.is_file()} == files_before
+            channel_base = {"pass": "image", "channel": 2}
+            before = call("get_project")["structuredContent"]
+            assert call("control_channel", channel_base)["structuredContent"]["source"] == {"type": "none"}
+            call("control_channel", {**channel_base, "action": "remove"})
+            assert call("get_project")["structuredContent"] == before
+            call("control_channel", {**channel_base, "action": "set",
+                "source": {"type": "texture2d", "asset": {"path": "missing.png"}}}, error=True)
+            assert call("get_project")["structuredContent"] == before
+            sample = next((root / "resources/textures").iterdir())
+            (Path(directory) / "sample.png").write_bytes(sample.read_bytes())
+            external = {"type": "texture2d", "asset": {"path": "sample.png"}}
+            result = call("control_channel", {**channel_base, "action": "set", "source": external})
+            assert result["structuredContent"]["source"] == external
+            call("control_channel", {**channel_base, "action": "remove"})
+            assert not call("get_project")["structuredContent"]["dirty"]
             code = "void mainImage(out vec4 c, in vec2 p) { c=vec4(0,1,0,1); }"
             call("set_shader_code", {"pass": "image", "code": code})
             snapshot = call("get_project")["structuredContent"]

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/ProjectOperations.hpp"
 #include "render/ImageRenderer.hpp"
 
 namespace mcp
@@ -26,6 +27,7 @@ struct Command
         GetProject,
         SetShaderCode,
         ControlPasses,
+        ControlChannel,
         Compile,
         GetBufferImage,
         GetAppImage
@@ -34,6 +36,10 @@ struct Command
     Type type;
     enum class PassAction : uint8_t { List, Add, Remove };
     PassAction passAction = PassAction::List;
+    enum class ChannelAction : uint8_t { Get, Set, Remove };
+    ChannelAction channelAction = ChannelAction::Get;
+    int channel = 0;
+    app::ChannelPatch channelPatch;
     std::string path;
     std::string pass;
     std::string code;
@@ -59,6 +65,8 @@ struct DispatchResult
     bool success = false;
     std::vector<Diagnostic> diagnostics;
     std::vector<std::string> passes;
+    project::ProjectChannel channel;
+    app::SamplerApplicability samplerApplicability;
     render::CapturedImage image;
     DispatchResult() = default;
     explicit DispatchResult(std::string value) : value(std::move(value)) {}
