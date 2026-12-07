@@ -53,6 +53,13 @@ int setShaderSource(project::Project& project, const std::string_view pass, std:
         *project.common = std::move(code);
         return 5;
     }
+    if (pass == "cubeA")
+    {
+        if (!project.cubeA)
+            throw std::runtime_error("Cube A pass does not exist");
+        project.cubeA->source = std::move(code);
+        return 6;
+    }
     if (pass.size() == 7 && pass.substr(0, 6) == "buffer" && pass[6] >= 'A' && pass[6] <= 'D')
     {
         const int index = pass[6] - 'A';

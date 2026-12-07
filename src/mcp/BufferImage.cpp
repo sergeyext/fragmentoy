@@ -21,6 +21,11 @@ bool parseBufferImageArguments(const protocol::Json& arguments, Command& command
     }
     constexpr std::array<const char*, 5> names {"image", "bufferA", "bufferB", "bufferC", "bufferD"};
     const auto name = arguments["buffer"].get<std::string>();
+    if (name == "cubeA")
+    {
+        error = "Cube A image capture is not supported";
+        return false;
+    }
     auto index = std::size_t{0};
     while (index < names.size() && name != names[index])
         ++index;

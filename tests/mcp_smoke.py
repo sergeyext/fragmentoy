@@ -126,6 +126,8 @@ def main():
         assert status == 200 and {t["name"] for t in json.loads(body)["result"]["tools"]} >= {
             "open_project", "reload_project", "save_project", "get_project", "set_shader_code", "compile"}
         tools = {tool["name"]: tool for tool in json.loads(body)["result"]["tools"]}
+        assert tools["set_shader_code"]["inputSchema"]["properties"]["pass"]["enum"] == [
+            "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA"]
         schema = tools["get_buffer_image"]["inputSchema"]
         assert schema["required"] == ["buffer"] and schema["additionalProperties"] is False
         assert schema["properties"]["buffer"]["enum"] == ["image", "bufferA", "bufferB", "bufferC", "bufferD"]
@@ -375,8 +377,74 @@ def main():
                 assert abs(counter[0] - counter[1]) <= 1, counter
                 observed.add(counter[0])
             assert len(observed) >= 2, "Feedback did not advance across completed captures"
+
+            # Cube A project exercises the actual MCP editing and last-valid preview path.
+            cube_root = Path(directory) / "cube"
+            cube_root.mkdir()
+            cube_image = "void mainImage(out vec4 c, in vec2 p) { c=texture(iChannel0, vec3(1,0,0)); }"
+            cube_code = "void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) { c=vec4(0.2,0.4,0.6,1); }"
+            cube_changed = "void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) { c=vec4(0.8,0.4,0.2,1); }"
+            cube_bad = "void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) { invalid; }"
+            (cube_root / "image.glsl").write_text(cube_image)
+            (cube_root / "cube-a.glsl").write_text(cube_code)
+            (cube_root / "common.glsl").write_text("float value = 1.0;\n")
+            cube_path = cube_root / "project.json"
+            cube_path.write_text(json.dumps({"format": "fragmentoy", "version": 3, "passes": {
+                "image": {"sourceFile": "image.glsl", "channels": [{"type": "cubeA"}, None, None, None]},
+                "common": {"sourceFile": "common.glsl"},
+                "cubeA": {"sourceFile": "cube-a.glsl", "channels": [{"type": "cubeA"}, None, None, None]}}}))
+            call("open_project", {"path": str(cube_path), "discard_unsaved": True})
+            state = call("get_project")["structuredContent"]
+            assert not state["dirty"] and state["project"]["version"] == 2
+            assert state["project"]["passes"]["cubeA"]["source"] == cube_code
+            assert state["project"]["passes"]["cubeA"]["sourceFile"] == "cube-a.glsl"
+            assert len(state["project"]["passes"]["cubeA"]["channels"]) == 4
+            assert state["project"]["passes"]["cubeA"]["channels"][0]["type"] == "cubeA"
+            assert state["project"]["passes"]["image"]["channels"][0]["type"] == "cubeA"
+            assert call("compile")["structuredContent"]["success"]
+
+            def wait_for_color(expected):
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    _, _, captured = wait_for_capture("image")
+                    actual = pixel(captured, 0, 0)
+                    if all(abs(a - b) <= 1 for a, b in zip(actual, expected)):
+                        return
+                    time.sleep(0.05)
+                raise AssertionError(("Cube A image did not reach expected color", actual, expected))
+
+            wait_for_color((51, 102, 153, 255))
+            call("set_shader_code", {"pass": "cubeA", "code": cube_changed})
+            state = call("get_project")["structuredContent"]
+            assert state["dirty"] and state["project"]["passes"]["cubeA"]["source"] == cube_changed
+            assert call("compile")["structuredContent"]["success"]
+            wait_for_color((204, 102, 51, 255))
+            call("set_shader_code", {"pass": "cubeA", "code": cube_bad})
+            result = call("compile")["structuredContent"]
+            assert not result["success"] and any(d["source"] == "cubeA" for d in result["diagnostics"])
+            assert call("get_project")["structuredContent"]["project"]["passes"]["cubeA"]["source"] == cube_bad
+            wait_for_color((204, 102, 51, 255))
+            call("set_shader_code", {"pass": "common", "code": "invalid common syntax;"})
+            result = call("compile")["structuredContent"]
+            assert not result["success"] and any(d["source"] == "common" for d in result["diagnostics"])
+            call("set_shader_code", {"pass": "common", "code": "float value = 1.0;\n"})
+            call("set_shader_code", {"pass": "cubeA", "code": cube_changed})
+            cube_copy = cube_root / "copy.json"
+            call("save_project", {"path": str(cube_copy)})
+            saved_cube = json.loads(cube_copy.read_text())
+            assert saved_cube["version"] == 3 and saved_cube["passes"]["cubeA"]["channels"][0]["type"] == "cubeA"
+            assert (cube_root / saved_cube["passes"]["cubeA"]["sourceFile"]).read_text() == cube_changed
+            assert (cube_root / "cube-a.glsl").read_text() == cube_code
+            call("open_project", {"path": str(cube_copy)})
+            assert call("get_project")["structuredContent"]["project"]["passes"]["cubeA"]["source"] == cube_changed
+            call("reload_project")
+            assert call("compile")["structuredContent"]["success"]
+            unsupported = call("get_buffer_image", {"buffer": "cubeA"}, error=True)
+            assert "Cube A" in str(unsupported["content"])
             # New project has no buffer passes; previous-project targets must not leak.
             call("open_project", {"path": path, "discard_unsaved": True})
+            call("set_shader_code", {"pass": "cubeA", "code": cube_code}, error=True)
+            assert "cubeA" not in call("get_project")["structuredContent"]["project"]["passes"]
             call("get_buffer_image", {"buffer": "bufferD"}, error=True)
         print("MCP HTTP smoke passed: authentication, project workflows and render-target PNG capture")
     finally:

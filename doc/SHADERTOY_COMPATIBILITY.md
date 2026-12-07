@@ -22,6 +22,7 @@ Research snapshot: 2026-12-02. Supplemental reference for Fragmentoy, not a repl
 - Parse volume headers explicitly, validate dimensions/size/layout/type. A gray example has a 20-byte header; a third-party parser identifies final fields as uint8 channel count, uint8 layout, uint16 format (0 for I8, 10 for F32), not an unconditional uint32 channel count. Verify actual supplied files. Check cube face order AND orientation with asymmetric reference data. Preserve original asset IDs, do not bundle assets without permission.
 - Match mouse button sign/edge semantics and keyboard frame-event lifetime. Do not let UI consume or leak preview input incorrectly. The November 2026 report of keyboard expansion to 256x5, new dynamic volume passes, gamepad inputs and `st_assert` needs live verification; no automatic expansion of project scope. Distinguish static cubemap/volume inputs from generated cubemap/volume passes.
 - Shader compilation/execution can stall or fail. Preserve last valid programs, provide logs and explicit compile controls; avoid promising that a CPU timeout can interrupt a blocked driver call. No new compiler or worker architecture solely to reproduce a browser limitation.
+- The existing MCP project snapshot and source editing tools include enabled Cube A; render-target capture remains limited to Image and Buffer A–D and does not capture generated cube faces.
 
 ## Minimal reference probes / GPU fixtures
 

@@ -75,7 +75,8 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     protocol::ToolDefinition setShader;
     setShader.name = "set_shader_code";
     setShader.description = "Replace the source of an existing shader pass";
-    setShader.input_schema = {{"type", "object"}, {"properties", {{"pass", {{"type", "string"}}},
+    setShader.input_schema = {{"type", "object"}, {"properties", {{"pass", {{"type", "string"},
+        {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA"}}}},
         {"code", {{"type", "string"}}}}}, {"required", {"pass", "code"}}, {"additionalProperties", false}};
     protocol::ToolDefinition compile;
     compile.name = "compile";

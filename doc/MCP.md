@@ -56,13 +56,17 @@ write it to disk as a project file. Absent optional passes are omitted. For an
 unnamed project, `path` is empty and the relative `sourceFile` values are
 planned paths, not evidence that files exist.
 
+When enabled, `passes.cubeA` includes its inline source, `sourceFile` and four
+channels. Generated cubemap bindings use channel type `cubeA`, distinct from
+static `cubemap` assets. Cube A is omitted from the snapshot when absent.
+
 ## Tools
 
 - `open_project(path, discard_unsaved=false)` opens an absolute native project path. Unsaved edits are refused unless discard is true. Opening does not imply successful shader compilation.
 - `reload_project(discard_unsaved=false)` rereads the current manifest and shader files. It requires a named project and refuses unsaved edits unless discard is true. A failed reload preserves the current project.
 - `save_project(path?)` writes the in-memory state to the current file, or to the supplied absolute path. An unnamed project requires a path. Save As uses independent shader files in `<destination manifest name>.sources/`, even in the same directory. It refuses an existing destination manifest or conflicting destination shader files.
 - `get_project()` returns the in-memory snapshot described above.
-- `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, or `bufferA` through `bufferD` pass. It does not compile or save.
+- `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, `cubeA`, or `bufferA` through `bufferD` pass. It does not create a pass, compile or save.
 - `compile()` compiles the current in-memory source and returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. It does not reread files. A shader error is a successful tool response with `success: false`; authored source remains available and a failed edit compile retains the last working preview.
 - `fragmentoy_status()` is a read-only connectivity check.
 
@@ -131,6 +135,7 @@ shutdown, Windows and a separate SDK client were not checked in that run.
 `get_buffer_image(buffer, scale=1.0)` captures the latest completed render target.
 The required, case-sensitive `buffer` is `image`, `bufferA`, `bufferB`, `bufferC`,
 or `bufferD`. The optional numeric `scale` must be finite and in `(0, 1]`.
+Cube A faces and atlases are not supported by this capture tool.
 Unknown arguments are rejected. The tool returns one MCP ImageContent item with
 `mimeType: image/png` and base64 PNG data. For example:
 

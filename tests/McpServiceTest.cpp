@@ -60,6 +60,8 @@ TEST(McpServiceTest, ValidatesCaptureArguments)
     EXPECT_TRUE(mcp::parseBufferImageArguments({{"buffer", "bufferD"}}, command, error));
     EXPECT_EQ(command.target, render::CaptureTarget::BufferD);
     EXPECT_EQ(command.scale, 1.0);
+    EXPECT_FALSE(mcp::parseBufferImageArguments({{"buffer", "cubeA"}}, command, error));
+    EXPECT_NE(error.find("Cube A"), std::string::npos);
     for (const auto& arguments : std::vector<mcp::protocol::Json> {
              mcp::protocol::Json::object(), {{"buffer", "unknown"}}, {{"buffer", "image"}, {"extra", 1}},
              {{"buffer", "image"}, {"scale", 0}}, {{"buffer", "image"}, {"scale", -1}},

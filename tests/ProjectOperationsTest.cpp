@@ -414,15 +414,21 @@ TEST(ProjectOperationsTest, SetShaderSourceRequiresExistingPass)
     EXPECT_EQ(project.image.source, "new image");
     EXPECT_THROW(app::setShaderSource(project, "common", "bad"), std::runtime_error);
     EXPECT_THROW(app::setShaderSource(project, "bufferA", "bad"), std::runtime_error);
+    EXPECT_THROW(app::setShaderSource(project, "cubeA", "bad"), std::runtime_error);
     EXPECT_THROW(app::setShaderSource(project, "unknown", "bad"), std::runtime_error);
     EXPECT_FALSE(project.common.has_value());
     EXPECT_FALSE(project.buffers[0].has_value());
+    EXPECT_FALSE(project.cubeA);
     project.common = "common";
     project.buffers[0].emplace();
     app::setShaderSource(project, "common", "new common");
     app::setShaderSource(project, "bufferA", "new buffer");
     EXPECT_EQ(*project.common, "new common");
     EXPECT_EQ(project.buffers[0]->source, "new buffer");
+    project.cubeA.emplace();
+    EXPECT_EQ(app::setShaderSource(project, "cubeA", "new cube"), 6);
+    EXPECT_EQ(project.cubeA->source, "new cube");
+    EXPECT_TRUE(session.isDirty());
 }
 
 TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
@@ -451,8 +457,21 @@ TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
     EXPECT_FALSE(json["passes"].contains("bufferA"));
     EXPECT_FALSE(json["passes"].contains("bufferB"));
     EXPECT_FALSE(json["passes"].contains("bufferD"));
+    EXPECT_FALSE(json["passes"].contains("cubeA"));
     EXPECT_EQ(json["passes"]["image"]["channels"][1]["type"], "keyboard");
     EXPECT_TRUE(session.isDirty());
+    project.cubeA.emplace();
+    project.cubeA->source = "unsaved cube";
+    project.cubeA->channels[0].source = project::ChannelSource::CubeA;
+    project.image.channels[2].source = project::ChannelSource::CubeA;
+    project.sourceFiles[6] = "custom/cube-a.glsl";
+    json = mcp::protocol::Json::parse(project::serializeProjectSnapshot(project));
+    EXPECT_EQ(json["version"], 2);
+    EXPECT_EQ(json["passes"]["cubeA"]["source"], "unsaved cube");
+    EXPECT_EQ(json["passes"]["cubeA"]["sourceFile"], "custom/cube-a.glsl");
+    EXPECT_EQ(json["passes"]["cubeA"]["channels"].size(), 4u);
+    EXPECT_EQ(json["passes"]["cubeA"]["channels"][0]["type"], "cubeA");
+    EXPECT_EQ(json["passes"]["image"]["channels"][2]["type"], "cubeA");
 }
 
 TEST(ProjectOperationsTest, SnapshotShowsPlannedAndSavedSourcePaths)
