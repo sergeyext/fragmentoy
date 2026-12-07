@@ -218,6 +218,8 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         .projectError = projectError,
         .actions = actions,
         .fullscreen = false,
+        .mcpStatus = ui::McpStatus::Disabled,
+        .mcpPort = mcpPort,
         .appImageEnabled = settingsStorage.getSettings().appImageEnabled,
         .paused = playback.getPaused(),
         .playbackFrame = playback.getFrame(),
@@ -379,6 +381,8 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
 
         gitGutter.update(session.getPath(), session.getProject(), GitGutter::Clock::now(), desktop.focused());
         frame.fullscreen = fullscreen;
+        frame.mcpStatus = !service ? ui::McpStatus::Disabled :
+            service->hasStartupFailed() ? ui::McpStatus::Failed : ui::McpStatus::Enabled;
         frame.compileDuration = compileDuration;
         frame.compileFlashSuccess = compileFlashSuccess;
         workspace.drawFrame(frame);

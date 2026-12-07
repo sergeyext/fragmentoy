@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -22,6 +23,7 @@ public:
     Service(int port, const std::string& token, Dispatcher& dispatcher,
         AppImageHandler appImageHandler = {}, bool appImageEnabled = false);
     void setAppImageEnabled(bool enabled);
+    [[nodiscard]] bool hasStartupFailed() const;
     ~Service();
     void stop();
     Service(const Service&) = delete;
@@ -32,6 +34,7 @@ private:
     OptionalTool appImagePolicy;
     std::unique_ptr<server::Server> server;
     server::HttpTransport* transport = nullptr; // Owned by server and valid until its destruction.
+    std::atomic<bool> startupFailed {false};
     std::thread worker;
 };
 } // namespace mcp

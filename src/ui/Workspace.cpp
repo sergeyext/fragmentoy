@@ -167,26 +167,56 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::End();
         return;
     }
-    const float panelWidth = std::max(0.0f, available.x - columnGap);
-    const float minimumWidth = std::min(160.0f, panelWidth * 0.5f);
-    const float previewWidth = std::clamp(std::floor(panelWidth * previewFraction), minimumWidth, panelWidth - minimumWidth);
-    drawPreviewColumn(frame, previewWidth);
-    ImGui::SameLine(0, 0);
-    const ImVec2 splitterPos = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("Panel splitter", {columnGap, std::max(1.0f, available.y)});
-    const bool splitterHovered = ImGui::IsItemHovered();
-    const bool splitterActive = ImGui::IsItemActive();
-    if (splitterHovered || splitterActive)
-        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-    if (splitterActive && panelWidth > 0.0f)
-        previewFraction = std::clamp((previewWidth + ImGui::GetIO().MouseDelta.x) / panelWidth,
-            minimumWidth / panelWidth, 1.0f - minimumWidth / panelWidth);
-    const ImU32 splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive :
-        splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator);
-    ImGui::GetWindowDrawList()->AddLine({splitterPos.x + columnGap * 0.5f, splitterPos.y},
-        {splitterPos.x + columnGap * 0.5f, splitterPos.y + available.y}, splitterColor);
-    ImGui::SameLine(0, 0);
-    drawEditorColumn(frame, viewport, horizontalMargin);
+    const auto statusHeight = std::min(std::max(0.0f, available.y), ImGui::GetFrameHeight());
+    const auto gap = std::min(ImGui::GetStyle().ItemSpacing.y, std::max(0.0f, available.y - statusHeight));
+    const auto contentHeight = std::max(0.0f, available.y - statusHeight - gap);
+    const auto contentOrigin = ImGui::GetCursorScreenPos();
+    if (contentHeight >= 1.0f && available.x >= 3.0f)
+    {
+        ImGui::BeginChild("Workspace content", {0, contentHeight}, ImGuiChildFlags_None,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        const auto contentAvailable = ImGui::GetContentRegionAvail();
+        const auto actualGap = std::min(columnGap, contentAvailable.x - 2.0f);
+        const float panelWidth = contentAvailable.x - actualGap;
+        const float minimumWidth = std::min(160.0f, panelWidth * 0.5f);
+        const float previewWidth = std::clamp(std::floor(panelWidth * previewFraction),
+            minimumWidth, panelWidth - minimumWidth);
+        drawPreviewColumn(frame, previewWidth);
+        ImGui::SameLine(0, 0);
+        const ImVec2 splitterPos = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("Panel splitter", {actualGap, std::max(1.0f, contentAvailable.y)});
+        const bool splitterHovered = ImGui::IsItemHovered();
+        const bool splitterActive = ImGui::IsItemActive();
+        if (splitterHovered || splitterActive)
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        if (splitterActive && panelWidth > 0.0f)
+            previewFraction = std::clamp((previewWidth + ImGui::GetIO().MouseDelta.x) / panelWidth,
+                minimumWidth / panelWidth, 1.0f - minimumWidth / panelWidth);
+        const ImU32 splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive :
+            splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator);
+        ImGui::GetWindowDrawList()->AddLine({splitterPos.x + actualGap * 0.5f, splitterPos.y},
+            {splitterPos.x + actualGap * 0.5f, splitterPos.y + contentAvailable.y}, splitterColor);
+        ImGui::SameLine(0, 0);
+        drawEditorColumn(frame, viewport, horizontalMargin);
+        ImGui::EndChild();
+    }
+    if (statusHeight >= 1.0f && available.x >= 1.0f)
+    {
+        ImGui::SetCursorScreenPos({contentOrigin.x, contentOrigin.y + available.y - statusHeight});
+        ImGui::BeginChild("Workspace status", {0, statusHeight}, ImGuiChildFlags_None,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        const auto origin = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddLine(origin, {origin.x + available.x, origin.y},
+            ImGui::GetColorU32(ImGuiCol_Separator));
+        ImGui::AlignTextToFramePadding();
+        if (frame.mcpStatus == McpStatus::Disabled)
+            ImGui::TextDisabled("MCP: Disabled");
+        else if (frame.mcpStatus == McpStatus::Failed)
+            ImGui::TextColored({1.0f, 0.35f, 0.35f, 1.0f}, "MCP: Failed to start");
+        else
+            ImGui::Text("MCP: Enabled — 127.0.0.1:%d", frame.mcpPort);
+        ImGui::EndChild();
+    }
     ImGui::End();
 }
 

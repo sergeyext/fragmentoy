@@ -40,6 +40,13 @@ struct WorkspaceActions
     bool projectErrorOpen = false;
 };
 
+enum class McpStatus
+{
+    Disabled,
+    Enabled,
+    Failed
+};
+
 struct WorkspaceFrame
 {
     const std::vector<assets::ChannelAsset>& assets;
@@ -52,6 +59,8 @@ struct WorkspaceFrame
     const std::string& projectError;
     WorkspaceActions& actions;
     bool fullscreen;
+    McpStatus mcpStatus;
+    int mcpPort;
     const bool& appImageEnabled;
     const bool& paused;
     const render::ImageFrame& playbackFrame;

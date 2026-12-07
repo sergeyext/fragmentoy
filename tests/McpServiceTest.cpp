@@ -32,6 +32,26 @@ TEST(McpServiceTest, ImmediateShutdownDoesNotHang)
     }
 }
 
+TEST(McpServiceTest, ReportsFailureWhenPortIsOccupied)
+{
+    httplib::Server occupied;
+    occupied.set_socket_options([](socket_t) {});
+    const auto port = occupied.bind_to_any_port("127.0.0.1");
+    ASSERT_GT(port, 0);
+    std::thread listener([&] { occupied.listen_after_bind(); });
+    occupied.wait_until_ready();
+    {
+        mcp::Dispatcher dispatcher;
+        mcp::Service service(port, "test-token", dispatcher);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!service.hasStartupFailed() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
+        EXPECT_TRUE(service.hasStartupFailed());
+    }
+    occupied.stop();
+    listener.join();
+}
+
 
 TEST(McpServiceTest, ValidatesCaptureArguments)
 {

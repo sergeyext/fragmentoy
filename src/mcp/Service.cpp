@@ -251,8 +251,16 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     {
         const auto started = server->start();
         if (!started)
+        {
+            startupFailed.store(true, std::memory_order_relaxed);
             std::cerr << "MCP server failed: " << started.error().message << '\n';
+        }
     });
+}
+
+bool Service::hasStartupFailed() const
+{
+    return startupFailed.load(std::memory_order_relaxed);
 }
 
 void Service::setAppImageEnabled(const bool enabled)
