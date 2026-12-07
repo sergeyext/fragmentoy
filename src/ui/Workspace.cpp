@@ -251,7 +251,11 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         if (frame.mcpStatus == McpStatus::Disabled)
             ImGui::TextDisabled("MCP: Disabled");
         else if (frame.mcpStatus == McpStatus::Failed)
+        {
             ImGui::TextColored({1.0f, 0.35f, 0.35f, 1.0f}, "MCP: Failed to start");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Check FRAGMENTOY_MCP_TOKEN and the configured port. See stderr for details.");
+        }
         else
             ImGui::Text("MCP: Enabled — 127.0.0.1:%d", frame.mcpPort);
         ImGui::EndChild();

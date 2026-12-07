@@ -11,11 +11,11 @@
 
 #include "app/ApplicationSettings.hpp"
 #include "app/GitGutter.hpp"
+#include "app/McpRuntime.hpp"
 #include "app/Playback.hpp"
 #include "app/ProjectOperations.hpp"
 #include "app/ProjectSession.hpp"
 #include "mcp/Dispatcher.hpp"
-#include "mcp/Service.hpp"
 #include "platform/ChannelThumbnails.hpp"
 #include "platform/Desktop.hpp"
 #include "project/ProjectFile.hpp"
@@ -27,7 +27,7 @@
 
 namespace app
 {
-void runApplication(const char* projectPath, const int mcpPort, const std::string& mcpToken)
+void runApplication(const char* projectPath, const bool mcpEnabled, const int mcpPort, const std::string& mcpToken)
 {
     platform::Desktop desktop(ui::codeFontSize);
     auto renderer = std::make_unique<render::ImageRenderer>();
@@ -73,11 +73,9 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         actions.projectErrorOpen = true;
     }
 
-    mcp::Dispatcher dispatcher;
-    std::unique_ptr<mcp::Service> service;
-    if (mcpPort != 0)
-        service = std::make_unique<mcp::Service>(mcpPort, mcpToken, dispatcher,
-            mcp::Service::AppImageHandler{}, settingsStorage.getSettings().appImageEnabled);
+    McpRuntime mcpRuntime(mcpPort, mcpToken, settingsStorage.getSettings().appImageEnabled);
+    if (mcpEnabled)
+        mcpRuntime.start();
 
     const auto reportProjectError = [&](const std::exception& error)
     {
@@ -99,8 +97,7 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
             reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
             return;
         }
-        if (service)
-            service->setAppImageEnabled(enabled);
+        mcpRuntime.setAppImageEnabled(enabled);
     };
     const auto save = [&](const bool saveAs)
     {
@@ -287,7 +284,9 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
                 reportProjectError(error);
             }
         }
-        dispatcher.drain([&](const mcp::Command& command) -> mcp::DispatchResult
+        mcpRuntime.update();
+        if (auto* dispatcher = mcpRuntime.getDispatcher(); dispatcher != nullptr)
+        dispatcher->drain([&](const mcp::Command& command) -> mcp::DispatchResult
         {
             if (actions.confirmAction != ui::ProjectAction::None || actions.showConfirm || actions.projectErrorOpen)
                 throw std::runtime_error("Application has a modal operation in progress");
@@ -383,15 +382,17 @@ void runApplication(const char* projectPath, const int mcpPort, const std::strin
         gitGutter.update(session.getPath(), session.getProject(), GitGutter::Clock::now(), desktop.focused());
         frame.fullscreen = fullscreen;
         frame.focused = desktop.focused();
-        frame.mcpStatus = !service ? ui::McpStatus::Disabled :
-            service->hasStartupFailed() ? ui::McpStatus::Failed : ui::McpStatus::Enabled;
+        const auto mcpStatus = mcpRuntime.getStatus();
+        frame.mcpStatus = mcpStatus == McpRuntime::Status::Disabled ? ui::McpStatus::Disabled :
+            mcpStatus == McpRuntime::Status::Failed ? ui::McpStatus::Failed : ui::McpStatus::Enabled;
         frame.compileDuration = compileDuration;
         frame.compileFlashSuccess = compileFlashSuccess;
         workspace.drawFrame(frame);
         desktop.setProjectTitle(session.getPath(), session.isDirty());
         desktop.present([&]
         {
-            dispatcher.drainCaptures([&](const mcp::Command&) -> mcp::DispatchResult
+            if (auto* dispatcher = mcpRuntime.getDispatcher(); dispatcher != nullptr)
+            dispatcher->drainCaptures([&](const mcp::Command&) -> mcp::DispatchResult
             {
                 mcp::DispatchResult result;
                 desktop.captureFramebuffer(result.image, result.error);

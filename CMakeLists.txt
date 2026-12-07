@@ -161,6 +161,7 @@ add_executable(fragmentoy
     src/app/Application.cpp
     src/app/ApplicationSettings.cpp
     src/app/GitGutter.cpp
+    src/app/McpRuntime.cpp
     src/app/ProjectOperations.cpp
     src/mcp/Dispatcher.cpp
     src/mcp/OptionalTool.cpp
@@ -222,7 +223,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
 
-    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp src/mcp/OptionalTool.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp src/mcp/BufferImage.cpp)
+    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp tests/McpRuntimeTest.cpp src/app/McpRuntime.cpp src/mcp/OptionalTool.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp src/mcp/BufferImage.cpp)
     target_include_directories(fragmentoy_mcp_tests PRIVATE src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cxxmcp/third_party/httplib")
     target_link_libraries(fragmentoy_mcp_tests PRIVATE stb cxxmcp::server GTest::gtest_main)
     add_test(NAME fragmentoy_mcp_tests COMMAND fragmentoy_mcp_tests)

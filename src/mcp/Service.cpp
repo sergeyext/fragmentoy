@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -46,6 +47,8 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     // Origin headers are rejected; native MCP clients need not send one.
     options.allowed_origins = {"fragmentoy://no-browser-origin"};
     options.required_bearer_token = token;
+    // Limit teardown delay when a client leaves an HTTP request incomplete.
+    options.read_timeout = std::chrono::seconds(2);
     protocol::ToolDefinition smoke;
     smoke.name = "fragmentoy_status";
     smoke.description = "Check that Fragmentoy is running";

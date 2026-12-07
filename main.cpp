@@ -34,8 +34,8 @@ int main(int argc, char* argv[])
             else
                 projectPath = argv[i];
         }
-        const char* token = enabled ? std::getenv("FRAGMENTOY_MCP_TOKEN") : nullptr;
-        app::runApplication(projectPath, enabled ? port : 0, token == nullptr ? "" : token);
+        const char* token = std::getenv("FRAGMENTOY_MCP_TOKEN");
+        app::runApplication(projectPath, enabled, port, token == nullptr ? "" : token);
     }
     catch (const std::exception& error)
     {
