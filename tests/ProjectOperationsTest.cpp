@@ -247,6 +247,8 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
     auto& project = session.getProject();
     project.image.source = "original image";
     project.common = "original common";
+    project.cubeA.emplace();
+    project.cubeA->source = "original cube";
     project.sourceFiles[0] = "custom/../custom/image.glsl";
     project.sourceFiles[1] = "custom/common.glsl";
     for (std::size_t i = 0; i < project.buffers.size(); ++i)
@@ -264,7 +266,7 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
     const auto manifestBytes = readBytes(original);
-    std::array<std::string, 6> sourceBytes;
+    std::array<std::string, 7> sourceBytes;
     for (std::size_t i = 0; i < sourceBytes.size(); ++i)
         sourceBytes[i] = readBytes(dir / before.sourceFiles[i]);
     session.getProject().image.source = "copy image";
@@ -538,4 +540,43 @@ TEST(ProjectOperationsTest, SamplerAndOrientationPreferencesParticipateInDirtySt
     EXPECT_TRUE(session.isDirty());
     channel.flipY = true;
     EXPECT_FALSE(session.isDirty());
+}
+
+TEST(ProjectOperationsTest, CubePassRebasesAssetsAndProducesDistinctRenderInputs)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-cube-session-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "original");
+    fs::create_directories(dir / "copy");
+    fs::copy_file(fs::path(FRAGMENTOY_RESOURCES) / "volumes" /
+        "27012b4eadd0c3ce12498b867058e4f717ce79e10a99568cca461682d84a4b04.bin", dir / "original" / "volume.bin");
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto& project = session.getProject();
+    EXPECT_FALSE(session.isDirty());
+    project.cubeA.emplace();
+    project.cubeA->source = "cube shader";
+    project.cubeA->channels[0].source = project::ChannelSource::CubeA;
+    project.cubeA->channels[1].source = project::ChannelSource::Volume;
+    project.cubeA->channels[1].assetPath = "volume.bin";
+    project.image.channels[0].source = project::ChannelSource::CubeA;
+    project.image.channels[0].sampler.anisotropy = 8;
+    EXPECT_TRUE(session.isDirty());
+    session.save(dir / "original" / "project.json");
+    EXPECT_FALSE(session.isDirty());
+    session.open(dir / "original" / "project.json");
+    const auto render = session.prepareRenderProject();
+    ASSERT_TRUE(render.cubeA);
+    EXPECT_TRUE(render.image.channels[0].cubeA);
+    EXPECT_EQ(render.image.channels[0].anisotropy, 8);
+    EXPECT_TRUE(render.cubeA->channels[0].cubeA);
+    EXPECT_EQ(render.cubeA->channels[1].kind, render::StaticMediaKind::Volume);
+    EXPECT_GT(render.cubeA->channels[1].depth, 1);
+    session.save(dir / "copy" / "project.json");
+    EXPECT_EQ(session.getProject().sourceFiles[6], "project.json.sources/cube-a.glsl");
+    EXPECT_EQ(session.getProject().cubeA->channels[1].assetPath, "../original/volume.bin");
+    EXPECT_TRUE(fs::exists(dir / "copy" / "project.json.sources" / "cube-a.glsl"));
+    session.open(dir / "copy" / "project.json");
+    EXPECT_EQ(session.getProject().cubeA->source, "cube shader");
+    EXPECT_EQ(session.prepareRenderProject().cubeA->channels[1].kind, render::StaticMediaKind::Volume);
+    fs::remove_all(dir);
 }

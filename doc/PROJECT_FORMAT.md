@@ -5,12 +5,12 @@ A Fragmentoy project is a UTF-8 JSON file with the suggested extension
 The root object contains `format` equal to `"fragmentoy"`, the integer
 `version` equal to `3`, and `passes`. Earlier versions are not supported.
 `passes.image` is required. `passes.common` and `passes.bufferA` through
-`passes.bufferD` are optional. Their presence enables the corresponding
+`passes.bufferD` and `passes.cubeA` are optional. Their presence enables the corresponding
 source. Each pass has a `sourceFile` field containing a UTF-8 path relative
 to the project file's directory. Rendering passes also contain exactly four
 entries in `channels`. Source paths must be distinct from one another and
 from the project file. The default names are `image.glsl`, `common.glsl`,
-and `buffer-a.glsl` through `buffer-d.glsl`. Saving writes the source files
+`buffer-a.glsl` through `buffer-d.glsl`, and `cube-a.glsl`. Saving writes the source files
 alongside the project or at their specified relative paths. Save As places
 independent sources in a directory named after the destination manifest with
 `.sources` appended, using the default shader names. It refuses an existing
@@ -27,7 +27,9 @@ subsequent saves, including Save As.
 
 An empty channel is `null`, or an object with `"type": "none"` to retain
 sampler and orientation preferences. Other channel types are `texture2d`, `cubemap`,
-`buffer`, `volume`, and `keyboard`. A buffer channel has a `buffer`
+`buffer`, `volume`, `keyboard`, and `cubeA`. A `cubeA` channel references the
+generated Cube A pass, which must be present. It has no asset or buffer field;
+self-references and cross-pass cycles are allowed. A buffer channel has a `buffer`
 field containing `"A"`, `"B"`, `"C"`, or `"D"`; the corresponding
 buffer pass must be present. A texture, cubemap, or volume channel has an
 `asset` object with exactly one of `id` or `path`. Bundled catalog IDs
@@ -41,8 +43,8 @@ An object channel may contain a `sampler` object with `filter` set to
 `nearest`, `linear`, or `mipmap`, `wrap` set to `repeat` or `clamp`, and
 integer `anisotropy` from 1 through 16. Defaults are `linear`, `repeat`, and 1.
 Texture 2D, buffer and volume channels use all three settings. Cubemaps use
-filter and anisotropy with fixed clamp addressing. Future Cube A bindings must
-use the same cubemap rules. Keyboard and empty channels use fixed nearest,
+filter and anisotropy with fixed clamp addressing; generated Cube A bindings use
+the same rules. Keyboard and empty channels use fixed nearest,
 clamp and anisotropy 1 while retaining saved preferences. The GPU may apply a
 lower anisotropy limit; the requested value remains in the project.
 

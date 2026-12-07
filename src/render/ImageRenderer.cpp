@@ -215,6 +215,16 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
     error.clear();
     if (diagnostics != nullptr)
         diagnostics->clear();
+    const auto hasCubeInput = [](const ImagePass& pass)
+    {
+        return std::ranges::any_of(pass.channels, [](const ImageChannel& channel) { return channel.cubeA; });
+    };
+    if (project.cubeA || hasCubeInput(project.image) ||
+        std::ranges::any_of(project.buffers, [&](const auto& pass) { return pass && hasCubeInput(*pass); }))
+    {
+        error = "Cube A rendering is not supported yet";
+        return false;
+    }
     std::array<Pass, 5> candidates{};
     struct VertexShader
     {

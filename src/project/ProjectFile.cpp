@@ -19,8 +19,8 @@
 namespace project
 {
 using Json = nlohmann::json;
-static constexpr std::array<const char*, 6> passNames {
-    "image", "common", "bufferA", "bufferB", "bufferC", "bufferD"
+static constexpr std::array<const char*, 7> passNames {
+    "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"
 };
 
 [[noreturn]] static void invalid(const std::string& where, const std::string& message)
@@ -175,6 +175,8 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
         channel.source = ChannelSource::Keyboard;
     else if (type == "volume")
         channel.source = ChannelSource::Volume;
+    else if (type == "cubeA")
+        channel.source = ChannelSource::CubeA;
     else
         invalid(where + ".type", "unsupported channel type " + type);
 
@@ -228,7 +230,8 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
         invalid(where + ".buffer", "not applicable to " + type);
     }
     if (!channel.flipY &&
-        (channel.source == ChannelSource::Cubemap || channel.source == ChannelSource::Buffer ||
+        (channel.source == ChannelSource::Cubemap || channel.source == ChannelSource::CubeA ||
+         channel.source == ChannelSource::Buffer ||
          channel.source == ChannelSource::Keyboard || channel.source == ChannelSource::Volume))
         warnings.push_back(where + ": flipY is not supported for " + type + " channels");
     return channel;
@@ -259,7 +262,7 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
     if (version == 1 && root.contains("metadata"))
         invalid("$.metadata", "unsupported field in project version 1");
     const auto& passes = required(root, "passes", rootLocation);
-    objectKeys(passes, "$.passes", { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD" });
+    objectKeys(passes, "$.passes", { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA" });
     Project project;
     if (const auto it = root.find("metadata"); it != root.end())
         project.metadata = readMetadata(*it);
@@ -275,6 +278,8 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
         if (const auto it = passes.find(name); it != passes.end())
             project.buffers[i] = readPass(*it, "$.passes." + name, warnings);
     }
+    if (const auto it = passes.find("cubeA"); it != passes.end())
+        project.cubeA = readPass(*it, "$.passes.cubeA", warnings);
     const auto validateReferences = [&project](const ProjectPass& pass, const std::string& name)
     {
         for (std::size_t i = 0; i < pass.channels.size(); ++i)
@@ -283,12 +288,17 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
             if (channel.source == ChannelSource::Buffer && !project.buffers[channel.buffer])
                 invalid("$.passes." + name + ".channels[" + std::to_string(i) + "].buffer",
                         "referenced buffer is not enabled");
+            if (channel.source == ChannelSource::CubeA && !project.cubeA)
+                invalid("$.passes." + name + ".channels[" + std::to_string(i) + "].type",
+                        "referenced Cube A is not enabled");
         }
     };
     validateReferences(project.image, "image");
     for (int i = 0; i < 4; ++i)
         if (project.buffers[i])
             validateReferences(*project.buffers[i], std::string("buffer") + static_cast<char>('A' + i));
+    if (project.cubeA)
+        validateReferences(*project.cubeA, "cubeA");
     return project;
 }
 
@@ -317,6 +327,9 @@ static Json writeChannel(const ProjectChannel& channel)
         break;
     case ChannelSource::Volume:
         type = "volume";
+        break;
+    case ChannelSource::CubeA:
+        type = "cubeA";
         break;
     default:
         throw std::runtime_error("Invalid project channel type");
@@ -377,6 +390,8 @@ static Json writeProject(const Project& project)
     for (int i = 0; i < 4; ++i)
         if (project.buffers[i])
             passes[std::string("buffer") + static_cast<char>('A' + i)] = writePass(*project.buffers[i]);
+    if (project.cubeA)
+        passes["cubeA"] = writePass(*project.cubeA);
     Json root = { { "format", "fragmentoy" }, { "version", 2 }, { "passes", std::move(passes) } };
     const auto& metadata = project.metadata;
     if (!(metadata == ProjectMetadata {}))
@@ -423,8 +438,7 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
             invalid("$.version", "unsupported project version");
         if (!root.contains("passes") || !root["passes"].is_object())
             invalid("$.passes", "expected object");
-        std::array<std::string, 6> sourceFiles { "image.glsl", "common.glsl", "buffer-a.glsl",
-                                                  "buffer-b.glsl", "buffer-c.glsl", "buffer-d.glsl" };
+        auto sourceFiles = Project {}.sourceFiles;
         std::set<std::filesystem::path> usedPaths;
         for (std::size_t i = 0; i < passNames.size(); ++i)
         {

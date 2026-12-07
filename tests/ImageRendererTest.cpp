@@ -830,6 +830,24 @@ TEST_F(ImageRendererTest, AnisotropyUsesIndependentBindingSamplers)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+TEST_F(ImageRendererTest, CubePassIsRejectedUntilRenderingIsAvailable)
+{
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 255, 255, 255}));
+    project.cubeA.emplace();
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_NE(error.find("Cube A"), std::string::npos);
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 255, 255, 255}));
+    project.cubeA.reset();
+    project.image.channels[0].cubeA = true;
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_NE(error.find("Cube A"), std::string::npos);
+}
+
 TEST_F(ImageRendererTest, AnisotropyAppliesToStaticMedia)
 {
     if (!GLEW_VERSION_4_6 && !GLEW_ARB_texture_filter_anisotropic && !GLEW_EXT_texture_filter_anisotropic)

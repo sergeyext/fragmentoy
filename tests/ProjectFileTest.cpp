@@ -311,6 +311,53 @@ TEST_F(ProjectFileTest, StoresSourcesInSeparateFiles)
     EXPECT_EQ(project::loadProject(path, warnings), project);
 }
 
+TEST_F(ProjectFileTest, CubePassRoundTripsAndRejectsInvalidReferences)
+{
+    project::Project project;
+    project.image.source = "image";
+    project.cubeA.emplace();
+    project.cubeA->source = "cube shader";
+    project.cubeA->channels[0].source = project::ChannelSource::CubeA;
+    project.image.channels[1].source = project::ChannelSource::CubeA;
+    project.image.channels[1].sampler.anisotropy = 8;
+    project.buffers[0].emplace();
+    project.buffers[0]->channels[1].source = project::ChannelSource::CubeA;
+    project.cubeA->channels[1].source = project::ChannelSource::Buffer;
+    project.cubeA->channels[1].buffer = 0;
+    project.cubeA->channels[2].source = project::ChannelSource::Cubemap;
+    project.cubeA->channels[2].assetId = "static-cube";
+    project.cubeA->channels[3].source = project::ChannelSource::Keyboard;
+    const auto path = directory / "cube.json";
+    ASSERT_NO_THROW(project::saveProject(path, project));
+    EXPECT_EQ(read(directory / "cube-a.glsl"), "cube shader");
+    std::vector<std::string> warnings;
+    EXPECT_EQ(project::loadProject(path, warnings), project);
+    auto invalid = project;
+    invalid.cubeA.reset();
+    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    invalid = project;
+    invalid.image.channels[1].buffer = 0;
+    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    invalid = project;
+    invalid.image.channels[1].assetId = "not-an-asset";
+    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    invalid = project;
+    invalid.sourceFiles[6] = invalid.sourceFiles[0];
+    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+
+    const auto document = [](const std::string& channel)
+    {
+        return R"({"format":"fragmentoy","version":3,"passes":{"image":{"sourceFile":"image.glsl","channels":[)" +
+            channel + R"(,null,null,null]}}})";
+    };
+    for (const auto* channel : { R"({"type":"cubeA"})", R"({"type":"cubeA","buffer":"A"})",
+                                 R"({"type":"cubeA","asset":{"id":"x"}})" })
+    {
+        write(path, document(channel));
+        EXPECT_THROW(project::loadProject(path, warnings), std::runtime_error);
+    }
+}
+
 TEST_F(ProjectFileTest, PreservesCustomSourcePathsAndReportsMissingSource)
 {
     project::Project project;

@@ -40,6 +40,8 @@ void rebasePaths(Project& project, const std::filesystem::path& oldPath, const s
     for (auto& pass : project.buffers)
         if (pass)
             rebase(*pass);
+    if (project.cubeA)
+        rebase(*project.cubeA);
 }
 
 } // namespace project

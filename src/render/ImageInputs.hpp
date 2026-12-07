@@ -36,6 +36,7 @@ struct ImageChannel
     int anisotropy = 1;
     StaticMediaKind kind = StaticMediaKind::Texture2D;
     bool keyboard = false;
+    bool cubeA = false;
     int buffer = -1;
     int width = 0, height = 0, depth = 1;
     PixelFormat format;
@@ -52,6 +53,7 @@ struct ImageProject
 {
     std::string common;
     std::array<std::optional<ImagePass>, 4> buffers{};
+    std::optional<ImagePass> cubeA;
     ImagePass image;
 };
 

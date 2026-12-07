@@ -67,7 +67,8 @@ static void prepareSaveAs(
     const auto defaults = project::Project {}.sourceFiles;
     const auto enabled = [&](const std::size_t index)
     {
-        return index == 0 || (index == 1 ? candidate.common.has_value() : candidate.buffers[index - 2].has_value());
+        return index == 0 || (index == 1 ? candidate.common.has_value() :
+            index == 6 ? candidate.cubeA.has_value() : candidate.buffers[index - 2].has_value());
     };
     auto protectedPaths = std::set<std::filesystem::path> { std::filesystem::weakly_canonical(oldPath),
                                                             std::filesystem::weakly_canonical(newPath) };
@@ -173,6 +174,8 @@ static std::pair<project::Project, std::vector<assets::ChannelAsset>> loadCandid
     for (const auto& pass : candidate.buffers)
         if (pass)
             validateAndCollect(*pass);
+    if (candidate.cubeA)
+        validateAndCollect(*candidate.cubeA);
 
     return { std::move(candidate), std::move(candidateAssets) };
 }
@@ -251,6 +254,8 @@ render::ImageProject ProjectSession::prepareRenderProject() const
                 channel.keyboard = true;
             if (selection.source == project::ChannelSource::Buffer)
                 channel.buffer = selection.buffer;
+            if (selection.source == project::ChannelSource::CubeA)
+                channel.cubeA = true;
             channel.filter = static_cast<render::ImageChannel::Filter>(selection.sampler.filter);
             channel.repeat = selection.sampler.repeat;
             channel.anisotropy = selection.sampler.anisotropy;
@@ -264,6 +269,11 @@ render::ImageProject ProjectSession::prepareRenderProject() const
             rendered.buffers[i].emplace();
             populate(*rendered.buffers[i], *project.buffers[i]);
         }
+    }
+    if (project.cubeA)
+    {
+        rendered.cubeA.emplace();
+        populate(*rendered.cubeA, *project.cubeA);
     }
     return rendered;
 }
