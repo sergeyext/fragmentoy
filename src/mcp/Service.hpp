@@ -10,11 +10,12 @@
 #include <cxxmcp/server/server.hpp>
 
 #include "OptionalTool.hpp"
+#include "Dispatcher.hpp"
 
 
 namespace mcp
 {
-class Dispatcher;
+bool parseControlPassesArguments(const protocol::Json& arguments, Command& command, std::string& error);
 class Service
 {
 public:

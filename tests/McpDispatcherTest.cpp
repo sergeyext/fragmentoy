@@ -54,6 +54,25 @@ TEST(McpDispatcherTest, ExpiredAndCancelledCommandsDoNotExecute)
     EXPECT_EQ(count, 0);
 }
 
+TEST(McpDispatcherTest, CancelledPassMutationDoesNotExecute)
+{
+    mcp::Dispatcher queue;
+    std::atomic_bool cancelled = false;
+    auto request = std::async(std::launch::async, [&]
+    {
+        auto command = mcp::Command(CommandType::ControlPasses);
+        command.passAction = mcp::Command::PassAction::Add;
+        command.pass = "bufferA";
+        return queue.submit(command, 2s, [&] { return cancelled.load(); });
+    });
+    while (queue.pending() == 0) std::this_thread::yield();
+    cancelled = true;
+    EXPECT_FALSE(request.get().error.empty());
+    bool executed = false;
+    queue.drain([&](mcp::Command) { executed = true; return mcp::DispatchResult(); });
+    EXPECT_FALSE(executed);
+}
+
 TEST(McpDispatcherTest, PreservesOrderingAndPropagatesErrors)
 {
     mcp::Dispatcher queue(2);

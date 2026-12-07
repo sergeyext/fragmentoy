@@ -106,6 +106,8 @@ public:
         std::function<void(int, const std::string&)> onSourceEdit);
     void resetEditors();
     void syncEditor(int index);
+    void addPass(std::string_view pass);
+    void passRemoved(std::string_view pass);
     void drawFrame(WorkspaceFrame& frame);
 
 private:

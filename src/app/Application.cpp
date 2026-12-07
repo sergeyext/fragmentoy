@@ -323,6 +323,19 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             }
             if (command.type == mcp::Command::Type::GetProject)
                 result.value = project::serializeProjectSnapshot(session.getProject());
+            else if (command.type == mcp::Command::Type::ControlPasses)
+            {
+                if (command.passAction == mcp::Command::PassAction::Add)
+                    workspace.addPass(command.pass);
+                else if (command.passAction == mcp::Command::PassAction::Remove)
+                {
+                    session.removePass(command.pass);
+                    workspace.passRemoved(command.pass);
+                }
+                if (command.passAction != mcp::Command::PassAction::List)
+                    compilePending = true;
+                result.passes = listPasses(session.getProject());
+            }
             else if (command.type == mcp::Command::Type::SetShaderCode)
             {
                 const auto index = setShaderSource(session.getProject(), command.pass, command.code);

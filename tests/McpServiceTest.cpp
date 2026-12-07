@@ -196,6 +196,13 @@ TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
     response = call(list);
     ASSERT_TRUE(response);
     const auto tools = mcp::protocol::Json::parse(response->body)["result"]["tools"];
+    const auto control = std::find_if(tools.begin(), tools.end(), [](const auto& tool)
+        { return tool["name"] == "control_passes"; });
+    ASSERT_NE(control, tools.end());
+    EXPECT_EQ((*control)["inputSchema"]["properties"]["action"]["default"], "list");
+    EXPECT_EQ((*control)["inputSchema"]["additionalProperties"], false);
+    EXPECT_EQ(std::count_if(tools.begin(), tools.end(), [](const auto& tool)
+        { return tool["name"] == "control_passes"; }), 1);
     EXPECT_EQ(std::count_if(tools.begin(), tools.end(), [](const auto& tool)
         { return tool["name"] == "get_app_image"; }), 1);
     EXPECT_NE(response->body.find("fragmentoy_status"), std::string::npos);
@@ -254,4 +261,21 @@ TEST(McpServiceTest, EncodesAnImageLargerThanTheFormer64MiBLimit)
     std::string encoded, error;
     EXPECT_TRUE(mcp::encodeBufferImage(image, encoded, error)) << error;
     EXPECT_FALSE(encoded.empty());
+}
+
+TEST(McpServiceTest, ValidatesControlPassesArguments)
+{
+    auto command = mcp::Command(mcp::Command::Type::ControlPasses);
+    std::string error;
+    EXPECT_TRUE(mcp::parseControlPassesArguments(mcp::protocol::Json::object(), command, error));
+    EXPECT_EQ(command.passAction, mcp::Command::PassAction::List);
+    EXPECT_TRUE(mcp::parseControlPassesArguments({{"action", "add"}, {"pass", "cubeA"}}, command, error));
+    EXPECT_EQ(command.passAction, mcp::Command::PassAction::Add);
+    EXPECT_EQ(command.pass, "cubeA");
+    for (const auto& args : std::vector<mcp::protocol::Json> {
+             nullptr, {{"action", nullptr}}, {{"action", "List"}}, {{"action", "list"}, {"pass", "image"}},
+             {{"pass", "image"}}, {{"action", "add"}}, {{"action", "remove"}, {"pass", nullptr}},
+             {{"action", "remove"}, {"pass", "CubeA"}}, {{"extra", 1}},
+             {{"action", "add"}, {"pass", "common"}, {"extra", 1}} })
+        EXPECT_FALSE(mcp::parseControlPassesArguments(args, command, error)) << args;
 }

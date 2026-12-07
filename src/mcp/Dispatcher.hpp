@@ -25,12 +25,15 @@ struct Command
         Save,
         GetProject,
         SetShaderCode,
+        ControlPasses,
         Compile,
         GetBufferImage,
         GetAppImage
     };
 
     Type type;
+    enum class PassAction : uint8_t { List, Add, Remove };
+    PassAction passAction = PassAction::List;
     std::string path;
     std::string pass;
     std::string code;
@@ -55,6 +58,7 @@ struct DispatchResult
     bool dirty = false;
     bool success = false;
     std::vector<Diagnostic> diagnostics;
+    std::vector<std::string> passes;
     render::CapturedImage image;
     DispatchResult() = default;
     explicit DispatchResult(std::string value) : value(std::move(value)) {}

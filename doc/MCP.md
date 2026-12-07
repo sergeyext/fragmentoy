@@ -66,11 +66,21 @@ static `cubemap` assets. Cube A is omitted from the snapshot when absent.
 - `reload_project(discard_unsaved=false)` rereads the current manifest and shader files. It requires a named project and refuses unsaved edits unless discard is true. A failed reload preserves the current project.
 - `save_project(path?)` writes the in-memory state to the current file, or to the supplied absolute path. An unnamed project requires a path. Save As uses independent shader files in `<destination manifest name>.sources/`, even in the same directory. It refuses an existing destination manifest or conflicting destination shader files.
 - `get_project()` returns the in-memory snapshot described above.
+- `control_passes(action="list", pass?)` lists, adds or removes passes without saving. The result is
+  `{"success":true,"passes":[...]}` in Common, Buffer A–D, Cube A, Image order, omitting absent passes.
+  `add` and `remove` require a `pass` (`common`, `bufferA`–`bufferD`, or `cubeA`); `list` forbids it.
+  Image is mandatory. New passes use the bundled defaults. Removing a producer clears its channel references
+  while retaining sampler preferences; no shader files are written or deleted until an explicit save.
 - `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, `cubeA`, or `bufferA` through `bufferD` pass. It does not create a pass, compile or save.
 - `compile()` compiles the current in-memory source and returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. It does not reread files. A shader error is a successful tool response with `success: false`; authored source remains available and a failed edit compile retains the last working preview.
 - `fragmentoy_status()` is a read-only connectivity check.
 
 Opening or reloading schedules a shader compilation; loading can succeed even when compilation fails.
+
+For example, call `control_passes` with `{}` to list passes, with
+`{"action":"add","pass":"bufferA"}` to add Buffer A, or with
+`{"action":"remove","pass":"cubeA"}` to remove Cube A. Changes are authored edits;
+use `compile()` to inspect compilation results and `save_project()` to persist them.
 
 Project operations return `success`, `path` and `dirty`; invalid arguments, absent passes, dirty refusal, I/O errors and busy or shutting-down application state are tool errors. Requests wait up to five seconds; a cancelled or expired queued request will not run. If a request has already started when its wait ends, its outcome is unknown and it may complete.
 

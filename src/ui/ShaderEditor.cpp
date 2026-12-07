@@ -106,6 +106,31 @@ void Workspace::syncEditor(const int index)
         editors[index].SetText(project.buffers[index - 1]->source);
 }
 
+static int passEditorIndex(const std::string_view pass)
+{
+    if (pass == "common") return 5;
+    if (pass == "cubeA") return 6;
+    if (pass.size() == 7 && pass.substr(0, 6) == "buffer" && pass[6] >= 'A' && pass[6] <= 'D')
+        return pass[6] - 'A' + 1;
+    return 0;
+}
+
+void Workspace::addPass(const std::string_view pass)
+{
+    app::addPass(project, pass, defaultBufferSource, defaultCubeSource);
+    syncEditor(passEditorIndex(pass));
+}
+
+void Workspace::passRemoved(const std::string_view pass)
+{
+    const int index = passEditorIndex(pass);
+    if (selected == index || requestedTab == index)
+    {
+        selected = 0;
+        requestedTab = 0;
+    }
+}
+
 void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, const float horizontalMargin,
     const float columnWidth, const bool tabsOnly)
 {

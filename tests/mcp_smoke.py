@@ -126,6 +126,39 @@ def main():
         assert status == 200 and {t["name"] for t in json.loads(body)["result"]["tools"]} >= {
             "open_project", "reload_project", "save_project", "get_project", "set_shader_code", "compile"}
         tools = {tool["name"]: tool for tool in json.loads(body)["result"]["tools"]}
+        schema = tools["control_passes"]["inputSchema"]
+        assert schema["additionalProperties"] is False
+        assert schema["properties"]["action"]["default"] == "list"
+        assert call("control_passes")["structuredContent"] == {"success": True, "passes": ["image"]}
+        for invalid in ({"pass": "image"}, {"action": "add"}, {"action": "list", "pass": "image"},
+                        {"action": None}, {"action": "ADD", "pass": "common"},
+                        {"action": "add", "pass": "CubeA"}, {"extra": 1},
+                        {"action": "add", "pass": "common", "extra": 1}):
+            call("control_passes", invalid, error=True)
+        call("control_passes", {"action": "add", "pass": "image"}, error=True)
+        call("control_passes", {"action": "remove", "pass": "image"}, error=True)
+        for name in ("common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"):
+            result = call("control_passes", {"action": "add", "pass": name})["structuredContent"]
+            assert name in result["passes"]
+            call("control_passes", {"action": "add", "pass": name}, error=True)
+        assert call("control_passes")["structuredContent"]["passes"] == [
+            "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "image"]
+        state = call("get_project")["structuredContent"]
+        assert state["dirty"] and set(state["project"]["passes"]) == {
+            "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "image"}
+        assert len({p["sourceFile"] for p in state["project"]["passes"].values()}) == 7
+        root = Path(__file__).resolve().parents[1]
+        passes = state["project"]["passes"]
+        assert passes["common"]["source"] == ""
+        assert passes["cubeA"]["source"] == (root / "resources/default_project/cube-a.glsl").read_text()
+        for name in ("bufferA", "bufferB", "bufferC", "bufferD"):
+            assert passes[name]["source"] == (root / "resources/default_buffer.glsl").read_text()
+        for name in ("bufferA", "bufferB", "bufferC", "bufferD", "cubeA"):
+            assert passes[name]["channels"] == [None] * 4
+        for name in ("common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"):
+            call("control_passes", {"action": "remove", "pass": name})
+            call("control_passes", {"action": "remove", "pass": name}, error=True)
+        assert call("control_passes")["structuredContent"]["passes"] == ["image"]
         assert tools["set_shader_code"]["inputSchema"]["properties"]["pass"]["enum"] == [
             "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA"]
         schema = tools["get_buffer_image"]["inputSchema"]
@@ -151,6 +184,16 @@ def main():
                 assert "sourceFile" in saved_pass and "source" not in saved_pass
                 assert (Path(path).parent / saved_pass["sourceFile"]).is_file()
             call("open_project", {"path": path})
+            files_before = {p.relative_to(directory): p.read_bytes()
+                            for p in Path(directory).rglob("*") if p.is_file()}
+            call("control_passes", {"action": "add", "pass": "bufferA"})
+            assert call("get_project")["structuredContent"]["dirty"]
+            assert {p.relative_to(directory): p.read_bytes() for p in Path(directory).rglob("*")
+                    if p.is_file()} == files_before
+            call("control_passes", {"action": "remove", "pass": "bufferA"})
+            assert not call("get_project")["structuredContent"]["dirty"]
+            assert {p.relative_to(directory): p.read_bytes() for p in Path(directory).rglob("*")
+                    if p.is_file()} == files_before
             code = "void mainImage(out vec4 c, in vec2 p) { c=vec4(0,1,0,1); }"
             call("set_shader_code", {"pass": "image", "code": code})
             snapshot = call("get_project")["structuredContent"]

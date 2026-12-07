@@ -1,8 +1,10 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include <cxxmcp/server/http_transport.hpp>
@@ -14,6 +16,46 @@
 
 namespace mcp
 {
+bool parseControlPassesArguments(const protocol::Json& arguments, Command& command, std::string& error)
+{
+    if (!arguments.is_object() || arguments.size() > 2 ||
+        (arguments.contains("action") && !arguments["action"].is_string()) ||
+        (arguments.contains("pass") && !arguments["pass"].is_string()) ||
+        arguments.size() != static_cast<std::size_t>(arguments.contains("action")) +
+            static_cast<std::size_t>(arguments.contains("pass")))
+    {
+        error = "Expected optional action and pass strings";
+        return false;
+    }
+    const auto action = arguments.value("action", std::string("list"));
+    if (action == "list") command.passAction = Command::PassAction::List;
+    else if (action == "add") command.passAction = Command::PassAction::Add;
+    else if (action == "remove") command.passAction = Command::PassAction::Remove;
+    else
+    {
+        error = "Action must be list, add or remove";
+        return false;
+    }
+    if ((command.passAction == Command::PassAction::List) == arguments.contains("pass"))
+    {
+        error = "Pass is required for add or remove and forbidden for list";
+        return false;
+    }
+    command.pass.clear();
+    if (arguments.contains("pass"))
+    {
+        command.pass = arguments["pass"].get<std::string>();
+        constexpr std::array<std::string_view, 7> names {
+            "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"};
+        if (std::ranges::find(names, command.pass) == names.end())
+        {
+            error = "Unknown pass";
+            return false;
+        }
+    }
+    return true;
+}
+
 static protocol::ToolResult imageResult(DispatchResult result)
 {
     if (!result.error.empty())
@@ -78,6 +120,13 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     setShader.input_schema = {{"type", "object"}, {"properties", {{"pass", {{"type", "string"},
         {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA"}}}},
         {"code", {{"type", "string"}}}}}, {"required", {"pass", "code"}}, {"additionalProperties", false}};
+    protocol::ToolDefinition controlPasses;
+    controlPasses.name = "control_passes";
+    controlPasses.description = "List, add or remove project passes";
+    controlPasses.input_schema = {{"type", "object"}, {"properties", {
+        {"action", {{"type", "string"}, {"enum", {"list", "add", "remove"}}, {"default", "list"}}},
+        {"pass", {{"type", "string"}, {"enum", {"image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"}}}}}},
+        {"additionalProperties", false}};
     protocol::ToolDefinition compile;
     compile.name = "compile";
     compile.description = "Compile the authored shader and return diagnostics";
@@ -193,6 +242,20 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             command.pass = args["pass"].get<std::string>();
             command.code = args["code"].get<std::string>();
             return projectResult(dispatch(std::move(command), context));
+        })
+        .add_tool(std::move(controlPasses), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
+        {
+            auto command = Command(Command::Type::ControlPasses);
+            std::string error;
+            if (!parseControlPassesArguments(context.arguments, command, error))
+                return protocol::ToolResult::error_text(std::move(error));
+            auto result = dispatch(std::move(command), context);
+            if (!result.error.empty())
+                return protocol::ToolResult::error_text(std::move(result.error));
+            protocol::Json state = {{"success", true}, {"passes", result.passes}};
+            auto response = protocol::ToolResult::text(state.dump());
+            response.structured_content = std::move(state);
+            return response;
         })
         .add_tool(std::move(capture), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {
