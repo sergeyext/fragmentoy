@@ -2,26 +2,16 @@
 
 #include <array>
 #include <cstddef>
-#include <string_view>
-#include <utility>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
+#include "ChannelSource.h"
+#include "SourceId.h"
 
 namespace project
 {
-enum class SourceId
-{
-    Image,
-    BufferA,
-    BufferB,
-    BufferC,
-    BufferD,
-    Common,
-    CubeA,
-    Sound,
-    Count
-};
 
 [[nodiscard]] constexpr std::size_t sourceIndex(const SourceId id)
 {
@@ -71,17 +61,6 @@ static_assert(sourceIds.size() == sourceCount);
             return id;
     return std::nullopt;
 }
-
-enum class ChannelSource
-{
-    None,
-    Texture2D,
-    Cubemap,
-    Buffer,
-    Keyboard,
-    Volume,
-    CubeA
-};
 
 struct ProjectSampler
 {

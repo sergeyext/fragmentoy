@@ -1,0 +1,19 @@
+#pragma once
+
+#include <cstdint>
+
+namespace project
+{
+enum class SourceId : uint8_t
+{
+    Image = 0,
+    BufferA = 1,
+    BufferB = 2,
+    BufferC = 3,
+    BufferD = 4,
+    Common = 5,
+    CubeA = 6,
+    Sound = 7,
+    Count = 8
+};
+}
