@@ -197,9 +197,9 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     GitGutter gitGutter;
     ui::Workspace workspace(session.getProject(), desktop.getCodeFont(), loadDefaultBufferSource(FRAGMENTOY_RESOURCES),
         loadDefaultCubeSource(FRAGMENTOY_RESOURCES), loadDefaultSoundSource(FRAGMENTOY_RESOURCES),
-        [&](const int index, const std::string& text)
+        [&](const project::SourceId id, const std::string& text)
         {
-            gitGutter.sourceEdited(static_cast<std::size_t>(index), text, GitGutter::Clock::now());
+            gitGutter.sourceEdited(id, text, GitGutter::Clock::now());
         });
     Playback playback(desktop.getTime());
     ui::WorkspaceActions actions;
@@ -516,11 +516,9 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 compilePending = false;
                 shortcutCompilePending = false;
                 result.value = diagnostic;
-                constexpr std::array<const char*, 8> names {
-                    "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"};
                 for (const auto& item : shaderDiagnostics)
                     result.diagnostics.push_back(
-                        {names[static_cast<std::size_t>(item.source)], item.line, item.column, item.message});
+                        {project::sourceName(item.source), item.line, item.column, item.message});
             }
             else if (command.type == mcp::Command::Type::Open || command.type == mcp::Command::Type::Reload ||
                      command.type == mcp::Command::Type::Save)

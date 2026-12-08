@@ -342,7 +342,7 @@ TEST_F(ProjectFileTest, CubePassRoundTripsAndRejectsInvalidReferences)
     invalid.image.channels[1].assetId = "not-an-asset";
     EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
     invalid = project;
-    invalid.sourceFiles[6] = invalid.sourceFiles[0];
+    invalid.getSourceFile(project::SourceId::CubeA) = invalid.getSourceFile(project::SourceId::Image);
     EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
 
     const auto document = [](const std::string& channel)
@@ -361,7 +361,7 @@ TEST_F(ProjectFileTest, CubePassRoundTripsAndRejectsInvalidReferences)
 TEST_F(ProjectFileTest, SoundPassRoundTripsAndValidatesSourceAndReferences)
 {
     auto project = project::Project {};
-    EXPECT_EQ(project.sourceFiles[7], "sound.glsl");
+    EXPECT_EQ(project.getSourceFile(project::SourceId::Sound), "sound.glsl");
     project.sound.emplace();
     project.sound->source = "sound shader";
     project.cubeA.emplace();
@@ -378,9 +378,9 @@ TEST_F(ProjectFileTest, SoundPassRoundTripsAndValidatesSourceAndReferences)
     auto warnings = std::vector<std::string> {};
     EXPECT_EQ(project::loadProject(path, warnings), project);
     auto invalid = project;
-    invalid.sourceFiles[7] = invalid.sourceFiles[0];
+    invalid.getSourceFile(project::SourceId::Sound) = invalid.getSourceFile(project::SourceId::Image);
     EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
-    invalid.sourceFiles[7] = "";
+    invalid.getSourceFile(project::SourceId::Sound) = "";
     EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
     invalid = project;
     invalid.cubeA.reset();
@@ -393,7 +393,7 @@ TEST_F(ProjectFileTest, PreservesCustomSourcePathsAndReportsMissingSource)
 {
     project::Project project;
     project.image.source = "custom source";
-    project.sourceFiles[0] = "shaders/custom.glsl";
+    project.getSourceFile(project::SourceId::Image) = "shaders/custom.glsl";
     const auto path = directory / "project.json";
     ASSERT_NO_THROW(project::saveProject(path, project));
     EXPECT_EQ(read(directory / "shaders/custom.glsl"), "custom source");
@@ -407,7 +407,7 @@ TEST_F(ProjectFileTest, SaveAsCopiesCustomSourcesToNewDirectory)
 {
     project::Project project;
     project.image.source = "original";
-    project.sourceFiles[0] = "shaders/image.glsl";
+    project.getSourceFile(project::SourceId::Image) = "shaders/image.glsl";
     const auto original = directory / "original";
     const auto copy = directory / "copy";
     fs::create_directory(original);

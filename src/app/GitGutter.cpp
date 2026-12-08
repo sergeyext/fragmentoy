@@ -15,20 +15,6 @@
 namespace app
 {
 
-static std::optional<std::string_view> source(const project::Project& project, const std::size_t index)
-{
-    if (index == 0)
-        return project.image.source;
-    if (index == 5)
-        return project.common ? std::optional<std::string_view>(*project.common) : std::nullopt;
-    if (index == 6)
-        return project.cubeA ? std::optional<std::string_view>(project.cubeA->source) : std::nullopt;
-    if (index == 7)
-        return project.sound ? std::optional<std::string_view>(project.sound->source) : std::nullopt;
-    const auto& buffer = project.buffers[index - 1];
-    return buffer ? std::optional<std::string_view>(buffer->source) : std::nullopt;
-}
-
 static void remapMarkers(std::vector<git::LineChange>& markers, const std::string_view before,
     const std::string_view after)
 {
@@ -163,15 +149,16 @@ void GitGutter::update(const std::filesystem::path& newProjectPath, const projec
     wasFocused = focused;
     if (refresh)
         nextPoll = now + std::chrono::seconds(1);
-    for (std::size_t i = 0; i < snapshots.size(); ++i)
+    for (const auto id : project::sourceIds)
     {
-        constexpr std::array<std::size_t, 8> pathIndex { 0, 2, 3, 4, 5, 1, 6, 7 };
+        const auto i = project::sourceIndex(id);
         auto& snapshot = snapshots[i];
-        const auto text = source(project, i);
-        const auto active = !projectPath.empty() && text.has_value();
+        const auto* text = project.getSource(id);
+        const auto active = !projectPath.empty() && text != nullptr;
+        const auto& sourceFile = project.getSourceFile(id);
         const auto path = active ? (projectPath.parent_path() /
-            std::filesystem::path(std::u8string(project.sourceFiles[pathIndex[i]].begin(),
-                project.sourceFiles[pathIndex[i]].end()))).lexically_normal() : std::filesystem::path {};
+            std::filesystem::path(std::u8string(sourceFile.begin(), sourceFile.end()))).lexically_normal()
+            : std::filesystem::path {};
         if (!active || !snapshot.active || snapshot.path != path)
         {
             if (snapshot.active || active)
@@ -187,7 +174,7 @@ void GitGutter::update(const std::filesystem::path& newProjectPath, const projec
             snapshot.due = now;
         }
         else if (snapshot.text != *text)
-            sourceEdited(i, *text, now);
+            sourceEdited(id, *text, now);
         if (!snapshot.active)
             continue;
         if (refresh)
@@ -215,8 +202,9 @@ void GitGutter::update(const std::filesystem::path& newProjectPath, const projec
     }
 }
 
-void GitGutter::sourceEdited(const std::size_t index, const std::string_view text, const Clock::time_point now)
+void GitGutter::sourceEdited(const project::SourceId id, const std::string_view text, const Clock::time_point now)
 {
+    const auto index = project::sourceIndex(id);
     if (index >= snapshots.size())
         return;
     auto& snapshot = snapshots[index];
@@ -251,7 +239,7 @@ void GitGutter::run(const std::stop_token& stop)
         std::filesystem::path path;
         git::Baseline baseline;
     };
-    std::array<Cache, 8> cache;
+    std::array<Cache, project::sourceCount> cache;
     while (!stop.stop_requested())
     {
         std::optional<Job> job;

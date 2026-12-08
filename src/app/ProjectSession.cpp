@@ -78,24 +78,18 @@ static void prepareSaveAs(
     if (pathEntryExists(directory) && !std::filesystem::is_directory(directory))
         throw std::runtime_error("Save As shader directory is not a directory: " + directory.string());
 
-    const auto defaults = project::Project {}.sourceFiles;
-    const auto enabled = [&](const std::size_t index)
-    {
-        return index == 0 || (index == 1 ? candidate.common.has_value() :
-            index == 6 ? candidate.cubeA.has_value() : index == 7 ? candidate.sound.has_value() :
-            candidate.buffers[index - 2].has_value());
-    };
+    const auto defaults = project::Project {};
     auto protectedPaths = std::set<std::filesystem::path> { std::filesystem::weakly_canonical(oldPath),
                                                             std::filesystem::weakly_canonical(newPath) };
-    for (std::size_t i = 0; i < candidate.sourceFiles.size(); ++i)
-        if (enabled(i))
+    for (const auto id : project::sourceIds)
+        if (candidate.getSource(id) != nullptr)
             protectedPaths.insert(std::filesystem::weakly_canonical(oldPath.parent_path() /
-                                                                    project::utf8Path(candidate.sourceFiles[i])));
-    for (std::size_t i = 0; i < candidate.sourceFiles.size(); ++i)
+                                                                    project::utf8Path(candidate.getSourceFile(id))));
+    for (const auto id : project::sourceIds)
     {
-        const auto relative = std::filesystem::path(directory.filename()) / project::utf8Path(defaults[i]);
-        candidate.sourceFiles[i] = project::pathUtf8(relative);
-        if (!enabled(i))
+        const auto relative = std::filesystem::path(directory.filename()) / project::utf8Path(defaults.getSourceFile(id));
+        candidate.getSourceFile(id) = project::pathUtf8(relative);
+        if (candidate.getSource(id) == nullptr)
             continue;
         const auto destination = newPath.parent_path() / relative;
         if (pathEntryExists(destination) ||

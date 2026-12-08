@@ -17,32 +17,20 @@
 
 namespace ui
 {
-static render::ShaderSource shaderSourceForTab(const int tab)
-{
-    switch (tab)
-    {
-    case 1: return render::ShaderSource::BufferA;
-    case 2: return render::ShaderSource::BufferB;
-    case 3: return render::ShaderSource::BufferC;
-    case 4: return render::ShaderSource::BufferD;
-    case 5: return render::ShaderSource::Common;
-    case 6: return render::ShaderSource::CubeA;
-    case 7: return render::ShaderSource::Sound;
-    default: return render::ShaderSource::Image;
-    }
-}
+using project::SourceId;
+using project::sourceIndex;
 
 Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std::string bufferSource,
     std::string cubeSource, std::string soundSource,
-    std::function<void(int, const std::string&)> onSourceEdit)
+    std::function<void(SourceId, const std::string&)> onSourceEdit)
     : project(authoredProject), defaultBufferSource(std::move(bufferSource)), defaultCubeSource(std::move(cubeSource)),
       defaultSoundSource(std::move(soundSource)),
       onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
 {
     assert(codeFont != nullptr);
-    for (int i = 0; i < 8; ++i)
+    for (const auto id : project::sourceIds)
     {
-        auto& editor = editors[i];
+        auto& editor = editors[sourceIndex(id)];
         auto keyMappings = editor.GetKeyMappings();
         keyMappings.deleteMapping(ImGuiMod_Alt | ImGuiKey_UpArrow);
         keyMappings.deleteMapping(ImGuiMod_Alt | ImGuiKey_DownArrow);
@@ -51,98 +39,52 @@ Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std:
         editor.SetPalette(TextEditor::GetDarkPalette());
         editor.SetShowWhitespacesEnabled(false);
         editor.SetTransactionCallback(
-            [this, i](const auto&)
+            [this, id](const auto&)
             {
                 sourceChanged = true;
-                const std::string* text = nullptr;
-                if (i == 0)
-                {
-                    project.image.source = editors[i].GetText();
-                    text = &project.image.source;
-                }
-                else if (i == 5 && project.common)
-                {
-                    *project.common = editors[i].GetText();
-                    text = &*project.common;
-                }
-                else if (i >= 1 && i <= 4 && project.buffers[i - 1])
-                {
-                    project.buffers[i - 1]->source = editors[i].GetText();
-                    text = &project.buffers[i - 1]->source;
-                }
-                else if (i == 6 && project.cubeA)
-                {
-                    project.cubeA->source = editors[i].GetText();
-                    text = &project.cubeA->source;
-                }
-                else if (i == 7 && project.sound)
-                {
-                    project.sound->source = editors[i].GetText();
-                    text = &project.sound->source;
-                }
+                auto* text = project.getSource(id);
+                if (text)
+                    *text = editors[sourceIndex(id)].GetText();
                 if (text != nullptr && this->onSourceEdit)
                 {
-                    this->onSourceEdit(i, *text);
+                    this->onSourceEdit(id, *text);
                     markersRemapped = true;
                 }
             });
     }
     resetEditors();
-    requestedTab = -1;
+    requestedTab.reset();
 }
 
 void Workspace::resetEditors()
 {
-    editors[0].SetText(project.image.source);
-    for (int i = 0; i < 4; ++i)
-        editors[i + 1].SetText(project.buffers[i] ? project.buffers[i]->source : "");
-    editors[5].SetText(project.common ? *project.common : "");
-    editors[6].SetText(project.cubeA ? project.cubeA->source : "");
-    editors[7].SetText(project.sound ? project.sound->source : "");
-    selected = 0;
-    requestedTab = 0;
+    for (const auto id : project::sourceIds)
+        syncEditor(id);
+    selected = SourceId::Image;
+    requestedTab = SourceId::Image;
     sourceChanged = false;
     markersRemapped = false;
 }
 
-void Workspace::syncEditor(const int index)
+void Workspace::syncEditor(const SourceId id)
 {
-    assert(index >= 0 && index < 8);
-    if (index == 0)
-        editors[index].SetText(project.image.source);
-    else if (index == 5)
-        editors[index].SetText(*project.common);
-    else if (index == 6)
-        editors[index].SetText(project.cubeA->source);
-    else if (index == 7)
-        editors[index].SetText(project.sound->source);
-    else
-        editors[index].SetText(project.buffers[index - 1]->source);
-}
-
-static int passEditorIndex(const std::string_view pass)
-{
-    if (pass == "common") return 5;
-    if (pass == "cubeA") return 6;
-    if (pass == "sound") return 7;
-    if (pass.size() == 7 && pass.substr(0, 6) == "buffer" && pass[6] >= 'A' && pass[6] <= 'D')
-        return pass[6] - 'A' + 1;
-    return 0;
+    const auto* text = project.getSource(id);
+    editors[sourceIndex(id)].SetText(text ? *text : "");
 }
 
 void Workspace::addPass(const std::string_view pass)
 {
     app::addPass(project, pass, defaultBufferSource, defaultCubeSource, defaultSoundSource);
-    syncEditor(passEditorIndex(pass));
+    syncEditor(*project::sourceIdForName(pass));
 }
 
 void Workspace::passRemoved(const std::string_view pass)
 {
-    const int index = passEditorIndex(pass);
-    if (selected == index || requestedTab == index)
+    const auto id = project::sourceIdForName(pass);
+    if (id && (selected == *id || requestedTab == *id))
     {
-        selected = 0;
-        requestedTab = 0;
+        selected = SourceId::Image;
+        requestedTab = SourceId::Image;
     }
 }
 
@@ -154,13 +96,13 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     const auto& compileFlashUntil = frame.compileFlashUntil;
     const auto& compileFlashSuccess = frame.compileFlashSuccess;
     const auto& diagnostic = frame.diagnostic;
-    const auto hasErrors = [&](const int tab)
+    const auto hasErrors = [&](const SourceId tab)
     {
-        const auto source = shaderSourceForTab(tab);
+        const auto source = tab;
         return std::ranges::any_of(frame.shaderDiagnostics,
                                    [source](const auto& item) { return item.source == source; });
     };
-    const auto tabLabel = [&](const std::string& name, const int tab)
+    const auto tabLabel = [&](const std::string& name, const SourceId tab)
     {
         return name + (hasErrors(tab) ? " [error]" : "") + "###" + name;
     };
@@ -175,8 +117,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             {
                 sourceChanged = true;
                 app::addPass(project, "common", defaultBufferSource, defaultCubeSource);
-                editors[5].SetText("");
-                requestedTab = 5;
+                editors[sourceIndex(SourceId::Common)].SetText("");
+                requestedTab = SourceId::Common;
             }
             for (int i = 0; i < 4; ++i)
             {
@@ -185,8 +127,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 {
                     sourceChanged = true;
                     app::addPass(project, std::string("buffer") + char('A' + i), defaultBufferSource, defaultCubeSource);
-                    editors[i + 1].SetText(project.buffers[i]->source);
-                    requestedTab = i + 1;
+                    editors[sourceIndex(project::bufferSourceIds[i])].SetText(project.buffers[i]->source);
+                    requestedTab = project::bufferSourceIds[i];
                     compilePending = true;
                 }
             }
@@ -194,23 +136,23 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             {
                 sourceChanged = true;
                 app::addPass(project, "cubeA", defaultBufferSource, defaultCubeSource);
-                editors[6].SetText(project.cubeA->source);
-                requestedTab = 6;
+                editors[sourceIndex(SourceId::CubeA)].SetText(project.cubeA->source);
+                requestedTab = SourceId::CubeA;
                 compilePending = true;
             }
             if (!project.sound && ImGui::MenuItem("Sound"))
             {
                 sourceChanged = true;
                 addPass("sound");
-                requestedTab = 7;
+                requestedTab = SourceId::Sound;
                 compilePending = true;
             }
             ImGui::EndPopup();
         }
-        const auto imageLabel = tabLabel("Image", 0);
-        if (ImGui::BeginTabItem(imageLabel.c_str(), nullptr, requestedTab == 0 ? ImGuiTabItemFlags_SetSelected : 0))
+        const auto imageLabel = tabLabel("Image", SourceId::Image);
+        if (ImGui::BeginTabItem(imageLabel.c_str(), nullptr, requestedTab == SourceId::Image ? ImGuiTabItemFlags_SetSelected : 0))
         {
-            selected = 0;
+            selected = SourceId::Image;
             ImGui::EndTabItem();
         }
         for (int i = 0; i < 4; ++i)
@@ -219,21 +161,21 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 continue;
             bool openTab = true;
             const auto label = std::string("Buffer ") + static_cast<char>('A' + i);
-            const auto displayLabel = tabLabel(label, i + 1);
+            const auto displayLabel = tabLabel(label, project::bufferSourceIds[i]);
             if (ImGui::BeginTabItem(displayLabel.c_str(), &openTab,
-                                    requestedTab == i + 1 ? ImGuiTabItemFlags_SetSelected : 0))
+                                    requestedTab == project::bufferSourceIds[i] ? ImGuiTabItemFlags_SetSelected : 0))
             {
-                selected = i + 1;
+                selected = project::bufferSourceIds[i];
                 ImGui::EndTabItem();
             }
             if (!openTab)
             {
                 sourceChanged = true;
                 frame.removePass(std::string("buffer") + char('A' + i));
-                if (selected == i + 1)
+                if (selected == project::bufferSourceIds[i])
                 {
-                    selected = 0;
-                    requestedTab = 0;
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
                 }
                 compilePending = true;
             }
@@ -241,21 +183,21 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         if (project.cubeA)
         {
             bool openTab = true;
-            const auto cubeLabel = tabLabel("Cube A", 6);
+            const auto cubeLabel = tabLabel("Cube A", SourceId::CubeA);
             if (ImGui::BeginTabItem(cubeLabel.c_str(), &openTab,
-                                    requestedTab == 6 ? ImGuiTabItemFlags_SetSelected : 0))
+                                    requestedTab == SourceId::CubeA ? ImGuiTabItemFlags_SetSelected : 0))
             {
-                selected = 6;
+                selected = SourceId::CubeA;
                 ImGui::EndTabItem();
             }
             if (!openTab)
             {
                 sourceChanged = true;
                 frame.removePass("cubeA");
-                if (selected == 6)
+                if (selected == SourceId::CubeA)
                 {
-                    selected = 0;
-                    requestedTab = 0;
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
                 }
                 compilePending = true;
             }
@@ -263,21 +205,21 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         if (project.common)
         {
             bool openTab = true;
-            const auto commonLabel = tabLabel("Common", 5);
+            const auto commonLabel = tabLabel("Common", SourceId::Common);
             if (ImGui::BeginTabItem(commonLabel.c_str(), &openTab,
-                                    requestedTab == 5 ? ImGuiTabItemFlags_SetSelected : 0))
+                                    requestedTab == SourceId::Common ? ImGuiTabItemFlags_SetSelected : 0))
             {
-                selected = 5;
+                selected = SourceId::Common;
                 ImGui::EndTabItem();
             }
             if (!openTab)
             {
                 sourceChanged = true;
                 frame.removePass("common");
-                if (selected == 5)
+                if (selected == SourceId::Common)
                 {
-                    selected = 0;
-                    requestedTab = 0;
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
                 }
                 compilePending = true;
             }
@@ -285,28 +227,28 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         if (project.sound)
         {
             bool openTab = true;
-            const auto label = tabLabel("Sound", 7);
+            const auto label = tabLabel("Sound", SourceId::Sound);
             if (ImGui::BeginTabItem(label.c_str(), &openTab,
-                requestedTab == 7 ? ImGuiTabItemFlags_SetSelected : 0))
+                requestedTab == SourceId::Sound ? ImGuiTabItemFlags_SetSelected : 0))
             {
-                selected = 7;
+                selected = SourceId::Sound;
                 ImGui::EndTabItem();
             }
             if (!openTab)
             {
                 sourceChanged = true;
                 frame.removePass("sound");
-                if (selected == 7)
+                if (selected == SourceId::Sound)
                 {
-                    selected = 0;
-                    requestedTab = 0;
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
                 }
                 compilePending = true;
             }
         }
         ImGui::EndTabBar();
         if (requestedTab == selected)
-            requestedTab = -1;
+            requestedTab.reset();
     }
     if (tabsOnly)
     {
@@ -317,23 +259,21 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         ImGui::TextWrapped("iResolution  iTime  iTimeDelta  iFrame  iFrameRate  iMouse  iDate  "
                            "iSampleRate  iChannelTime  iChannelResolution  iChannel0-3");
     const auto& style = ImGui::GetStyle();
-    const float cardHeight = selected != 5 && channelDock == ChannelDock::Right ?
+    const float cardHeight = selected != SourceId::Common && channelDock == ChannelDock::Right ?
         channelPanelHeight(ImGui::GetContentRegionAvail().x) : 0.0f;
     const float footerHeight = cardHeight + ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f;
     const float editorHeight = std::max(60.0f, ImGui::GetContentRegionAvail().y - footerHeight);
     ImGui::PushFont(codeFont, codeFontSize);
-    ImGui::PushID(selected);
-    auto& editor = editors[selected];
-    const auto source = shaderSourceForTab(selected);
+    ImGui::PushID(static_cast<int>(sourceIndex(selected)));
+    auto& editor = editors[sourceIndex(selected)];
+    const auto source = selected;
     auto annotationRows = std::vector<std::size_t>{};
     if (hasErrors(selected))
         annotationRows.resize(editor.GetLineCount(), 0);
     for (const auto& item : frame.shaderDiagnostics)
         if (item.source == source && item.line > 0 && item.line <= annotationRows.size())
             ++annotationRows[item.line - 1];
-    const auto& sourceText = selected == 0 ? project.image.source : selected == 5 ? *project.common
-        : selected == 6 ? project.cubeA->source : selected == 7 ? project.sound->source
-        : project.buffers[selected - 1]->source;
+    const auto& sourceText = *project.getSource(selected);
     auto lineCount = git::logicalLineCount(sourceText);
     auto refreshedLineCount = false;
     editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
@@ -353,7 +293,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             row.size.x, row.size.y };
         const GutterBounds clip { clipMin.x, clipMin.y, clipMax.x, clipMax.y };
         for (const auto& marker : gutterMarks(geometry, lineCount,
-            frame.gitMarkers[static_cast<std::size_t>(selected)], clip, scale, sourceChanged && !markersRemapped))
+            frame.gitMarkers[sourceIndex(selected)], clip, scale, sourceChanged && !markersRemapped))
         {
             const auto color = gutterColor(marker.kind);
             draw->AddRectFilled({marker.bounds.left, marker.bounds.top},
@@ -454,7 +394,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             ImGui::OpenPopup("Diagnostics");
     }
     ImGui::SameLine();
-    ImGui::Text("%zu chars", editors[selected].GetText().size());
+    ImGui::Text("%zu chars", editors[sourceIndex(selected)].GetText().size());
     const float diagnosticWidth = std::max(1.0f, std::min(720.0f, viewport->WorkSize.x - 2.0f * horizontalMargin));
     const float diagnosticHeight = std::max(1.0f, viewport->WorkSize.y * 0.65f);
     ImGui::SetNextWindowSizeConstraints({diagnosticWidth, 0.0f}, {diagnosticWidth, diagnosticHeight});

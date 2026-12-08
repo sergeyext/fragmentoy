@@ -19,9 +19,6 @@
 namespace project
 {
 using Json = nlohmann::json;
-static constexpr std::array<const char*, 8> passNames {
-    "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"
-};
 
 [[noreturn]] static void invalid(const std::string& where, const std::string& message)
 {
@@ -447,12 +444,12 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
             invalid("$.passes", "expected object");
         auto sourceFiles = Project {}.sourceFiles;
         std::set<std::filesystem::path> usedPaths;
-        for (std::size_t i = 0; i < passNames.size(); ++i)
+        for (const auto id : sourceIds)
         {
-            auto it = root["passes"].find(passNames[i]);
+            auto it = root["passes"].find(sourceName(id));
             if (it == root["passes"].end())
                 continue;
-            const auto where = std::string("$.passes.") + passNames[i];
+            const auto where = std::string("$.passes.") + sourceName(id);
             if (!it->is_object() || it->contains("source"))
                 invalid(where, "expected sourceFile");
             const auto sourceFile = stringValue(required(*it, "sourceFile", where), where + ".sourceFile");
@@ -467,7 +464,7 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
             std::string contents((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
             if (source.bad())
                 throw std::runtime_error("Cannot read shader source: " + sourcePath.string());
-            sourceFiles[i] = sourceFile;
+            sourceFiles[sourceIndex(id)] = sourceFile;
             it->erase("sourceFile");
             (*it)["source"] = std::move(contents);
         }
@@ -488,11 +485,11 @@ std::string serializeProjectSnapshot(const Project& project)
     try
     {
         auto root = writeProject(project);
-        for (std::size_t i = 0; i < passNames.size(); ++i)
+        for (const auto id : sourceIds)
         {
-            const auto it = root["passes"].find(passNames[i]);
+            const auto it = root["passes"].find(sourceName(id));
             if (it != root["passes"].end())
-                (*it)["sourceFile"] = project.sourceFiles[i];
+                (*it)["sourceFile"] = project.getSourceFile(id);
         }
         return root.dump(2) + "\n";
     }
@@ -514,13 +511,13 @@ void saveProject(const std::filesystem::path& path, const Project& project)
         auto stored = root;
         stored["version"] = 3;
         std::set<std::filesystem::path> usedPaths;
-        for (std::size_t i = 0; i < passNames.size(); ++i)
+        for (const auto id : sourceIds)
         {
-            auto it = stored["passes"].find(passNames[i]);
+            auto it = stored["passes"].find(sourceName(id));
             if (it == stored["passes"].end())
                 continue;
-            const auto& sourceFile = project.sourceFiles[i];
-            validatePath(sourceFile, std::string("$.passes.") + passNames[i] + ".sourceFile");
+            const auto& sourceFile = project.getSourceFile(id);
+            validatePath(sourceFile, std::string("$.passes.") + sourceName(id) + ".sourceFile");
             const auto sourcePath = (path.parent_path() / utf8Path(sourceFile)).lexically_normal();
             if (!usedPaths.insert(std::filesystem::absolute(sourcePath)).second ||
                 std::filesystem::absolute(sourcePath) == std::filesystem::absolute(path).lexically_normal())
@@ -528,8 +525,9 @@ void saveProject(const std::filesystem::path& path, const Project& project)
             it->erase("source");
             (*it)["sourceFile"] = sourceFile;
         }
-        for (const auto* name : passNames)
+        for (const auto id : sourceIds)
         {
+            const auto* name = sourceName(id);
             const auto it = stored["passes"].find(name);
             if (it != stored["passes"].end())
             {
