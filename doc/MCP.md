@@ -86,7 +86,7 @@ Sound is not a channel source or image capture target.
   `filter` (`nearest`, `linear`, `mipmap`) and `anisotropy` (integer 1–16). Texture 2D, buffers and
   volume allow all three; static cubemap and Cube A allow filter and anisotropy, with fixed clamp;
   Keyboard and None allow none. Explicitly inapplicable fields are rejected. Values returned are authored
-  preferences, even if hardware limits anisotropy. `flipY` remains a separate GUI orientation setting;
+  preferences, even if hardware limits anisotropy. `flipY` remains separate channel orientation metadata;
   neither `flipY` nor the disk-format `wrap` token is accepted by this tool.
 - `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, `cubeA`, `sound`, or `bufferA` through `bufferD` pass. It does not create a pass, compile or save.
 - `compile()` compiles the current in-memory source and returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. It does not reread files. A shader error is a successful tool response with `success: false`; authored source remains available and a failed edit compile retains the last working preview.

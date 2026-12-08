@@ -89,8 +89,6 @@ static void drawChannelAssets(
             channel.buffer = -1;
             compilePending = true;
         }
-        if (hovered)
-            ImGui::SetTooltip("%s", asset.name.c_str());
         ImGui::PopID();
     }
 }
@@ -315,12 +313,6 @@ void drawChannelCards(
                 if (ImGui::SliderInt("Anisotropy", &channel.sampler.anisotropy, 1, 16, "%d",
                     ImGuiSliderFlags_AlwaysClamp))
                     changed = true;
-                if (channel.source == Project::ChannelSource::Texture2D)
-                {
-                    ImGui::SameLine();
-                    if (ImGui::Checkbox("Flip Y", &channel.flipY))
-                        changed = true;
-                }
             }
             drawChannelSourceTabs(channel,
                 project,
@@ -344,11 +336,6 @@ void drawChannelCards(
                 {
                     const auto* pass = Project::sourceName(consumer);
                     frame.compilePending |= frame.updateChannel(pass, i, patch);
-                }
-                if (channel.flipY != channels[i].flipY)
-                {
-                    channels[i].flipY = channel.flipY;
-                    frame.compilePending = true;
                 }
             }
             ImGui::EndPopup();
