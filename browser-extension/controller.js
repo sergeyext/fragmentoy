@@ -15,13 +15,13 @@ export function createController(api, bridge, adapter, logger = console) {
     async function status() {
         const tab = await activeTab();
         if (!tab) return {canExport: false, canImport: false, message: 'Open Shadertoy first.'};
-        if (busy) return {canExport: false, canImport: false, message};
+        if (busy || (adapter.pending && await adapter.pending())) return {canExport: false, canImport: false, message: message || adapter.importStatus?.() || 'Waiting for Shadertoy editor…'};
         if (!await bridge.probe()) return {canExport: false, canImport: false, message: 'Fragmentoy unavailable'};
         const ready = adapter.exportProject && await adapter.ready(tab.id);
-        return {canExport: Boolean(ready), canImport: Boolean(adapter.importProject), message: message || 'Fragmentoy connected'};
+        return {canExport: Boolean(ready), canImport: Boolean(adapter.importProject), message: message || adapter.importStatus?.() || 'Fragmentoy connected'};
     }
     async function run(action) {
-        if (busy) return {message: 'Another operation is running'};
+        if (busy || (adapter.pending && await adapter.pending())) return {message: 'Another operation is running'};
         busy = true;
         message = 'Transferring project…';
         logger.info('[Fragmentoy Bridge]', action, 'started');

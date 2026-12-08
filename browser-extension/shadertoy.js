@@ -9,32 +9,63 @@ export async function pageOperation(action, payload) {
     if (!toy?.mEffect || !toy.mInfo || !toy.mPass?.length || (toy.mState !== undefined && toy.mState !== 1)
         || typeof toy.Save !== 'function') return {status: 'waiting'};
     if (action === 'ready') return {status: 'ready'};
-    if (action !== 'export') return {status: 'error', message: 'Unknown page operation'};
+    if (!['export', 'import'].includes(action)) return {status: 'error', message: 'Unknown page operation'};
     try {
-        const project = JSON.parse(JSON.stringify(toy.Save()));
+        const importing = action === 'import';
+        if (importing && (!/^\/new\/?$/.test(location.pathname) || typeof toy.Load !== 'function'))
+            return {status: 'waiting'};
+        if (importing && window.__fragmentoyAppliedImport === payload.id) return {status: 'success'};
+        const project = JSON.parse(JSON.stringify(importing ? payload.project : toy.Save()));
         if (!Array.isArray(project.renderpass)) throw new Error('Invalid editor snapshot');
         // The serialized order corresponds to the editor documents. Prefer those
         // documents to GPU/compiled source so syntax errors and edits survive.
-        if (project.renderpass.length === toy.mPass.length) {
+        if (!importing && project.renderpass.length === toy.mPass.length) {
             project.renderpass.forEach((pass, i) => {
                 const doc = toy.mPass[i]?.mDocs;
                 if (typeof doc?.getValue === 'function') pass.code = doc.getValue();
                 else warn('Cannot read editor document for ' + pass.name);
             });
-        } else warn('Editor pass count differs from snapshot; using serializer sources');
+        } else if (!importing) warn('Editor pass count differs from snapshot; using serializer sources');
         const supportedPasses = ['image', 'common', 'buffer', 'cubemap', 'volume', 'sound'];
         const supportedInputs = ['texture', 'cubemap', 'volume', 'buffer', 'keyboard'];
         project.renderpass = project.renderpass.filter(pass => {
             if (!supportedPasses.includes(pass.type)) { warn('Skipping unsupported pass: ' + pass.name); return false; }
             pass.inputs = (pass.inputs || []).filter(input => {
-                if (supportedInputs.includes(input.ctype ?? input.type)) return true;
+                if (supportedInputs.includes(input.ctype ?? input.type)) {
+                    if (!importing || !input.src || ['https://shadertoy.com', 'https://www.shadertoy.com'].includes(new URL(input.src, location.origin).origin)) return true;
+                }
                 warn('Skipping unsupported input: ' + pass.name + ' / channel ' + input.channel);
                 return false;
             });
             return true;
         });
-        return {status: 'success', project};
-    } catch { return {status: 'error', message: 'Cannot read Shadertoy editor project'}; }
+        if (!importing) return {status: 'success', project};
+
+        // Load only into the fresh /new draft. Load/CompileLoaded are local
+        // editor hooks observed in the upstream adapter; live compatibility
+        // and the handling of compile errors must be checked in Firefox.
+        const info = {...toy.mInfo};
+        for (const key of ['name', 'description', 'tags']) {
+            if (project.info?.[key] !== undefined) info[key] = project.info[key];
+        }
+        project.info = {...info, id: '-1', published: 0};
+        await toy.Load(project, false);
+        if (toy.mInfo) Object.assign(toy.mInfo, project.info);
+        for (const [id, value] of [['shaderTitle', info.name], ['shaderDescription', info.description], ['shaderTags', info.tags?.join(', ')]]) {
+            const el = document.getElementById(id);
+            if (!el || typeof value !== 'string') continue;
+            if ('value' in el) el.value = value;
+            else el.textContent = value;
+        }
+        if (typeof toy.CompileLoaded === 'function') {
+            try { await toy.CompileLoaded(); }
+            catch { warn('Imported source may contain compilation errors'); }
+        }
+        if (typeof toy.SetNeedSave === 'function') toy.SetNeedSave(true);
+        else toy.mNeedsSave = true;
+        window.__fragmentoyAppliedImport = payload.id;
+        return {status: 'success'};
+    } catch { return {status: 'error', message: action === 'import' ? 'Cannot load Shadertoy editor project' : 'Cannot read Shadertoy editor project'}; }
 }
 
 export function createPageAdapter(api, bridge) {
