@@ -163,9 +163,9 @@ void GitGutter::update(const std::filesystem::path& newProjectPath, const projec
     wasFocused = focused;
     if (refresh)
         nextPoll = now + std::chrono::seconds(1);
-    constexpr std::array<std::size_t, 8> pathIndex { 0, 2, 3, 4, 5, 1, 6, 7 };
     for (std::size_t i = 0; i < snapshots.size(); ++i)
     {
+        constexpr std::array<std::size_t, 8> pathIndex { 0, 2, 3, 4, 5, 1, 6, 7 };
         auto& snapshot = snapshots[i];
         const auto text = source(project, i);
         const auto active = !projectPath.empty() && text.has_value();
