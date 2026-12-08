@@ -42,6 +42,9 @@ This instruction does not apply to ordinary development tasks, issue creation or
 
 ## Verification and completion
 
+Run the full CTest suite, MCP tests, and Xvfb commands outside the sandbox from the first attempt using the
+available escalation mechanism. The full suite includes MCP tests that bind localhost.
+
 Use the repository's existing build/test commands or presets. If none exist, use an out-of-source CMake build:
 
 ```sh
