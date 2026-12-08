@@ -6,9 +6,12 @@ specifications written for agents. Fragmentoy uses C++20.
 
 ## Formatting and declarations
 
-- Match the namespace in each header and implementation to its directory
-  relative to `src/`. For example, `src/ui/` uses `ui` and `src/ui/widgets/`
-  uses `ui::widgets`.
+- Name all subdirectories of `src/` in PascalCase, at every level of nesting.
+  Keep the names of directories outside `src/` unchanged.
+- Match C++ namespaces exactly to their directory paths relative to `src/`, including capitalization.
+  For example, `src/Ui/` uses `Ui` and `src/Ui/Widgets/` uses `Ui::Widgets`.
+- Treat acronyms and initialisms as ordinary words when naming directories and namespaces:
+  use `Ui`, `Mcp` and `Gpu`, not `UI`, `MCP` or `GPU`.
 - Write all comments in first-party code in English.
 - Use Allman braces. Do not indent namespace contents.
 - Keep pointers and references attached to their types (`Type*`, `Type&`).
@@ -30,7 +33,7 @@ specifications written for agents. Fragmentoy uses C++20.
   #include <cstdint>
 
 
-  namespace project
+  namespace Project
   {
   enum class SourceId : uint8_t
   {

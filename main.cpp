@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "app/Application.hpp"
+#include "App/Application.hpp"
 
 
 int main(int argc, char* argv[])
@@ -35,7 +35,7 @@ int main(int argc, char* argv[])
                 projectPath = argv[i];
         }
         const char* token = std::getenv("FRAGMENTOY_MCP_TOKEN");
-        app::runApplication(projectPath, enabled, port, token == nullptr ? "" : token);
+        App::runApplication(projectPath, enabled, port, token == nullptr ? "" : token);
     }
     catch (const std::exception& error)
     {

@@ -1,0 +1,460 @@
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <string>
+
+#include <imgui.h>
+
+#include "ChannelLayout.hpp"
+#include "ChannelPicker.hpp"
+#include "Workspace.hpp"
+
+#include <imgui_stdlib.h>
+
+
+namespace Ui
+{
+
+static std::array<int, 2> drawPreview(const ImVec2 size, const WorkspaceFrame& frame)
+{
+    const auto origin = ImGui::GetCursorScreenPos();
+    const auto& io = ImGui::GetIO();
+    const auto scale = io.DisplayFramebufferScale;
+    const auto width = static_cast<int>(size.x * scale.x);
+    const auto height = static_cast<int>(size.y * scale.y);
+    auto clicked = false;
+    if (width > 0 && height > 0)
+    {
+        ImGui::InvisibleButton("Image preview", size);
+        clicked = ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    }
+    const App::PreviewInput input {
+        width,
+        height,
+        (io.MousePos.x - origin.x) * scale.x,
+        (origin.y + size.y - io.MousePos.y) * scale.y,
+        clicked,
+        ImGui::IsMouseDown(ImGuiMouseButton_Left)
+    };
+    const auto texture = frame.renderPreview(input);
+    if (width > 0 && height > 0)
+    {
+        auto* draw = ImGui::GetWindowDrawList();
+        assert(draw != nullptr);
+        draw->AddRectFilled(origin, {origin.x + size.x, origin.y + size.y}, IM_COL32(0, 0, 0, 255));
+        if (texture)
+            draw->AddImage(
+                static_cast<ImTextureID>(texture), origin, {origin.x + size.x, origin.y + size.y}, {0, 1}, {1, 0});
+    }
+    return std::array{width, height};
+}
+
+WorkspaceShortcuts getWorkspaceShortcuts()
+{
+    return {ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O),
+        ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S),
+        ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_Enter) ||
+            ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_KeypadEnter),
+        ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_UpArrow),
+        ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_DownArrow),
+        ImGui::IsKeyPressed(ImGuiKey_Escape, false)};
+}
+
+void Workspace::drawFrame(WorkspaceFrame& frame)
+{
+    auto& pendingAction = frame.actions.pendingAction;
+    auto& confirmedAction = frame.actions.confirmedAction;
+    auto& confirmAction = frame.actions.confirmAction;
+    auto& showConfirm = frame.actions.showConfirm;
+    auto& showError = frame.actions.showError;
+    auto& projectErrorOpen = frame.actions.projectErrorOpen;
+    const auto& projectError = frame.projectError;
+    const auto& fullscreen = frame.fullscreen;
+    auto& save = frame.save;
+    const auto* viewport = ImGui::GetMainViewport();
+    assert(viewport != nullptr);
+    ImGui::SetNextWindowPos(viewport->WorkPos);
+    ImGui::SetNextWindowSize(viewport->WorkSize);
+    const float horizontalMargin = std::clamp(viewport->WorkSize.x * 0.014f, 16.0f, 26.0f);
+    const float verticalMargin = std::clamp(viewport->WorkSize.y * 0.018f, 16.0f, 26.0f);
+    const float columnGap = std::clamp(viewport->WorkSize.x * 0.017f, 20.0f, 32.0f);
+    ImGui::PushStyleVar(
+        ImGuiStyleVar_WindowPadding, fullscreen ? ImVec2(0, 0) : ImVec2(horizontalMargin, verticalMargin));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, fullscreen ? 0.0f : ImGui::GetStyle().WindowBorderSize);
+    if (fullscreen)
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 255));
+    constexpr auto windowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+    ImGui::Begin("Fragmentoy", nullptr, windowFlags | (fullscreen ? 0 : ImGuiWindowFlags_MenuBar));
+    if (fullscreen)
+        ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+    if (ImGui::BeginMenuBar())
+    {
+        if (ImGui::BeginMenu("File"))
+        {
+            if (ImGui::MenuItem("New"))
+                pendingAction = ProjectAction::New;
+            if (ImGui::MenuItem("Open...", "Ctrl+O"))
+                pendingAction = ProjectAction::Open;
+            if (ImGui::MenuItem("Save", "Ctrl+S"))
+                save(false);
+            if (ImGui::MenuItem("Save As..."))
+                save(true);
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("MCP"))
+        {
+            const auto enabled = frame.mcpStatus == McpStatus::Enabled;
+            if (ImGui::MenuItem("Enable MCP server", nullptr, enabled, frame.mcpStatus != McpStatus::Stopping))
+                frame.setMcpEnabled(!enabled);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Enable get_app_image", nullptr, frame.appImageEnabled))
+                frame.setAppImageEnabled(!frame.appImageEnabled);
+            ImGui::EndMenu();
+        }
+        ImGui::EndMenuBar();
+    }
+    if (showConfirm)
+    {
+        ImGui::OpenPopup("Unsaved changes");
+        showConfirm = false;
+    }
+    if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::TextUnformatted("Save changes to the current project?");
+        if (ImGui::Button("Save"))
+        {
+            if (save(false))
+            {
+                confirmedAction = confirmAction;
+                confirmAction = ProjectAction::None;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Discard"))
+        {
+            confirmedAction = confirmAction;
+            confirmAction = ProjectAction::None;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel"))
+        {
+            confirmAction = ProjectAction::None;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    if (showError)
+    {
+        ImGui::OpenPopup("Application error");
+        showError = false;
+    }
+    const float projectErrorWidth = std::max(1.0f, std::min(540.0f, viewport->WorkSize.x - horizontalMargin * 2));
+    ImGui::SetNextWindowSizeConstraints({projectErrorWidth, 0}, {projectErrorWidth, viewport->WorkSize.y * 0.65f});
+    ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+    if (ImGui::BeginPopupModal("Application error", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::TextWrapped("%s", projectError.c_str());
+        if (ImGui::Button("OK"))
+        {
+            projectErrorOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    const auto available = ImGui::GetContentRegionAvail();
+    channelDragStarted = false;
+    if (fullscreen)
+    {
+        advanceChannelDrag(channelDrag, false, ImGui::IsMouseDown(ImGuiMouseButton_Left), true, std::nullopt);
+        const float previewWidth = std::max(0.0f, std::min(available.x, available.y * 16.0f / 9.0f));
+        const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
+        const auto origin = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos({origin.x + (available.x - size.x) * 0.5f, origin.y + (available.y - size.y) * 0.5f});
+        drawPreview(size, frame);
+        ImGui::End();
+        return;
+    }
+    const auto statusHeight = std::min(std::max(0.0f, available.y), ImGui::GetFrameHeight());
+    const auto gap = std::min(ImGui::GetStyle().ItemSpacing.y, std::max(0.0f, available.y - statusHeight));
+    const auto contentHeight = std::max(0.0f, available.y - statusHeight - gap);
+    const auto contentOrigin = ImGui::GetCursorScreenPos();
+    if (contentHeight >= 1.0f && available.x >= 3.0f)
+    {
+        ImGui::BeginChild("Workspace content", {0, contentHeight}, ImGuiChildFlags_None,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        const auto contentAvailable = ImGui::GetContentRegionAvail();
+        const auto actualGap = std::min(columnGap, contentAvailable.x - 2.0f);
+        const float panelWidth = contentAvailable.x - actualGap;
+        const float minimumWidth = std::min(160.0f, panelWidth * 0.5f);
+        const float previewWidth = std::clamp(std::floor(panelWidth * previewFraction),
+            minimumWidth, panelWidth - minimumWidth);
+        // Resolve tab changes before either channel slot, but render the preview before channel thumbnails.
+        const auto columnOrigin = ImGui::GetCursorScreenPos();
+        const auto editorWidth = panelWidth - previewWidth;
+        ImGui::SetCursorScreenPos({columnOrigin.x + previewWidth + actualGap, columnOrigin.y});
+        drawEditorColumn(frame, viewport, horizontalMargin, editorWidth, true);
+        ImGui::SetCursorScreenPos(columnOrigin);
+        drawPreviewColumn(frame, previewWidth);
+        ImGui::SameLine(0, 0);
+        const ImVec2 splitterPos = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("Panel splitter", {actualGap, std::max(1.0f, contentAvailable.y)});
+        const bool splitterHovered = ImGui::IsItemHovered();
+        const bool splitterActive = ImGui::IsItemActive();
+        if (splitterHovered || splitterActive)
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        if (splitterActive && panelWidth > 0.0f)
+            previewFraction = std::clamp((previewWidth + ImGui::GetIO().MouseDelta.x) / panelWidth,
+                minimumWidth / panelWidth, 1.0f - minimumWidth / panelWidth);
+        const ImU32 splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive :
+            splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator);
+        ImGui::GetWindowDrawList()->AddLine({splitterPos.x + actualGap * 0.5f, splitterPos.y},
+            {splitterPos.x + actualGap * 0.5f, splitterPos.y + contentAvailable.y}, splitterColor);
+        ImGui::SameLine(0, 0);
+        drawEditorColumn(frame, viewport, horizontalMargin, editorWidth, false);
+        const auto mouse = ImGui::GetIO().MousePos;
+        const auto insideY = mouse.y >= columnOrigin.y && mouse.y < columnOrigin.y + contentAvailable.y;
+        const auto insideLeft = insideY && mouse.x >= columnOrigin.x && mouse.x < columnOrigin.x + previewWidth;
+        const auto editorX = columnOrigin.x + previewWidth + actualGap;
+        const auto insideRight = insideY && mouse.x >= editorX && mouse.x < editorX + editorWidth;
+        const auto popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        const auto cancel = !frame.focused || selected == Project::SourceId::Common || popupOpen || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        const auto target = insideLeft ? std::optional{ChannelDock::Left} :
+            insideRight ? std::optional{ChannelDock::Right} : std::nullopt;
+        const auto moved = advanceChannelDrag(channelDrag, channelDragStarted,
+            ImGui::IsMouseDown(ImGuiMouseButton_Left), cancel, target);
+        if (channelDrag.active && target && !cancel)
+        {
+            const auto left = *target == ChannelDock::Left;
+            const auto x = left ? columnOrigin.x : editorX;
+            const auto width = left ? previewWidth : editorWidth;
+            const auto y = std::clamp(channelSlots[left ? 0 : 1].y, columnOrigin.y,
+                columnOrigin.y + contentAvailable.y - 1.0f);
+            auto* draw = ImGui::GetForegroundDrawList();
+            assert(draw != nullptr);
+            const auto color = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
+            draw->AddRect({x, columnOrigin.y}, {x + width, columnOrigin.y + contentAvailable.y}, color, 0.0f, 0, 2.0f);
+            draw->AddLine({x + 3.0f, y}, {x + width - 3.0f, y}, color, 3.0f);
+        }
+        // Both columns have finished drawing before a drop changes the host.
+        if (moved)
+            channelDock = *moved;
+        ImGui::EndChild();
+    }
+    else
+        advanceChannelDrag(channelDrag, false, ImGui::IsMouseDown(ImGuiMouseButton_Left), true, std::nullopt);
+    if (statusHeight >= 1.0f && available.x >= 1.0f)
+    {
+        ImGui::SetCursorScreenPos({contentOrigin.x, contentOrigin.y + available.y - statusHeight});
+        ImGui::BeginChild("Workspace status", {0, statusHeight}, ImGuiChildFlags_None,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        const auto origin = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddLine(origin, {origin.x + available.x, origin.y},
+            ImGui::GetColorU32(ImGuiCol_Separator));
+        ImGui::AlignTextToFramePadding();
+        if (frame.mcpStatus == McpStatus::Disabled)
+            ImGui::TextDisabled("MCP: Disabled");
+        else if (frame.mcpStatus == McpStatus::Stopping)
+            ImGui::TextDisabled("MCP: Stopping");
+        else if (frame.mcpStatus == McpStatus::Failed)
+        {
+            ImGui::TextColored({1.0f, 0.35f, 0.35f, 1.0f}, "MCP: Failed to start");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Check FRAGMENTOY_MCP_TOKEN and the configured port. See stderr for details.");
+        }
+        else
+            ImGui::Text("MCP: Enabled — 127.0.0.1:%d", frame.mcpPort);
+        ImGui::EndChild();
+    }
+    ImGui::End();
+}
+
+namespace
+{
+enum class PlaybackIcon : uint8_t
+{
+    Restart,
+    Play,
+    Pause,
+    Record,
+    Sound,
+    Fullscreen
+};
+}
+
+static bool playbackButton(const char* label, const PlaybackIcon icon, float size)
+{
+    ImGui::PushID(label);
+    const bool pressed = ImGui::Button("##icon", {size, size});
+    ImGui::SetItemTooltip("%s", label);
+    const auto min = ImGui::GetItemRectMin();
+    const auto max = ImGui::GetItemRectMax();
+    const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+    const float unit = size / 24.0f;
+    const auto point = [&](const float x, const float y) { return ImVec2(center.x + x * unit, center.y + y * unit); };
+    auto* draw = ImGui::GetWindowDrawList();
+    assert(draw != nullptr);
+    const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+    switch (icon)
+    {
+    case PlaybackIcon::Restart:
+        draw->AddRectFilled(point(-6, -6), point(-4, 6), color);
+        draw->AddTriangleFilled(point(-3, 0), point(4, -6), point(4, 6), color);
+        break;
+    case PlaybackIcon::Play:
+        draw->AddTriangleFilled(point(-4, -6), point(6, 0), point(-4, 6), color);
+        break;
+    case PlaybackIcon::Pause:
+        draw->AddRectFilled(point(-5, -6), point(-2, 6), color);
+        draw->AddRectFilled(point(2, -6), point(5, 6), color);
+        break;
+    case PlaybackIcon::Record:
+    {
+        draw->AddCircleFilled(point(0, -4), 3.5f * unit, color);
+        constexpr char labelText[] = "REC";
+        const float textSize = 8.0f * unit;
+        auto* font = ImGui::GetFont();
+        assert(font != nullptr);
+        const float textWidth = font->CalcTextSizeA(textSize, 100.0f, 0, labelText).x;
+        draw->AddText(font, textSize, {center.x - textWidth * 0.5f, point(0, 1).y}, color, labelText);
+        break;
+    }
+    case PlaybackIcon::Sound:
+    {
+        draw->AddRectFilled(point(-8, -2), point(-5, 2), color);
+        draw->AddQuadFilled(point(-5, -2), point(0, -6), point(0, 6), point(-5, 2), color);
+        for (const float offset : {0.0f, 3.0f})
+        {
+            const ImVec2 wave[] = {point(2 + offset, -3 - offset), point(4 + offset, 0), point(2 + offset, 3 + offset)};
+            draw->AddPolyline(wave, 3, color, 1.4f * unit, ImDrawFlags_None);
+        }
+        break;
+    }
+    case PlaybackIcon::Fullscreen:
+        for (const float x : {-1.0f, 1.0f})
+            for (const float y : {-1.0f, 1.0f})
+            {
+                const ImVec2 corner[] = {point(x * 6, y * 2), point(x * 6, y * 6), point(x * 2, y * 6)};
+                draw->AddPolyline(corner, 3, color, 1.8f * unit, ImDrawFlags_None);
+            }
+        break;
+    }
+    ImGui::PopID();
+    return pressed;
+}
+
+static void editMetadataField(const char* label, const char* placeholder, std::string& value, const bool multiline)
+{
+    ImGui::PushID(label);
+    ImGui::BeginGroup();
+    ImGui::TextDisabled("%s", label);
+    ImGui::SameLine();
+    if (value.empty())
+        ImGui::TextDisabled("%s", placeholder);
+    else if (multiline)
+        ImGui::TextWrapped("%s", value.c_str());
+    else
+        ImGui::TextUnformatted(value.c_str());
+    ImGui::EndGroup();
+    if (ImGui::IsItemClicked())
+        ImGui::OpenPopup("Edit");
+    if (ImGui::BeginPopup("Edit"))
+    {
+        if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(350.0f);
+        const bool accept =
+            multiline
+                ? ImGui::InputTextMultiline("##value", &value, {350.0f, 110.0f}, ImGuiInputTextFlags_EnterReturnsTrue)
+                : ImGui::InputTextWithHint("##value", placeholder, &value, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (accept)
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+}
+
+
+ImVec2 channelCardSize(const float width)
+{
+    const auto& style = ImGui::GetStyle();
+    const auto layout = channelLayout(width, style.ItemSpacing.x, style.ItemSpacing.y, ImGui::GetTextLineHeight());
+    return {layout.cardWidth, layout.cardHeight};
+}
+
+float channelPanelHeight(const float width)
+{
+    const auto& style = ImGui::GetStyle();
+    return channelLayout(width, style.ItemSpacing.x, style.ItemSpacing.y, ImGui::GetTextLineHeight()).panelHeight +
+        ImGui::GetFrameHeight() * 0.5f + style.ItemSpacing.y;
+}
+
+void Workspace::drawChannelPanel(const WorkspaceFrame& frame)
+{
+    if (selected == Project::SourceId::Common)
+        return;
+    const auto handleHeight = ImGui::GetFrameHeight() * 0.5f;
+    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.6f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {ImGui::GetStyle().FramePadding.x, 0.0f});
+    ImGui::Button("<===========>", {0, handleHeight});
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+    ImGui::SetItemTooltip("Drag channels to the other column");
+    channelDragStarted = ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+    auto* pass = project.getPass(selected);
+    assert(pass != nullptr);
+    drawChannelCards(pass->channels, project, selected, frame, channelCardSize(ImGui::GetContentRegionAvail().x));
+}
+
+void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float columnWidth)
+{
+    ImGui::BeginChild("Preview column", {columnWidth, 0});
+    const auto content = ImGui::GetContentRegionAvail();
+    const auto descriptionWidth = std::max(1.0f, content.x - ImGui::CalcTextSize("Description").x -
+        ImGui::GetStyle().ItemSpacing.x);
+    const auto descriptionHeight = project.metadata.description.empty() ? ImGui::GetTextLineHeight() :
+        ImGui::CalcTextSize(project.metadata.description.c_str(), nullptr, false, descriptionWidth).y;
+    const auto wrappedExtra = std::max(0.0f, descriptionHeight - ImGui::GetTextLineHeight());
+    const auto channelsHeight = channelDock == ChannelDock::Left && selected != Project::SourceId::Common ?
+        channelPanelHeight(content.x) + ImGui::GetStyle().ItemSpacing.y : 0.0f;
+    const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 5.0f + 35.0f + wrappedExtra + channelsHeight;
+    const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - metadataHeight) * 16.0f / 9.0f));
+    const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
+    const auto [width, height] = drawPreview(size, frame);
+    const float buttonSize = std::max(24.0f, ImGui::GetFrameHeight());
+    if (playbackButton("Reset time (Alt + Down)", PlaybackIcon::Restart, buttonSize))
+        frame.restart();
+    ImGui::SameLine();
+    if (playbackButton(
+        frame.paused ? "Play (Alt + Up)" : "Pause (Alt + Up)", frame.paused ? PlaybackIcon::Play : PlaybackIcon::Pause, buttonSize))
+        frame.togglePause();
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("%.2f s   %.1f fps   %d x %d", frame.playbackFrame.time, frame.playbackFrame.rate, width, height);
+    ImGui::SameLine();
+    const float actionWidth = buttonSize * 3 + ImGui::GetStyle().ItemSpacing.x * 2;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - actionWidth));
+    playbackButton("Record", PlaybackIcon::Record, buttonSize);
+    ImGui::SameLine();
+    playbackButton("Sound", PlaybackIcon::Sound, buttonSize);
+    ImGui::SameLine();
+    if (playbackButton("Fullscreen", PlaybackIcon::Fullscreen, buttonSize))
+        frame.toggleFullscreen = true;
+    ImGui::Spacing();
+    editMetadataField("Title", "Add title", project.metadata.title, false);
+    editMetadataField("Author", "Add author", project.metadata.author, false);
+    ImGui::TextDisabled("Created");
+    ImGui::SameLine();
+    ImGui::TextUnformatted(
+        project.metadata.createdDate.empty() ? "Not saved yet" : project.metadata.createdDate.c_str());
+    editMetadataField("Description", "Add description", project.metadata.description, true);
+    channelSlots[0] = ImGui::GetCursorScreenPos();
+    if (channelDock == ChannelDock::Left)
+        drawChannelPanel(frame);
+    ImGui::EndChild();
+}
+
+
+} // namespace Ui

@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 
-#include "app/Playback.hpp"
+#include "App/Playback.hpp"
 
 TEST(PlaybackInput, MousePressDragReleaseAndFocusLoss)
 {
-    app::Playback playback(0);
+    App::Playback playback(0);
     auto frame = playback.prepareFrame({100, 80, 20, 30, true, true}, 0);
     EXPECT_FLOAT_EQ(frame.mouse[0], 20);
     EXPECT_FLOAT_EQ(frame.mouse[1], 30);

@@ -7,7 +7,7 @@
 #include <imgui.h>
 #include <TextEditor.h>
 
-#include "ui/GutterGeometry.hpp"
+#include "Ui/GutterGeometry.hpp"
 
 
 class ShaderEditorLayoutTest : public ::testing::Test
@@ -176,30 +176,30 @@ TEST_F(ShaderEditorLayoutTest, GutterStaysFixedDuringHorizontalScroll)
 
 TEST(GutterGeometryTest, DeletedBoundariesAndEmptyDocument)
 {
-    using enum git::LineChangeKind;
-    const ui::GutterBounds clip { 0, 0, 100, 100 };
-    const std::vector<git::LineChange> deleted { { Deleted, 0, 1 }, { Deleted, 1, 1 }, { Deleted, 2, 1 } };
-    const ui::GutterRow first { 0, true, true, 10, 10, 10, 10 };
-    const ui::GutterRow second { 1, true, true, 10, 20, 10, 10 };
-    const auto top = ui::gutterMarks(first, 2, deleted, clip, 1, false);
-    const auto rest = ui::gutterMarks(second, 2, deleted, clip, 1, false);
+    using enum Git::LineChangeKind;
+    const Ui::GutterBounds clip { 0, 0, 100, 100 };
+    const std::vector<Git::LineChange> deleted { { Deleted, 0, 1 }, { Deleted, 1, 1 }, { Deleted, 2, 1 } };
+    const Ui::GutterRow first { 0, true, true, 10, 10, 10, 10 };
+    const Ui::GutterRow second { 1, true, true, 10, 20, 10, 10 };
+    const auto top = Ui::gutterMarks(first, 2, deleted, clip, 1, false);
+    const auto rest = Ui::gutterMarks(second, 2, deleted, clip, 1, false);
     ASSERT_EQ(top.size(), 1u);
     ASSERT_EQ(rest.size(), 2u);
     EXPECT_FLOAT_EQ(top[0].bounds.top, 7);
     EXPECT_FLOAT_EQ(rest[0].bounds.top, 17);
     EXPECT_FLOAT_EQ(rest[1].bounds.top, 27);
-    const auto empty = ui::gutterMarks(first, 0, std::span(deleted).first(1), clip, 1, false);
+    const auto empty = Ui::gutterMarks(first, 0, std::span(deleted).first(1), clip, 1, false);
     ASSERT_EQ(empty.size(), 1u);
     EXPECT_FLOAT_EQ(empty[0].bounds.top, 7);
 }
 
 TEST(GutterGeometryTest, ClipsCoexistingMarksAndSuppressesStale)
 {
-    using enum git::LineChangeKind;
-    const ui::GutterRow row { 1, true, true, 10, 20, 10, 10 };
-    const ui::GutterBounds clip { 0, 22, 100, 28 };
-    const std::vector<git::LineChange> changes { { Modified, 1, 1 }, { Deleted, 1, 1 } };
-    const auto marks = ui::gutterMarks(row, 2, changes, clip, 1, false);
+    using enum Git::LineChangeKind;
+    const Ui::GutterRow row { 1, true, true, 10, 20, 10, 10 };
+    const Ui::GutterBounds clip { 0, 22, 100, 28 };
+    const std::vector<Git::LineChange> changes { { Modified, 1, 1 }, { Deleted, 1, 1 } };
+    const auto marks = Ui::gutterMarks(row, 2, changes, clip, 1, false);
     ASSERT_EQ(marks.size(), 2u);
     EXPECT_EQ(marks[0].kind, Modified);
     EXPECT_FLOAT_EQ(marks[0].bounds.top, 22);
@@ -207,10 +207,10 @@ TEST(GutterGeometryTest, ClipsCoexistingMarksAndSuppressesStale)
     EXPECT_EQ(marks[1].kind, Deleted);
     EXPECT_FLOAT_EQ(marks[1].bounds.top, 22);
     EXPECT_FLOAT_EQ(marks[1].bounds.bottom, 23);
-    EXPECT_TRUE(ui::gutterMarks(row, 2, changes, clip, 1, true).empty());
-    const auto added = ui::gutterColor(Added);
-    const auto modified = ui::gutterColor(Modified);
-    const auto deleted = ui::gutterColor(Deleted);
+    EXPECT_TRUE(Ui::gutterMarks(row, 2, changes, clip, 1, true).empty());
+    const auto added = Ui::gutterColor(Added);
+    const auto modified = Ui::gutterColor(Modified);
+    const auto deleted = Ui::gutterColor(Deleted);
     EXPECT_EQ(added.green, 155);
     EXPECT_EQ(modified.blue, 208);
     EXPECT_EQ(deleted.red, 146);

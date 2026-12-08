@@ -1,0 +1,415 @@
+#include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <imgui.h>
+
+#include "App/ProjectOperations.hpp"
+#include "Git/LineDiff.hpp"
+
+#include "ChannelPicker.hpp"
+#include "GutterGeometry.hpp"
+#include "Workspace.hpp"
+
+
+namespace Ui
+{
+using Project::SourceId;
+using Project::sourceIndex;
+
+Workspace::Workspace(Project::Project& authoredProject, ImFont* editorFont, std::string bufferSource,
+    std::string cubeSource, std::string soundSource,
+    std::function<void(SourceId, const std::string&)> onSourceEdit)
+    : project(authoredProject), defaultBufferSource(std::move(bufferSource)), defaultCubeSource(std::move(cubeSource)),
+      defaultSoundSource(std::move(soundSource)),
+      onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
+{
+    assert(codeFont != nullptr);
+    for (std::size_t i = 0; i < Project::sourceCount; ++i)
+    {
+        const auto id = static_cast<SourceId>(i);
+        auto& editor = editors[sourceIndex(id)];
+        auto keyMappings = editor.GetKeyMappings();
+        keyMappings.deleteMapping(ImGuiMod_Alt | ImGuiKey_UpArrow);
+        keyMappings.deleteMapping(ImGuiMod_Alt | ImGuiKey_DownArrow);
+        editor.SetKeyMappings(keyMappings);
+        editor.SetLanguage(TextEditor::LookupLanguage("GLSL"));
+        editor.SetPalette(TextEditor::GetDarkPalette());
+        editor.SetShowWhitespacesEnabled(false);
+        editor.SetTransactionCallback(
+            [this, id](const auto&)
+            {
+                sourceChanged = true;
+                auto* text = project.getSource(id);
+                if (text)
+                    *text = editors[sourceIndex(id)].GetText();
+                if (text != nullptr && this->onSourceEdit)
+                {
+                    this->onSourceEdit(id, *text);
+                    markersRemapped = true;
+                }
+            });
+    }
+    resetEditors();
+    requestedTab.reset();
+}
+
+void Workspace::resetEditors()
+{
+    for (std::size_t i = 0; i < Project::sourceCount; ++i)
+        syncEditor(static_cast<SourceId>(i));
+    selected = SourceId::Image;
+    requestedTab = SourceId::Image;
+    sourceChanged = false;
+    markersRemapped = false;
+}
+
+void Workspace::syncEditor(const SourceId id)
+{
+    const auto* text = project.getSource(id);
+    editors[sourceIndex(id)].SetText(text ? *text : "");
+}
+
+void Workspace::addPass(const std::string_view pass)
+{
+    App::addPass(project, pass, defaultBufferSource, defaultCubeSource, defaultSoundSource);
+    syncEditor(*Project::sourceIdForName(pass));
+}
+
+void Workspace::passRemoved(const std::string_view pass)
+{
+    const auto id = Project::sourceIdForName(pass);
+    if (id && (selected == *id || requestedTab == *id))
+    {
+        selected = SourceId::Image;
+        requestedTab = SourceId::Image;
+    }
+}
+
+void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, const float horizontalMargin,
+    const float columnWidth, const bool tabsOnly)
+{
+    assert(viewport != nullptr);
+    auto& compilePending = frame.compilePending;
+    const auto& compileFlashUntil = frame.compileFlashUntil;
+    const auto& compileFlashSuccess = frame.compileFlashSuccess;
+    const auto& diagnostic = frame.diagnostic;
+    const auto hasErrors = [&](const SourceId tab)
+    {
+        const auto source = tab;
+        return std::ranges::any_of(frame.shaderDiagnostics,
+                                   [source](const auto& item) { return item.source == source; });
+    };
+    const auto tabLabel = [&](const std::string& name, const SourceId tab)
+    {
+        return name + (hasErrors(tab) ? " [error]" : "") + "###" + name;
+    };
+    ImGui::BeginChild("Editor column", {columnWidth, 0});
+    if (tabsOnly && ImGui::BeginTabBar("Passes"))
+    {
+        if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Leading))
+            ImGui::OpenPopup("Add pass");
+        if (ImGui::BeginPopup("Add pass"))
+        {
+            if (!project.common && ImGui::MenuItem("Common"))
+            {
+                sourceChanged = true;
+                App::addPass(project, "common", defaultBufferSource, defaultCubeSource);
+                editors[sourceIndex(SourceId::Common)].SetText("");
+                requestedTab = SourceId::Common;
+            }
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto label = std::string("Buffer ") + static_cast<char>('A' + i);
+                if (!project.buffers[i] && ImGui::MenuItem(label.c_str()))
+                {
+                    sourceChanged = true;
+                    App::addPass(project, std::string("buffer") + char('A' + i), defaultBufferSource, defaultCubeSource);
+                    editors[sourceIndex(Project::bufferSourceId(i))].SetText(project.buffers[i]->source);
+                    requestedTab = Project::bufferSourceId(i);
+                    compilePending = true;
+                }
+            }
+            if (!project.cubeA && ImGui::MenuItem("Cube A"))
+            {
+                sourceChanged = true;
+                App::addPass(project, "cubeA", defaultBufferSource, defaultCubeSource);
+                editors[sourceIndex(SourceId::CubeA)].SetText(project.cubeA->source);
+                requestedTab = SourceId::CubeA;
+                compilePending = true;
+            }
+            if (!project.sound && ImGui::MenuItem("Sound"))
+            {
+                sourceChanged = true;
+                addPass("sound");
+                requestedTab = SourceId::Sound;
+                compilePending = true;
+            }
+            ImGui::EndPopup();
+        }
+        const auto imageLabel = tabLabel("Image", SourceId::Image);
+        if (ImGui::BeginTabItem(imageLabel.c_str(), nullptr, requestedTab == SourceId::Image ? ImGuiTabItemFlags_SetSelected : 0))
+        {
+            selected = SourceId::Image;
+            ImGui::EndTabItem();
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            if (!project.buffers[i])
+                continue;
+            bool openTab = true;
+            const auto label = std::string("Buffer ") + static_cast<char>('A' + i);
+            const auto displayLabel = tabLabel(label, Project::bufferSourceId(i));
+            if (ImGui::BeginTabItem(displayLabel.c_str(), &openTab,
+                                    requestedTab == Project::bufferSourceId(i) ? ImGuiTabItemFlags_SetSelected : 0))
+            {
+                selected = Project::bufferSourceId(i);
+                ImGui::EndTabItem();
+            }
+            if (!openTab)
+            {
+                sourceChanged = true;
+                frame.removePass(std::string("buffer") + char('A' + i));
+                if (selected == Project::bufferSourceId(i))
+                {
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
+                }
+                compilePending = true;
+            }
+        }
+        if (project.cubeA)
+        {
+            bool openTab = true;
+            const auto cubeLabel = tabLabel("Cube A", SourceId::CubeA);
+            if (ImGui::BeginTabItem(cubeLabel.c_str(), &openTab,
+                                    requestedTab == SourceId::CubeA ? ImGuiTabItemFlags_SetSelected : 0))
+            {
+                selected = SourceId::CubeA;
+                ImGui::EndTabItem();
+            }
+            if (!openTab)
+            {
+                sourceChanged = true;
+                frame.removePass("cubeA");
+                if (selected == SourceId::CubeA)
+                {
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
+                }
+                compilePending = true;
+            }
+        }
+        if (project.common)
+        {
+            bool openTab = true;
+            const auto commonLabel = tabLabel("Common", SourceId::Common);
+            if (ImGui::BeginTabItem(commonLabel.c_str(), &openTab,
+                                    requestedTab == SourceId::Common ? ImGuiTabItemFlags_SetSelected : 0))
+            {
+                selected = SourceId::Common;
+                ImGui::EndTabItem();
+            }
+            if (!openTab)
+            {
+                sourceChanged = true;
+                frame.removePass("common");
+                if (selected == SourceId::Common)
+                {
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
+                }
+                compilePending = true;
+            }
+        }
+        if (project.sound)
+        {
+            bool openTab = true;
+            const auto label = tabLabel("Sound", SourceId::Sound);
+            if (ImGui::BeginTabItem(label.c_str(), &openTab,
+                requestedTab == SourceId::Sound ? ImGuiTabItemFlags_SetSelected : 0))
+            {
+                selected = SourceId::Sound;
+                ImGui::EndTabItem();
+            }
+            if (!openTab)
+            {
+                sourceChanged = true;
+                frame.removePass("sound");
+                if (selected == SourceId::Sound)
+                {
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
+                }
+                compilePending = true;
+            }
+        }
+        ImGui::EndTabBar();
+        if (requestedTab == selected)
+            requestedTab.reset();
+    }
+    if (tabsOnly)
+    {
+        ImGui::EndChild();
+        return;
+    }
+    if (ImGui::CollapsingHeader("Shader Inputs"))
+        ImGui::TextWrapped("iResolution  iTime  iTimeDelta  iFrame  iFrameRate  iMouse  iDate  "
+                           "iSampleRate  iChannelTime  iChannelResolution  iChannel0-3");
+    const auto& style = ImGui::GetStyle();
+    const float cardHeight = selected != SourceId::Common && channelDock == ChannelDock::Right ?
+        channelPanelHeight(ImGui::GetContentRegionAvail().x) : 0.0f;
+    const float footerHeight = cardHeight + ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f;
+    const float editorHeight = std::max(60.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+    ImGui::PushFont(codeFont, codeFontSize);
+    ImGui::PushID(static_cast<int>(sourceIndex(selected)));
+    auto& editor = editors[sourceIndex(selected)];
+    const auto source = selected;
+    auto annotationRows = std::vector<std::size_t>{};
+    if (hasErrors(selected))
+        annotationRows.resize(editor.GetLineCount(), 0);
+    for (const auto& item : frame.shaderDiagnostics)
+        if (item.source == source && item.line > 0 && item.line <= annotationRows.size())
+            ++annotationRows[item.line - 1];
+    const auto& sourceText = *project.getSource(selected);
+    auto lineCount = Git::logicalLineCount(sourceText);
+    auto refreshedLineCount = false;
+    editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
+    editor.SetGutterRows([this, &frame, &sourceText, &lineCount, &refreshedLineCount](const TextEditor::GutterRow& row)
+    {
+        if (sourceChanged && !refreshedLineCount)
+        {
+            lineCount = Git::logicalLineCount(sourceText);
+            refreshedLineCount = true;
+        }
+        auto* draw = ImGui::GetWindowDrawList();
+        assert(draw != nullptr);
+        const auto scale = ImGui::GetStyle().FontScaleDpi;
+        const auto clipMin = draw->GetClipRectMin();
+        const auto clipMax = draw->GetClipRectMax();
+        const GutterRow geometry { row.line, row.first, row.last, row.position.x, row.position.y,
+            row.size.x, row.size.y };
+        const GutterBounds clip { clipMin.x, clipMin.y, clipMax.x, clipMax.y };
+        for (const auto& marker : gutterMarks(geometry, lineCount,
+            frame.gitMarkers[sourceIndex(selected)], clip, scale, sourceChanged && !markersRemapped))
+        {
+            const auto color = gutterColor(marker.kind);
+            draw->AddRectFilled({marker.bounds.left, marker.bounds.top},
+                {marker.bounds.right, marker.bounds.bottom}, IM_COL32(color.red, color.green, color.blue, 255),
+                marker.kind == Git::LineChangeKind::Deleted ? 2.0f * scale : 0.0f);
+        }
+    });
+    editor.SetAnnotationRows(annotationRows, [this, &frame, source](const TextEditor::AnnotationRow& row)
+    {
+        if (sourceChanged)
+            return;
+        auto index = std::size_t{0};
+        for (const auto& item : frame.shaderDiagnostics)
+        {
+            if (item.source != source || item.line != row.line + 1)
+                continue;
+            if (index++ != row.index)
+                continue;
+
+            auto* draw = ImGui::GetWindowDrawList();
+            assert(draw != nullptr);
+            const auto clipMin = draw->GetClipRectMin();
+            const auto clipMax = draw->GetClipRectMax();
+            const auto left = std::max(row.position.x, clipMin.x);
+            const auto right = std::min(row.position.x + row.size.x, clipMax.x);
+            const auto top = row.position.y;
+            const auto bottom = top + row.size.y;
+            if (left >= right)
+                return;
+            constexpr auto textColor = IM_COL32(255, 245, 245, 255);
+            draw->AddRectFilled({left, top}, {right, bottom}, IM_COL32(165, 35, 42, 255));
+            const auto textX = left + 4.0f;
+            const auto ellipsisWidth = ImGui::CalcTextSize("...").x;
+            const auto clipped = textX + ImGui::CalcTextSize(item.message.c_str()).x > right;
+            const auto textRight = clipped ? std::max(textX, right - ellipsisWidth) : right;
+            draw->PushClipRect({left, top}, {textRight, bottom}, true);
+            draw->AddText({textX, top}, textColor, item.message.c_str());
+            draw->PopClipRect();
+            if (clipped && right - left > ellipsisWidth)
+                draw->AddText({right - ellipsisWidth, top}, textColor, "...");
+            if (bottom > clipMin.y && top < clipMax.y &&
+                ImGui::IsMouseHoveringRect({left, std::max(top, clipMin.y)},
+                                           {right, std::min(bottom, clipMax.y)}))
+            {
+                if (item.column > 0)
+                    ImGui::SetTooltip("Column %zu: %s", item.column, item.message.c_str());
+                else
+                    ImGui::SetTooltip("%s", item.message.c_str());
+            }
+            return;
+        }
+    });
+    editor.Render("Shader editor", {0, editorHeight}, ImGuiChildFlags_Borders);
+    if (sourceChanged)
+    {
+        frame.shaderDiagnostics.clear();
+        frame.diagnostic.clear();
+        frame.compileCurrent = false;
+        sourceChanged = false;
+        markersRemapped = false;
+    }
+    const ImVec2 editorMin = ImGui::GetItemRectMin();
+    const ImVec2 editorMax = ImGui::GetItemRectMax();
+    if (const double remaining = frame.saveFlashUntil - frame.now(); remaining > 0)
+    {
+        const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
+        auto* draw = ImGui::GetForegroundDrawList();
+        assert(draw != nullptr);
+        draw->AddRect(editorMin, editorMax, IM_COL32(50, 135, 255, alpha), 0.0f, 5.0f);
+    }
+    if (const double remaining = compileFlashUntil - frame.now(); remaining > 0)
+    {
+        const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
+        const ImU32 color = compileFlashSuccess ? IM_COL32(40, 235, 110, alpha) : IM_COL32(255, 65, 70, alpha);
+        auto* draw = ImGui::GetForegroundDrawList();
+        assert(draw != nullptr);
+        draw->AddRect(editorMin, editorMax, color, 0.0f, 4.0f);
+    }
+    ImGui::PopID();
+    ImGui::PopFont();
+    if (ImGui::Button("Compile"))
+        compilePending = true;
+    ImGui::SetItemTooltip("Alt+Enter");
+    ImGui::SameLine();
+    if (!frame.compileCurrent)
+        ImGui::TextUnformatted("Edited");
+    else if (diagnostic.empty())
+        ImGui::Text("Compiled in %.2f sec", frame.compileDuration);
+    else
+    {
+        ImGui::Text("Compiled in %.2f sec", frame.compileDuration);
+        ImGui::SameLine();
+        const auto label = frame.shaderDiagnostics.empty()
+            ? std::string("Compilation failed")
+            : std::to_string(frame.shaderDiagnostics.size()) +
+              (frame.shaderDiagnostics.size() == 1 ? " error" : " errors");
+        if (ImGui::Button(label.c_str()))
+            ImGui::OpenPopup("Diagnostics");
+    }
+    ImGui::SameLine();
+    ImGui::Text("%zu chars", editors[sourceIndex(selected)].GetText().size());
+    const float diagnosticWidth = std::max(1.0f, std::min(720.0f, viewport->WorkSize.x - 2.0f * horizontalMargin));
+    const float diagnosticHeight = std::max(1.0f, viewport->WorkSize.y * 0.65f);
+    ImGui::SetNextWindowSizeConstraints({diagnosticWidth, 0.0f}, {diagnosticWidth, diagnosticHeight});
+    if (ImGui::BeginPopup("Diagnostics"))
+    {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(diagnostic.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::EndPopup();
+    }
+    channelSlots[1] = ImGui::GetCursorScreenPos();
+    if (channelDock == ChannelDock::Right)
+        drawChannelPanel(frame);
+    ImGui::EndChild();
+}
+
+} // namespace Ui

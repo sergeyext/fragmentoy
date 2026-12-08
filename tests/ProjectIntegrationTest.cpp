@@ -80,7 +80,7 @@ TEST_F(ProjectTest, ReportsAndWritesDecodableArtifactsAndCleansThem)
     const auto expected = image(2, 1, {10, 20, 30, 255});
     auto actual = expected;
     actual.pixels[0] = 30;
-    app::AutomatedRun run;
+    App::AutomatedRun run;
     run.width = 2;
     run.height = 1;
     run.frames = 3;
@@ -122,7 +122,7 @@ TEST_F(ProjectTest, SizeMismatchArtifactsUseUnionExtent)
 {
     const auto actual = image(3, 1, {1, 2, 3, 255});
     const auto expected = image(1, 3, {1, 2, 3, 255});
-    app::AutomatedRun run;
+    App::AutomatedRun run;
     run.width = 3;
     run.height = 1;
     run.frames = 1;
@@ -143,7 +143,7 @@ TEST_F(ProjectTest, SizeMismatchArtifactsUseUnionExtent)
 
 TEST_F(ProjectTest, RunsRealApplicationAndComparesInMemory)
 {
-    app::AutomatedRun run;
+    App::AutomatedRun run;
     run.width = 7;
     run.height = 3;
     run.frames = 1;
@@ -156,7 +156,7 @@ TEST_F(ProjectTest, RunsRealApplicationAndComparesInMemory)
 
 TEST_F(ProjectTest, RealApplicationMismatchProducesArtifactsAndNextRunClearsThem)
 {
-    app::AutomatedRun run;
+    App::AutomatedRun run;
     run.width = 7;
     run.height = 3;
     run.frames = 1;

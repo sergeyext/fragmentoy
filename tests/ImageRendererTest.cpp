@@ -11,16 +11,16 @@
 #include <GLFW/glfw3.h>
 #include <gtest/gtest.h>
 
-#include "assets/ChannelAssets.hpp"
-#include "app/SoundPlayback.hpp"
-#include "platform/FramebufferCapture.hpp"
-#include "render/ImageRenderer.hpp"
+#include "Assets/ChannelAssets.hpp"
+#include "App/SoundPlayback.hpp"
+#include "Platform/FramebufferCapture.hpp"
+#include "Render/ImageRenderer.hpp"
 
 
-using render::ImageChannel;
-using render::ImageFrame;
-using render::ImageProject;
-using render::ImageRenderer;
+using Render::ImageChannel;
+using Render::ImageFrame;
+using Render::ImageProject;
+using Render::ImageRenderer;
 
 
 class ImageRendererTest : public ::testing::Test
@@ -101,9 +101,9 @@ TEST_F(ImageRendererTest, DefaultFramebufferCaptureIsTopFirstAndRestoresReadStat
     glPixelStorei(GL_PACK_SKIP_ROWS, 2);
     glPixelStorei(GL_PACK_SKIP_PIXELS, 3);
 
-    render::CapturedImage image;
+    Render::CapturedImage image;
     std::string error;
-    ASSERT_TRUE(platform::captureFramebuffer(16, 16, image, error)) << error;
+    ASSERT_TRUE(Platform::captureFramebuffer(16, 16, image, error)) << error;
     ASSERT_EQ(image.pixels.size(), 16u * 16u * 4u);
     EXPECT_EQ(image.width, 16);
     EXPECT_EQ(image.height, 16);
@@ -121,7 +121,7 @@ TEST_F(ImageRendererTest, DefaultFramebufferCaptureIsTopFirstAndRestoresReadStat
         glGetIntegerv(name, &value);
         EXPECT_EQ(value, expected);
     }
-    EXPECT_FALSE(platform::captureFramebuffer(0, 16, image, error));
+    EXPECT_FALSE(Platform::captureFramebuffer(0, 16, image, error));
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     GLint readBuffer = 0;
@@ -158,26 +158,26 @@ void mainImage(out vec4 color, in vec2 p) {
 TEST_F(ImageRendererTest, CaptureUsesCompletedTargetsAndPreservesFeedback)
 {
     ImageRenderer renderer;
-    render::CapturedImage image;
+    Render::CapturedImage image;
     std::string error;
-    EXPECT_FALSE(renderer.capture(render::CaptureTarget::Image, 1.0, image, error));
+    EXPECT_FALSE(renderer.capture(Render::CaptureTarget::Image, 1.0, image, error));
     auto project = feedbackProject();
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_TRUE(renderer.render(5, 3, {}));
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1.0, image, error)) << error;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::BufferA, 1.0, image, error)) << error;
     EXPECT_EQ(image.width, 5);
     EXPECT_EQ(image.height, 3);
     ASSERT_EQ(image.pixels.size(), 60u);
     EXPECT_EQ(image.pixels[0], 255);
     EXPECT_EQ(image.pixels[3], 255);
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.5, image, error)) << error;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::Image, 0.5, image, error)) << error;
     EXPECT_EQ(image.width, 2);
     EXPECT_EQ(image.height, 1);
     EXPECT_NEAR(image.pixels[0], 16, 1);
     ASSERT_TRUE(renderer.render(5, 3, {}));
     EXPECT_NEAR(texturePixel(renderer.getBufferTexture(0), 5, 3)[0], 4.0f, 0.001f);
     renderer.restart();
-    EXPECT_FALSE(renderer.capture(render::CaptureTarget::Image, 1.0, image, error));
+    EXPECT_FALSE(renderer.capture(Render::CaptureTarget::Image, 1.0, image, error));
 }
 
 TEST_F(ImageRendererTest, CaptureOrientationScalingAndAvailableBuffers)
@@ -194,11 +194,11 @@ TEST_F(ImageRendererTest, CaptureOrientationScalingAndAvailableBuffers)
             std::to_string((i + 1) * 0.2) + ", -1.0, 2.0, 0.0); }";
     }
     std::string error;
-    render::CapturedImage image;
+    Render::CapturedImage image;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
-    EXPECT_FALSE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error));
+    EXPECT_FALSE(renderer.capture(Render::CaptureTarget::BufferA, 1, image, error));
     ASSERT_TRUE(renderer.render(5, 3, {}));
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 1, image, error)) << error;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::Image, 1, image, error)) << error;
     ASSERT_EQ(image.pixels.size(), 60u);
     EXPECT_NEAR(image.pixels[0], 26, 1);
     EXPECT_NEAR(image.pixels[1], 213, 1);
@@ -207,43 +207,43 @@ TEST_F(ImageRendererTest, CaptureOrientationScalingAndAvailableBuffers)
     EXPECT_EQ(image.pixels[3], 255);
     for (int i = 0; i < 4; ++i)
     {
-        ASSERT_TRUE(renderer.capture(static_cast<render::CaptureTarget>(i + 1), 1, image, error)) << error;
+        ASSERT_TRUE(renderer.capture(static_cast<Render::CaptureTarget>(i + 1), 1, image, error)) << error;
         EXPECT_NEAR(image.pixels[0], (i + 1) * 51, 1);
         EXPECT_EQ(image.pixels[1], 0);
         EXPECT_EQ(image.pixels[2], 255);
         EXPECT_EQ(image.pixels[3], 255);
     }
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 0.5, image, error)) << error;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::BufferA, 0.5, image, error)) << error;
     EXPECT_NEAR(image.pixels[0], 51, 1);
     EXPECT_EQ(image.pixels[1], 0);
     EXPECT_EQ(image.pixels[2], 255);
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.6, image, error)) << error;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::Image, 0.6, image, error)) << error;
     EXPECT_EQ(image.width, 3);
     EXPECT_EQ(image.height, 1);
     EXPECT_NEAR(image.pixels[0], 43, 2);
     EXPECT_NEAR(image.pixels[1], 128, 2);
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.00001, image, error)) << error;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::Image, 0.00001, image, error)) << error;
     EXPECT_EQ(image.width, 1);
     EXPECT_EQ(image.height, 1);
     EXPECT_NEAR(image.pixels[0], 128, 2);
     for (const auto scale : {0.0, -1.0, 1.01, std::numeric_limits<double>::infinity(),
              std::numeric_limits<double>::quiet_NaN()})
-        EXPECT_FALSE(renderer.capture(render::CaptureTarget::Image, scale, image, error));
-    EXPECT_FALSE(renderer.capture(static_cast<render::CaptureTarget>(99), 1, image, error));
+        EXPECT_FALSE(renderer.capture(Render::CaptureTarget::Image, scale, image, error));
+    EXPECT_FALSE(renderer.capture(static_cast<Render::CaptureTarget>(99), 1, image, error));
     project.buffers[1].reset();
     ASSERT_TRUE(renderer.compile(project, error)) << error;
-    EXPECT_FALSE(renderer.capture(render::CaptureTarget::BufferB, 1, image, error));
+    EXPECT_FALSE(renderer.capture(Render::CaptureTarget::BufferB, 1, image, error));
     project.buffers[1].emplace();
     project.buffers[1]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(0.5); }";
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     renderer.render(5, 3, {}, false);
-    EXPECT_FALSE(renderer.capture(render::CaptureTarget::BufferB, 1, image, error));
+    EXPECT_FALSE(renderer.capture(Render::CaptureTarget::BufferB, 1, image, error));
     project.image.source = "invalid";
     EXPECT_FALSE(renderer.compile(project, error));
-    EXPECT_TRUE(renderer.capture(render::CaptureTarget::Image, 1, image, error)) << error;
+    EXPECT_TRUE(renderer.capture(Render::CaptureTarget::Image, 1, image, error)) << error;
     renderer.render(7, 3, {}, false);
-    EXPECT_FALSE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error));
-    EXPECT_TRUE(renderer.capture(render::CaptureTarget::Image, 1, image, error)) << error;
+    EXPECT_FALSE(renderer.capture(Render::CaptureTarget::BufferA, 1, image, error));
+    EXPECT_TRUE(renderer.capture(Render::CaptureTarget::Image, 1, image, error)) << error;
 }
 
 TEST_F(ImageRendererTest, CaptureRestoresGlState)
@@ -267,8 +267,8 @@ TEST_F(ImageRendererTest, CaptureRestoresGlState)
     glPixelStorei(GL_PACK_SKIP_PIXELS, 3);
     glEnable(GL_SCISSOR_TEST);
     glEnable(GL_FRAMEBUFFER_SRGB);
-    render::CapturedImage image;
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.5, image, error)) << error;
+    Render::CapturedImage image;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::Image, 0.5, image, error)) << error;
     for (const auto [name, expected] : std::array<std::pair<GLenum, GLint>, 9>{{
              {GL_READ_FRAMEBUFFER_BINDING, static_cast<GLint>(framebuffers[0])},
              {GL_DRAW_FRAMEBUFFER_BINDING, static_cast<GLint>(framebuffers[1])},
@@ -302,22 +302,22 @@ TEST_F(ImageRendererTest, CaptureReadsLatestPingPongSideWithoutAdvancing)
     project.image.channels[0].buffer = 0;
     project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = texelFetch(iChannel0, ivec2(0), 0); }";
     std::string error;
-    render::CapturedImage image;
+    Render::CapturedImage image;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_TRUE(renderer.render(2, 2, {}));
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error)) << error;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::BufferA, 1, image, error)) << error;
     EXPECT_NEAR(image.pixels[0], 51, 1);
     ASSERT_TRUE(renderer.render(2, 2, {}));
     for (int i = 0; i < 2; ++i)
     {
         EXPECT_FALSE(renderer.render(2, 2, {}, false));
-        ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error)) << error;
+        ASSERT_TRUE(renderer.capture(Render::CaptureTarget::BufferA, 1, image, error)) << error;
         EXPECT_NEAR(image.pixels[0], 102, 1);
-        ASSERT_TRUE(renderer.capture(render::CaptureTarget::Image, 0.5, image, error)) << error;
+        ASSERT_TRUE(renderer.capture(Render::CaptureTarget::Image, 0.5, image, error)) << error;
         EXPECT_NEAR(image.pixels[0], 102, 1);
     }
     ASSERT_TRUE(renderer.render(2, 2, {}));
-    ASSERT_TRUE(renderer.capture(render::CaptureTarget::BufferA, 1, image, error)) << error;
+    ASSERT_TRUE(renderer.capture(Render::CaptureTarget::BufferA, 1, image, error)) << error;
     EXPECT_NEAR(image.pixels[0], 153, 1);
 }
 
@@ -608,10 +608,10 @@ TEST_F(ImageRendererTest, CompilerDiagnosticsMapToAuthoredSourcesAndClearAfterSu
     ImageProject project;
     project.image.source = "void mainImage(out vec4 c, in vec2 p) {\n c = missingValue;\n}\n";
     std::string error;
-    std::vector<render::ShaderDiagnostic> diagnostics;
+    std::vector<Render::ShaderDiagnostic> diagnostics;
     ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
     ASSERT_FALSE(diagnostics.empty()) << error;
-    EXPECT_EQ(diagnostics.front().source, render::ShaderSource::Image);
+    EXPECT_EQ(diagnostics.front().source, Render::ShaderSource::Image);
     EXPECT_EQ(diagnostics.front().line, 2u);
     EXPECT_FALSE(diagnostics.front().message.empty());
 
@@ -619,7 +619,7 @@ TEST_F(ImageRendererTest, CompilerDiagnosticsMapToAuthoredSourcesAndClearAfterSu
     project.common = "float commonFunction() {\n return missingValue;\n}\n";
     ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
     ASSERT_FALSE(diagnostics.empty()) << error;
-    EXPECT_EQ(diagnostics.front().source, render::ShaderSource::Common);
+    EXPECT_EQ(diagnostics.front().source, Render::ShaderSource::Common);
     EXPECT_EQ(diagnostics.front().line, 2u);
 
     project.common.clear();
@@ -636,17 +636,17 @@ TEST_F(ImageRendererTest, CompilerDiagnosticsIncludeEachFailingPass)
     project.buffers[1]->source = "void mainImage(out vec4 c, in vec2 p) {\n c = bufferMissing;\n}";
     project.image.source = "void mainImage(out vec4 c, in vec2 p) {\n c = imageMissing;\n}";
     std::string error;
-    std::vector<render::ShaderDiagnostic> diagnostics;
+    std::vector<Render::ShaderDiagnostic> diagnostics;
     ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
-    const auto contains = [&](const render::ShaderSource source)
+    const auto contains = [&](const Render::ShaderSource source)
     {
         return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const auto& diagnostic)
         {
             return diagnostic.source == source && diagnostic.line == 2u;
         });
     };
-    EXPECT_TRUE(contains(render::ShaderSource::BufferB)) << error;
-    EXPECT_TRUE(contains(render::ShaderSource::Image)) << error;
+    EXPECT_TRUE(contains(Render::ShaderSource::BufferB)) << error;
+    EXPECT_TRUE(contains(Render::ShaderSource::Image)) << error;
     EXPECT_EQ(error.find('\0'), std::string::npos);
 
     project.common = "float commonFunction() { return commonMissing; }";
@@ -657,7 +657,7 @@ TEST_F(ImageRendererTest, CompilerDiagnosticsIncludeEachFailingPass)
     const auto commonCount = diagnostics.size();
     for (const auto& diagnostic : diagnostics)
     {
-        EXPECT_EQ(diagnostic.source, render::ShaderSource::Common);
+        EXPECT_EQ(diagnostic.source, Render::ShaderSource::Common);
         EXPECT_EQ(diagnostic.line, 1u);
     }
     project.buffers[1].reset();
@@ -675,12 +675,12 @@ TEST_F(ImageRendererTest, CompilerDiagnosticsIncludeMultipleErrorsInOnePass)
                            " c = vec4(x+y);\n"
                            "}";
     std::string error;
-    std::vector<render::ShaderDiagnostic> diagnostics;
+    std::vector<Render::ShaderDiagnostic> diagnostics;
     ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
     ASSERT_FALSE(diagnostics.empty()) << error;
     for (const auto& diagnostic : diagnostics)
     {
-        EXPECT_EQ(diagnostic.source, render::ShaderSource::Image);
+        EXPECT_EQ(diagnostic.source, Render::ShaderSource::Image);
         EXPECT_NE(error.find(diagnostic.message), std::string::npos);
     }
     // Mesa reports two occurrences with the same text and distinct columns.
@@ -713,7 +713,7 @@ TEST_F(ImageRendererTest, RepeatedCommonDiagnosticsAreRetainedOncePerCompilerOcc
     project.common = "float commonFunction() { return missingAlpha + missingAlpha; }";
     project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
     std::string error;
-    std::vector<render::ShaderDiagnostic> diagnostics;
+    std::vector<Render::ShaderDiagnostic> diagnostics;
     ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
     ASSERT_FALSE(diagnostics.empty()) << error;
 
@@ -724,7 +724,7 @@ TEST_F(ImageRendererTest, RepeatedCommonDiagnosticsAreRetainedOncePerCompilerOcc
         ++rawCount;
     const auto mappedCount = std::count_if(diagnostics.begin(), diagnostics.end(), [&](const auto& diagnostic)
     {
-        return diagnostic.source == render::ShaderSource::Common && diagnostic.line == 1 &&
+        return diagnostic.source == Render::ShaderSource::Common && diagnostic.line == 1 &&
                diagnostic.message == message;
     });
     EXPECT_EQ(static_cast<std::size_t>(mappedCount), rawCount) << error;
@@ -747,7 +747,7 @@ TEST_F(ImageRendererTest, SamplesImageAndCubeFaces)
         "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec2(0.5)); }", channels, error))
         << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{10, 20, 30, 255}));
-    channels[0].kind = render::StaticMediaKind::Cubemap;
+    channels[0].kind = Render::StaticMediaKind::Cubemap;
     for (int i = 0; i < 6; ++i)
         channels[0].pixels[i] = {static_cast<unsigned char>(20 + i * 30), 0, 0, 255};
     const std::array<std::string, 6> directions = {
@@ -800,7 +800,7 @@ TEST_F(ImageRendererTest, UploadsPackedLogicalFormatsAndRestoresUnpackState)
     ASSERT_TRUE(renderer.compile(shader, channels, error)) << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{11, 22, 33, 255}));
     channel.format.channels = 2;
-    channel.format.componentType = render::PixelFormat::ComponentType::UInt16;
+    channel.format.componentType = Render::PixelFormat::ComponentType::UInt16;
     // Keep the 8-bit result away from a rounding boundary and retain distinct input bytes.
     const std::array<std::uint16_t, 2> values = {65535, 32900};
     channel.pixels[0].resize(sizeof(values));
@@ -816,7 +816,7 @@ TEST_F(ImageRendererTest, CubemapSamplerAlwaysClamps)
 {
     ImageRenderer renderer;
     std::array<ImageChannel, 4> channels{};
-    channels[0].kind = render::StaticMediaKind::Cubemap;
+    channels[0].kind = Render::StaticMediaKind::Cubemap;
     channels[0].repeat = true;
     channels[0].width = channels[0].height = 1;
     for (auto& face : channels[0].pixels)
@@ -885,17 +885,17 @@ TEST(ShaderDiagnosticTest, WrapperBoundaryErrorUsesApproximateCubeLocation)
                             "3(1) : error C0502: syntax error at token invalid\n"
                             "1(2) : error C0000: common error\n"
                             "2(1) : error C0000: cube error\n";
-    std::vector<render::ShaderDiagnostic> diagnostics;
-    render::appendShaderDiagnostics(log, render::ShaderSource::CubeA, "first\nsecond", "first\ninvalid syntax\n",
+    std::vector<Render::ShaderDiagnostic> diagnostics;
+    Render::appendShaderDiagnostics(log, Render::ShaderSource::CubeA, "first\nsecond", "first\ninvalid syntax\n",
         diagnostics);
     ASSERT_EQ(diagnostics.size(), 3u);
-    EXPECT_EQ(diagnostics[0].source, render::ShaderSource::CubeA);
+    EXPECT_EQ(diagnostics[0].source, Render::ShaderSource::CubeA);
     EXPECT_EQ(diagnostics[0].line, 2u);
     EXPECT_NE(diagnostics[0].message.find("approximate location"), std::string::npos);
     EXPECT_NE(diagnostics[0].message.find("syntax error at token invalid"), std::string::npos);
-    EXPECT_EQ(diagnostics[1].source, render::ShaderSource::Common);
+    EXPECT_EQ(diagnostics[1].source, Render::ShaderSource::Common);
     EXPECT_EQ(diagnostics[1].line, 2u);
-    EXPECT_EQ(diagnostics[2].source, render::ShaderSource::CubeA);
+    EXPECT_EQ(diagnostics[2].source, Render::ShaderSource::CubeA);
     EXPECT_EQ(diagnostics[2].line, 1u);
 }
 
@@ -928,10 +928,10 @@ void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) {
     glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, resized.data());
     EXPECT_NEAR(resized[0], 96, 1);
     project.cubeA->source += "\ninvalid syntax";
-    std::vector<render::ShaderDiagnostic> diagnostics;
+    std::vector<Render::ShaderDiagnostic> diagnostics;
     EXPECT_FALSE(renderer.compile(project, error, &diagnostics));
     ASSERT_FALSE(diagnostics.empty()) << error;
-    EXPECT_EQ(diagnostics[0].source, render::ShaderSource::CubeA);
+    EXPECT_EQ(diagnostics[0].source, Render::ShaderSource::CubeA);
     EXPECT_NEAR(pixel(renderer)[0], 128, 1);
     renderer.restart();
     ASSERT_TRUE(renderer.render(3, 1, {}));
@@ -1084,7 +1084,7 @@ TEST_F(ImageRendererTest, CubeBindingsHaveIndependentSamplerState)
     project.image.channels[1].filter = ImageChannel::Filter::Mipmap;
     project.image.channels[1].anisotropy = 8;
     auto& staticCube = project.image.channels[2];
-    staticCube.kind = render::StaticMediaKind::Cubemap;
+    staticCube.kind = Render::StaticMediaKind::Cubemap;
     staticCube.width = staticCube.height = 1;
     for (auto& face : staticCube.pixels)
         face = {0, 0, 255, 255};
@@ -1215,8 +1215,8 @@ TEST_F(ImageRendererTest, AnisotropyAppliesToStaticMedia)
         channels[i].anisotropy = 8;
         channels[i].pixels[0] = {255, 0, 0, 255};
     }
-    channels[1].kind = render::StaticMediaKind::Volume;
-    channels[2].kind = render::StaticMediaKind::Cubemap;
+    channels[1].kind = Render::StaticMediaKind::Volume;
+    channels[2].kind = Render::StaticMediaKind::Cubemap;
     for (auto& face : channels[2].pixels)
         face = {255, 0, 0, 255};
     ImageRenderer renderer;
@@ -1273,21 +1273,21 @@ TEST_F(ImageRendererTest, UnsupportedAnisotropyKeepsOrdinaryFiltering)
 
 TEST(ChannelAssetsTest, BundledFilesDecode)
 {
-    const auto assets = assets::channelAssets(FRAGMENTOY_RESOURCES);
+    const auto assets = Assets::channelAssets(FRAGMENTOY_RESOURCES);
     bool foundTexture = false;
     bool foundCube = false;
     for (const auto& asset : assets)
     {
         SCOPED_TRACE(asset.path.string());
-        const auto channel = assets::decodeChannel(asset, true);
+        const auto channel = Assets::decodeChannel(asset, true);
         EXPECT_GT(channel.width, 0);
         EXPECT_GT(channel.height, 0);
-        if (asset.kind == render::StaticMediaKind::Cubemap)
+        if (asset.kind == Render::StaticMediaKind::Cubemap)
         {
             foundCube = true;
             for (const auto& face : channel.pixels)
                 EXPECT_EQ(face.size(), static_cast<std::size_t>(channel.width) * channel.height * channel.format.channels *
-                    (channel.format.componentType == render::PixelFormat::ComponentType::UInt16 ? 2 : 1));
+                    (channel.format.componentType == Render::PixelFormat::ComponentType::UInt16 ? 2 : 1));
         }
         else
         {
@@ -1376,8 +1376,8 @@ void mainImage(out vec4 color, in vec2 p) {
     for (int state = 0; state < 3; ++state)
     {
         frame.keyboard[65] = state == 2 ? 0 : 255;
-        frame.keyboard[render::KeyboardWidth + 65] = state == 0 ? 255 : 0;
-        frame.keyboard[2 * render::KeyboardWidth + 65] = 255;
+        frame.keyboard[Render::KeyboardWidth + 65] = state == 0 ? 255 : 0;
+        frame.keyboard[2 * Render::KeyboardWidth + 65] = 255;
         ASSERT_TRUE(renderer.render(1, 1, frame));
         const auto buffer = texturePixel(renderer.getBufferTexture(0));
         EXPECT_FLOAT_EQ(buffer[0], state == 2 ? 0.0f : 1.0f);
@@ -1414,7 +1414,7 @@ TEST_F(ImageRendererTest, VolumeTexelsAndResolution)
     ImageRenderer renderer;
     std::array<ImageChannel, 4> channels{};
     auto& volume = channels[0];
-    volume.kind = render::StaticMediaKind::Volume;
+    volume.kind = Render::StaticMediaKind::Volume;
     volume.width = 3;
     volume.height = 2;
     volume.depth = 2;
@@ -1434,7 +1434,7 @@ TEST_F(ImageRendererTest, VolumeSamplerStateAndUnpackState)
     ImageRenderer renderer;
     std::array<ImageChannel, 4> channels{};
     auto& volume = channels[0];
-    volume.kind = render::StaticMediaKind::Volume;
+    volume.kind = Render::StaticMediaKind::Volume;
     volume.width = 3;
     volume.height = 1;
     volume.depth = 2;
@@ -1486,7 +1486,7 @@ TEST_F(ImageRendererTest, MixedVolumeAndFailedVolumeEditsRetainProgram)
 {
     ImageRenderer renderer;
     std::array<ImageChannel, 4> channels{};
-    channels[0].kind = render::StaticMediaKind::Volume;
+    channels[0].kind = Render::StaticMediaKind::Volume;
     channels[0].width = 3;
     channels[0].height = 1;
     channels[0].depth = 2;
@@ -1494,7 +1494,7 @@ TEST_F(ImageRendererTest, MixedVolumeAndFailedVolumeEditsRetainProgram)
     channels[0].pixels[0] = {1, 2, 3, 4, 5, 6};
     channels[1].width = channels[1].height = 1;
     channels[1].pixels[0] = {20, 0, 0, 255};
-    channels[2].kind = render::StaticMediaKind::Cubemap;
+    channels[2].kind = Render::StaticMediaKind::Cubemap;
     channels[2].width = channels[2].height = 1;
     for (auto& face : channels[2].pixels)
         face = {30, 0, 0, 255};
@@ -1511,11 +1511,11 @@ void mainImage(out vec4 color, in vec2 p) {
     EXPECT_FALSE(renderer.compile(shader, channels, error));
     EXPECT_EQ(pixel(renderer), expected);
     channels[0].pixels[0].push_back(6);
-    channels[0].kind = render::StaticMediaKind::Texture2D;
+    channels[0].kind = Render::StaticMediaKind::Texture2D;
     channels[0].pixels[0].resize(3);
     EXPECT_FALSE(renderer.compile(shader, channels, error));
     EXPECT_EQ(pixel(renderer), expected);
-    channels[0].kind = render::StaticMediaKind::Volume;
+    channels[0].kind = Render::StaticMediaKind::Volume;
     channels[0].pixels[0] = {1, 2, 3, 4, 5, 6};
     channels[0].depth = 0;
     EXPECT_FALSE(renderer.compile(shader, channels, error));
@@ -1549,7 +1549,7 @@ TEST_F(ImageRendererTest, VolumeRgbaThroughBuffer)
     ImageProject project;
     project.buffers[0].emplace();
     auto& volume = project.buffers[0]->channels[0];
-    volume.kind = render::StaticMediaKind::Volume;
+    volume.kind = Render::StaticMediaKind::Volume;
     volume.width = 3;
     volume.height = 2;
     volume.depth = 2;
@@ -1578,7 +1578,7 @@ void mainImage(out vec4 color, in vec2 p) {
 
 TEST_F(ImageRendererTest, BundledVolumesSampleOriginalVoxelBytes)
 {
-    const auto catalog = assets::channelAssets(FRAGMENTOY_RESOURCES);
+    const auto catalog = Assets::channelAssets(FRAGMENTOY_RESOURCES);
     struct Fixture
     {
         const char* name;
@@ -1593,11 +1593,11 @@ TEST_F(ImageRendererTest, BundledVolumesSampleOriginalVoxelBytes)
         SCOPED_TRACE(fixture.name);
         const auto asset = std::ranges::find_if(catalog, [&](const auto& value)
         {
-            return value.name == fixture.name && value.kind == render::StaticMediaKind::Volume;
+            return value.name == fixture.name && value.kind == Render::StaticMediaKind::Volume;
         });
         ASSERT_NE(asset, catalog.end());
         std::array<ImageChannel, 4> channels{};
-        channels[0] = assets::decodeChannel(*asset, false);
+        channels[0] = Assets::decodeChannel(*asset, false);
         ImageRenderer renderer;
         std::string error;
         ASSERT_TRUE(renderer.compile(R"(
@@ -1622,14 +1622,14 @@ void mainImage(out vec4 color, in vec2 p) { color = texelFetch(iChannel0, ivec2(
     channels[0].pixels[0] = {11, 22, 33, 255};
     ASSERT_TRUE(renderer.compile(source2D, channels, error)) << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{11, 22, 33, 255}));
-    channels[0].kind = render::StaticMediaKind::Cubemap;
+    channels[0].kind = Render::StaticMediaKind::Cubemap;
     for (auto& face : channels[0].pixels)
         face = {44, 55, 66, 255};
     ASSERT_TRUE(renderer.compile(R"(
 void mainImage(out vec4 color, in vec2 p) { color = texture(iChannel0, vec3(1, 0, 0)); }
 )", channels, error)) << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{44, 55, 66, 255}));
-    channels[0].kind = render::StaticMediaKind::Volume;
+    channels[0].kind = Render::StaticMediaKind::Volume;
     channels[0].pixels[0] = {77, 88, 99, 255};
     ASSERT_TRUE(renderer.compile(R"(
 void mainImage(out vec4 color, in vec2 p) { color = texelFetch(iChannel0, ivec3(0), 0); }
@@ -1637,7 +1637,7 @@ void mainImage(out vec4 color, in vec2 p) { color = texelFetch(iChannel0, ivec3(
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{77, 88, 99, 255}));
 }
 
-static bool awaitSound(ImageRenderer& renderer, render::SoundBlock& block, std::string& error)
+static bool awaitSound(ImageRenderer& renderer, Render::SoundBlock& block, std::string& error)
 {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline)
@@ -1674,10 +1674,10 @@ vec2 mainSound(int samp, float time) {
     ASSERT_TRUE(renderer.render(2, 2, frame));
     EXPECT_NEAR(texturePixel(renderer.getTexture(), 2, 2)[0], 1.0f, 0.001f);
     ASSERT_TRUE(renderer.submitSound(37, frame, error)) << error;
-    render::SoundBlock block;
+    Render::SoundBlock block;
     ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
     EXPECT_EQ(block.firstSample, 37u);
-    EXPECT_EQ(block.frameCount, audio::framesPerBlock);
+    EXPECT_EQ(block.frameCount, Audio::framesPerBlock);
     for (const auto i : {0, 255, 256, 1023})
     {
         EXPECT_NEAR(block.samples[i * 2], static_cast<float>(37 + i) / 10000.0f + 0.125f, 0.0001f);
@@ -1694,23 +1694,23 @@ TEST_F(ImageRendererTest, SoundReadbackRetiresInOrderAndInvalidatesReset)
         "vec2 mainSound(int samp, float time) { return vec2(float(samp) / 10000.0, 2.0); }";
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
-    for (int i = 0; i < audio::readbackSlotCount; ++i)
-        ASSERT_TRUE(renderer.submitSound(19 + i * audio::framesPerBlock, {}, error)) << error;
+    for (int i = 0; i < Audio::readbackSlotCount; ++i)
+        ASSERT_TRUE(renderer.submitSound(19 + i * Audio::framesPerBlock, {}, error)) << error;
     EXPECT_FALSE(renderer.submitSound(9999, {}, error));
     auto replacement = project;
     replacement.sound->source = "vec2 mainSound(int samp, float time) { return vec2(-0.25); }";
     ASSERT_TRUE(renderer.compile(replacement, error)) << error;
     replacement.sound->source = "vec2 mainSound(int samp, float time) { return invalid; }";
     EXPECT_FALSE(renderer.compile(replacement, error));
-    render::SoundBlock block;
+    Render::SoundBlock block;
     ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
     EXPECT_EQ(block.firstSample, 19u);
     EXPECT_FLOAT_EQ(block.samples[1], 1.0f);
     ASSERT_TRUE(renderer.submitSound(9000, {}, error)) << error;
-    for (int i = 1; i < audio::readbackSlotCount; ++i)
+    for (int i = 1; i < Audio::readbackSlotCount; ++i)
     {
         ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
-        EXPECT_EQ(block.firstSample, 19u + i * audio::framesPerBlock);
+        EXPECT_EQ(block.firstSample, 19u + i * Audio::framesPerBlock);
     }
     ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
     EXPECT_EQ(block.firstSample, 9000u);
@@ -1733,12 +1733,12 @@ TEST_F(ImageRendererTest, SoundCompileFailureRetainsProgramAndDiagnostics)
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     project.sound->source = "vec2 mainSound(int samp, float time) { return missing_symbol; }";
-    std::vector<render::ShaderDiagnostic> diagnostics;
+    std::vector<Render::ShaderDiagnostic> diagnostics;
     EXPECT_FALSE(renderer.compile(project, error, &diagnostics));
     ASSERT_FALSE(diagnostics.empty());
-    EXPECT_EQ(diagnostics[0].source, render::ShaderSource::Sound);
+    EXPECT_EQ(diagnostics[0].source, Render::ShaderSource::Sound);
     ASSERT_TRUE(renderer.submitSound(0, {}, error)) << error;
-    render::SoundBlock block;
+    Render::SoundBlock block;
     ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
     EXPECT_FLOAT_EQ(block.samples[0], 0.25f);
     EXPECT_FLOAT_EQ(block.samples[1], -0.5f);
@@ -1747,7 +1747,7 @@ TEST_F(ImageRendererTest, SoundCompileFailureRetainsProgramAndDiagnostics)
     diagnostics.clear();
     EXPECT_FALSE(renderer.compile(project, error, &diagnostics));
     EXPECT_TRUE(std::ranges::any_of(diagnostics, [](const auto& diagnostic)
-        { return diagnostic.source == render::ShaderSource::Common; }));
+        { return diagnostic.source == Render::ShaderSource::Common; }));
 }
 
 TEST_F(ImageRendererTest, SoundSanitizesNonfiniteAndRestoresPixelPackState)
@@ -1789,7 +1789,7 @@ vec2 mainSound(int samp, float time) {
     glGetIntegerv(GL_VIEWPORT, viewport);
     EXPECT_EQ((std::array<int, 4>{viewport[0], viewport[1], viewport[2], viewport[3]}),
         (std::array<int, 4>{2, 3, 7, 9}));
-    render::SoundBlock block;
+    Render::SoundBlock block;
     ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
     EXPECT_FLOAT_EQ(block.samples[0], 0.0f);
     EXPECT_FLOAT_EQ(block.samples[1], 0.0f);
@@ -1819,7 +1819,7 @@ vec2 mainSound(int samp, float time) {
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_TRUE(renderer.render(2, 2, {}));
     ASSERT_TRUE(renderer.submitSound(0, {}, error)) << error;
-    render::SoundBlock block;
+    Render::SoundBlock block;
     ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
     EXPECT_NEAR(block.samples[0], 0.375f, 0.001f);
     EXPECT_FLOAT_EQ(block.samples[1], 1.0f);
@@ -1836,14 +1836,14 @@ TEST_F(ImageRendererTest, SoundReadbackErrorDoesNotReuseUnfencedSlot)
     glBindBuffer(GL_TEXTURE_2D, 0); // Leave a GL error before a transfer that can still be queued.
     EXPECT_FALSE(renderer.submitSound(0, {}, error));
     EXPECT_FALSE(error.empty());
-    for (int i = 0; i < audio::readbackSlotCount - 1; ++i)
-        ASSERT_TRUE(renderer.submitSound(audio::framesPerBlock * (i + 1), {}, error)) << error;
+    for (int i = 0; i < Audio::readbackSlotCount - 1; ++i)
+        ASSERT_TRUE(renderer.submitSound(Audio::framesPerBlock * (i + 1), {}, error)) << error;
     EXPECT_FALSE(renderer.submitSound(6000, {}, error));
-    render::SoundBlock block;
-    for (int i = 0; i < audio::readbackSlotCount - 1; ++i)
+    Render::SoundBlock block;
+    for (int i = 0; i < Audio::readbackSlotCount - 1; ++i)
     {
         ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
-        EXPECT_EQ(block.firstSample, static_cast<std::uint64_t>(audio::framesPerBlock * (i + 1)));
+        EXPECT_EQ(block.firstSample, static_cast<std::uint64_t>(Audio::framesPerBlock * (i + 1)));
     }
 }
 
@@ -1860,7 +1860,7 @@ TEST_F(ImageRendererTest, SoundPlaybackUsesGeneratedFramesAndRecoversFromUnderru
     project.sound->channels[0].cubeA = true;
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
-    app::SoundPlayback sound(true);
+    App::SoundPlayback sound(true);
     sound.publish(true, renderer);
     const auto service = [&]
     {
@@ -1868,10 +1868,10 @@ TEST_F(ImageRendererTest, SoundPlaybackUsesGeneratedFramesAndRecoversFromUnderru
     };
     service();
     sound.reset(renderer);
-    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < Audio::targetQueuedFrames; ++i)
         service();
     ASSERT_TRUE(error.empty()) << error;
-    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    ASSERT_GE(sound.getQueuedFrames(), Audio::targetQueuedFrames);
     std::array<float, 4> samples {};
     ASSERT_TRUE(sound.consumeDeterministic(samples));
     EXPECT_FLOAT_EQ(samples[0], 0.0f);
@@ -1884,30 +1884,30 @@ TEST_F(ImageRendererTest, SoundPlaybackUsesGeneratedFramesAndRecoversFromUnderru
     EXPECT_EQ(sound.getPlaybackCursor(), 2u);
     EXPECT_EQ(samples, (std::array<float, 4> {}));
     ASSERT_TRUE(sound.setPaused(false));
-    auto underrun = std::vector<float>(5000 * audio::channelCount);
+    auto underrun = std::vector<float>(5000 * Audio::channelCount);
     ASSERT_TRUE(sound.consumeDeterministic(underrun));
     const auto cursor = sound.getPlaybackCursor();
     ASSERT_EQ(cursor, 5002u);
-    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < Audio::targetQueuedFrames; ++i)
         service();
     ASSERT_TRUE(error.empty()) << error;
-    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    ASSERT_GE(sound.getQueuedFrames(), Audio::targetQueuedFrames);
     ASSERT_TRUE(sound.consumeDeterministic(samples));
     EXPECT_FLOAT_EQ(samples[0], static_cast<float>(cursor) / 16384.0f);
     ASSERT_TRUE(sound.consumeDeterministic(underrun));
     const auto secondCursor = sound.getPlaybackCursor();
-    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < Audio::targetQueuedFrames; ++i)
         service();
     ASSERT_TRUE(error.empty()) << error;
-    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    ASSERT_GE(sound.getQueuedFrames(), Audio::targetQueuedFrames);
     ASSERT_TRUE(sound.consumeDeterministic(samples));
     EXPECT_FLOAT_EQ(samples[0], static_cast<float>(secondCursor) / 16384.0f);
     sound.reset(renderer);
     EXPECT_EQ(sound.getPlaybackCursor(), 0u);
-    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < Audio::targetQueuedFrames; ++i)
         service();
     ASSERT_TRUE(error.empty()) << error;
-    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    ASSERT_GE(sound.getQueuedFrames(), Audio::targetQueuedFrames);
     ASSERT_TRUE(sound.consumeDeterministic(samples));
     EXPECT_FLOAT_EQ(samples[0], 0.0f);
     project.sound->source = "vec2 mainSound(int samp, float time) { return vec2(0.75); }";
@@ -1933,7 +1933,7 @@ TEST_F(ImageRendererTest, SoundPlaybackUsesGeneratedFramesAndRecoversFromUnderru
     project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.5); }";
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     sound.publish(true, renderer);
-    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < Audio::targetQueuedFrames; ++i)
     {
         renderer.render(2, 2, {}, true, [&] { sound.service(renderer, {}, error); });
     }
@@ -1950,19 +1950,19 @@ TEST_F(ImageRendererTest, SoundPlaybackPrefillsWithOneUsableReadbackSlot)
     project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.5); }";
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
-    for (int i = 0; i < audio::readbackSlotCount - 1; ++i)
+    for (int i = 0; i < Audio::readbackSlotCount - 1; ++i)
     {
         glBindBuffer(GL_TEXTURE_2D, 0);
         ASSERT_FALSE(renderer.submitSound(0, {}, error));
         ASSERT_FALSE(error.empty());
     }
-    app::SoundPlayback sound(true);
+    App::SoundPlayback sound(true);
     sound.publish(true, renderer);
     error.clear();
-    for (int i = 0; i < 5000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+    for (int i = 0; i < 5000 && sound.getQueuedFrames() < Audio::targetQueuedFrames; ++i)
         renderer.render(1, 1, {}, true, [&] { sound.service(renderer, {}, error); });
     ASSERT_TRUE(error.empty()) << error;
-    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    ASSERT_GE(sound.getQueuedFrames(), Audio::targetQueuedFrames);
     std::array<float, 2> samples {};
     ASSERT_TRUE(sound.consumeDeterministic(samples));
     EXPECT_EQ(samples, (std::array { 0.5f, 0.5f }));
@@ -1976,13 +1976,13 @@ TEST_F(ImageRendererTest, SoundPlaybackReportsAllReadbackSlotsUnusable)
     project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.5); }";
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
-    for (int i = 0; i < audio::readbackSlotCount; ++i)
+    for (int i = 0; i < Audio::readbackSlotCount; ++i)
     {
         glBindBuffer(GL_TEXTURE_2D, 0);
         ASSERT_FALSE(renderer.submitSound(0, {}, error));
         ASSERT_FALSE(error.empty());
     }
-    app::SoundPlayback sound(true);
+    App::SoundPlayback sound(true);
     sound.publish(true, renderer);
     error.clear();
     renderer.render(1, 1, {}, true, [&] { sound.service(renderer, {}, error); });

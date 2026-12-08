@@ -5,7 +5,7 @@
 
 #include <gtest/gtest.h>
 
-#include "app/ApplicationSettings.hpp"
+#include "App/ApplicationSettings.hpp"
 
 
 namespace fs = std::filesystem;
@@ -32,13 +32,13 @@ protected:
 TEST_F(ApplicationSettingsTest, DefaultsAndRoundTrip)
 {
     const auto path = directory / "config" / "settings.json";
-    app::ApplicationSettingsStorage storage(path);
+    App::ApplicationSettingsStorage storage(path);
     EXPECT_TRUE(storage.getError().empty());
     EXPECT_FALSE(storage.getSettings().appImageEnabled);
     storage.save({ true });
-    EXPECT_TRUE(app::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
+    EXPECT_TRUE(App::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
     storage.save({ false });
-    EXPECT_FALSE(app::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
+    EXPECT_FALSE(App::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
 }
 
 TEST_F(ApplicationSettingsTest, InvalidSettingsArePreservedAndCannotBeOverwritten)
@@ -48,7 +48,7 @@ TEST_F(ApplicationSettingsTest, InvalidSettingsArePreservedAndCannotBeOverwritte
              R"({"version":1,"mcp":{"appImageEnabled":"true"}})"})
     {
         { std::ofstream file(path); file << contents; }
-        app::ApplicationSettingsStorage storage(path);
+        App::ApplicationSettingsStorage storage(path);
         EXPECT_FALSE(storage.getError().empty());
         EXPECT_FALSE(storage.getSettings().appImageEnabled);
         EXPECT_THROW(storage.save({ true }), std::runtime_error);
@@ -61,19 +61,19 @@ TEST_F(ApplicationSettingsTest, InvalidSettingsArePreservedAndCannotBeOverwritte
 TEST_F(ApplicationSettingsTest, ResolvesAbsoluteConfigAndRejectsUnavailableLocation)
 {
 #ifdef _WIN32
-    EXPECT_EQ(app::settingsPath(directory, {}), directory / "Fragmentoy" / "settings.json");
-    EXPECT_THROW((void)app::settingsPath("relative", {}), std::runtime_error);
+    EXPECT_EQ(App::settingsPath(directory, {}), directory / "Fragmentoy" / "settings.json");
+    EXPECT_THROW((void)App::settingsPath("relative", {}), std::runtime_error);
 #else
-    EXPECT_EQ(app::settingsPath(directory, {}), directory / "fragmentoy" / "settings.json");
-    EXPECT_EQ(app::settingsPath("relative", directory), directory / ".config" / "fragmentoy" / "settings.json");
-    EXPECT_THROW((void)app::settingsPath("relative", {}), std::runtime_error);
+    EXPECT_EQ(App::settingsPath(directory, {}), directory / "fragmentoy" / "settings.json");
+    EXPECT_EQ(App::settingsPath("relative", directory), directory / ".config" / "fragmentoy" / "settings.json");
+    EXPECT_THROW((void)App::settingsPath("relative", {}), std::runtime_error);
 #endif
 }
 
 TEST_F(ApplicationSettingsTest, WriteFailureLeavesStateUnchanged)
 {
     const auto blocker = directory / "file";
-    app::ApplicationSettingsStorage storage(blocker / "settings.json");
+    App::ApplicationSettingsStorage storage(blocker / "settings.json");
     ASSERT_TRUE(storage.getError().empty());
     { std::ofstream file(blocker); file << "x"; }
     EXPECT_THROW(storage.save({ true }), std::exception);
@@ -84,7 +84,7 @@ TEST_F(ApplicationSettingsTest, InvalidFileRequiresRepairAndRestartBeforeSaving)
 {
     const auto path = directory / "settings.json";
     { std::ofstream file(path); file << "broken"; }
-    app::ApplicationSettingsStorage first(path);
+    App::ApplicationSettingsStorage first(path);
     ASSERT_FALSE(first.getError().empty());
     try
     {
@@ -96,8 +96,8 @@ TEST_F(ApplicationSettingsTest, InvalidFileRequiresRepairAndRestartBeforeSaving)
         EXPECT_NE(std::string(error.what()).find("restart"), std::string::npos);
     }
     fs::remove(path);
-    app::ApplicationSettingsStorage restarted(path);
+    App::ApplicationSettingsStorage restarted(path);
     ASSERT_TRUE(restarted.getError().empty());
     restarted.save({ true });
-    EXPECT_TRUE(app::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
+    EXPECT_TRUE(App::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
 }

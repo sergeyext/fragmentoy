@@ -90,7 +90,7 @@ TEST_F(ProjectTest, SpatialImageUsesRequestedViewportAndOrientation)
 {
     for (const auto [width, height] : {std::pair {7, 3}, std::pair {5, 9}})
     {
-        app::AutomatedRun run;
+        App::AutomatedRun run;
         run.width = width;
         run.height = height;
         run.frames = 1;
@@ -101,7 +101,7 @@ TEST_F(ProjectTest, SpatialImageUsesRequestedViewportAndOrientation)
 
 TEST_F(ProjectTest, BuffersFollowFeedbackAndPassOrderAcrossFreshRuns)
 {
-    app::AutomatedRun run;
+    App::AutomatedRun run;
     run.width = 7;
     run.height = 3;
     // One component of tolerance accounts for RGBA8 rounding and half-float buffer storage.
@@ -116,7 +116,7 @@ TEST_F(ProjectTest, BuffersFollowFeedbackAndPassOrderAcrossFreshRuns)
 
 TEST_F(ProjectTest, PlaybackUniformsUseFirstFrameConventionAndFixedDelta)
 {
-    app::AutomatedRun run;
+    App::AutomatedRun run;
     run.width = 6;
     run.height = 2;
     run.delta = 0.125;

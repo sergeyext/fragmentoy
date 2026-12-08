@@ -30,13 +30,13 @@ Use one GL context on the main thread. Make the context current before initializ
 | Path | Responsibility |
 | --- | --- |
 | `main.cpp` | Calls the application entry point and reports startup and runtime exceptions. |
-| `src/app/` | Coordinates the frame loop. `ProjectSession` owns authored and saved state, while `Playback` owns the frame clock and mouse state. |
-| `src/ui/` | Owns the ImGui workspace, editor instances, widgets and input collection. Draws borrowed texture handles and sends commands to the application. |
-| `src/platform/` | Owns GLFW, the OpenGL context, ImGui backends, native dialogs and the OpenGL cache used for browser thumbnails. |
-| `src/render/` | Owns shader programs, pass targets and rendering. `ImageInputs.hpp` defines the CPU-only contract for decoded inputs and frames. |
-| `src/assets/` | Resolves channel sources and decodes media into rendering input values. |
-| `src/project/` | Defines the authored model, paths and [native JSON storage](doc/PROJECT_FORMAT.md). The `fragmentoy_project` CMake target keeps its JSON dependency private. |
-| `src/git/` | Reads shader baselines from Git HEAD and calculates line changes without exposing libgit2 types. |
+| `src/App/` | Coordinates the frame loop. `ProjectSession` owns authored and saved state, while `Playback` owns the frame clock and mouse state. |
+| `src/Ui/` | Owns the ImGui workspace, editor instances, widgets and input collection. Draws borrowed texture handles and sends commands to the application. |
+| `src/Platform/` | Owns GLFW, the OpenGL context, ImGui backends, native dialogs and the OpenGL cache used for browser thumbnails. |
+| `src/Render/` | Owns shader programs, pass targets and rendering. `ImageInputs.hpp` defines the CPU-only contract for decoded inputs and frames. |
+| `src/Assets/` | Resolves channel sources and decodes media into rendering input values. |
+| `src/Project/` | Defines the authored model, paths and [native JSON storage](doc/PROJECT_FORMAT.md). The `fragmentoy_project` CMake target keeps its JSON dependency private. |
+| `src/Git/` | Reads shader baselines from Git HEAD and calculates line changes without exposing libgit2 types. |
 
 The application borrows the platform context and destroys the renderer and thumbnail cache before the context. The media decoder uses the CPU input contract. The workspace receives the authored project and borrows textures for the duration of the frame.
 
@@ -44,8 +44,8 @@ The executable and in-process automated runs link the same application code. Aut
 explicit preview pixel dimensions, deterministic clock and input snapshots, and a frame limit at the platform boundary.
 They use the same project session, compilation and frame execution as the desktop preview, then capture the Image pass.
 
-C++ namespaces follow paths under `src/`. For example,
-`src/render/ImageRenderer.cpp` implements `render::ImageRenderer`.
+C++ namespaces follow the PascalCase paths under `src/`, including capitalization. For example,
+`src/Render/ImageRenderer.cpp` implements `Render::ImageRenderer`.
 
 ## Shader and frame contract
 
@@ -71,7 +71,7 @@ All passes share `iSampleRate`. Mouse and Keyboard support were verified by the 
 Sound's position in the pass order is a Fragmentoy convention, not a verified Shadertoy behavior.
 
 Make one scheduling decision per graphics frame, issuing zero or more Sound draws. Use the compile-time parameters
-in `src/audio/AudioConfig.hpp`. Four independent RG32F texture, framebuffer, pixel buffer and fence slots support
+in `src/Audio/AudioConfig.hpp`. Four independent RG32F texture, framebuffer, pixel buffer and fence slots support
 `glReadPixels` and zero-timeout fence polling on the existing main-thread GL context. Persistent mapping is deferred.
 A CPU `ma_pcm_rb` single-producer/single-consumer ring feeds the miniaudio Device API. No audio generation thread,
 compute shader, SSBO, additional GL context, audio input, music playback, FFT or recording is introduced.
