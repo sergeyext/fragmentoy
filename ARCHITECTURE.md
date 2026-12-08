@@ -96,6 +96,14 @@ Take one immutable timing, mouse and keyboard snapshot per rendered frame. Every
 
 Focus, repeat and event-order behavior are Fragmentoy conventions wherever equivalence with Shadertoy is unverified. Defer the reported November 2026 256×5 keyboard extension pending direct verification.
 
+## Browser Bridge
+
+The Firefox extension and native application exchange authored projects using original Shadertoy JSON over
+an independent loopback WebSocket endpoint. The extension connects on demand; there is no dependency on MCP,
+no manual pairing and no direct extension HTTP calls to Shadertoy. The browser adapter owns undocumented
+editor hooks; the native persistence boundary owns conversion. Browser requests enter the application on
+the main thread. See [Browser Bridge protocol](doc/BROWSER_BRIDGE.md) for the wire contract and current limits.
+
 ## Milestones and acceptance
 
 | Order | Deliverable | Observable acceptance |
