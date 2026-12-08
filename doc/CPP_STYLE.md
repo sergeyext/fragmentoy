@@ -13,7 +13,39 @@ specifications written for agents. Fragmentoy uses C++20.
 - Use Allman braces. Do not indent namespace contents.
 - Keep pointers and references attached to their types (`Type*`, `Type&`).
 - Prefer `using` over `typedef`.
-- Declare all C++ enumerations as `enum class`.
+- Declare every C++ enumeration as an `enum class` with an explicitly specified fixed-width integral underlying type
+  (for example, `uint8_t` from `<cstdint>`). Choose the type according to the required value range.
+- Assign an explicit numeric value to every enumerator, including sentinel values such as `Count`.
+  Never rely on implicit enumerator numbering.
+- Define each enumeration at namespace scope in its own small, self-contained header named after the enumeration
+  (`SourceId.h`, `ChannelSource.h`, etc.). Include only the dependencies required by the enumeration itself.
+  Do not nest enumerations in classes or structs, or define them in larger subsystem headers. Consumers that need
+  only the enumeration must include its dedicated header directly.
+- Use PascalCase for enumeration types and enumerators, and place each enumerator on its own line. For example:
+
+  ```cpp
+  // SourceId.h
+  #pragma once
+
+  #include <cstdint>
+
+
+  namespace project
+  {
+  enum class SourceId : uint8_t
+  {
+      Image = 0,
+      BufferA = 1,
+      BufferB = 2,
+      BufferC = 3,
+      BufferD = 4,
+      Common = 5,
+      CubeA = 6,
+      Sound = 7,
+      Count = 8
+  };
+  }
+  ```
 - Do not write sprawling types with deeply nested templates. When a type can have a meaningful name, which is usually
   the case, introduce a `using` alias for it.
 - When a named type is used by more than one header, put its `using` alias in a small dedicated header. Do not require
