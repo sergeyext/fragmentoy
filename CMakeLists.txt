@@ -112,6 +112,7 @@ if(NOT fragmentoy_c_standard_cached)
 endif()
 # The upstream package target includes the complete static archive, not just
 # the libgit2 object library. Its generated public headers are in the build tree.
+target_compile_definitions(libgit2package INTERFACE GIT_STATIC)
 target_include_directories(libgit2package SYSTEM INTERFACE
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/third_party/libgit2/include>")
 
