@@ -69,7 +69,7 @@ private:
         unsigned program = 0;
         std::array<unsigned, 4> textures{}, samplers{};
         std::array<unsigned, 4> targets{};
-        std::array<bool, 4> mipmaps{}, keyboards{}, cubes{};
+        std::array<bool, 4> mipmaps{}, keyboards{}, cubes{}, volumes{};
         std::string faceUniform;
         std::array<int, 4> widths{}, heights{}, depths{}, buffers{{-1, -1, -1, -1}};
         void release();
@@ -94,10 +94,11 @@ private:
 
     bool createBuffer(int width, int height, Buffer& buffer) const;
     bool createCube(Buffer& cube) const;
+    bool createVolume(Buffer& volume) const;
     bool resize(int width, int height);
     void clearBuffers();
     void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame, int face = -1,
-        unsigned soundFramebuffer = 0, int firstSample = 0);
+        unsigned soundFramebuffer = 0, int firstSample = 0, int layer = -1);
     struct SoundSlot
     {
         unsigned texture = 0, framebuffer = 0, buffer = 0;
@@ -108,11 +109,13 @@ private:
     std::array<SoundSlot, Audio::readbackSlotCount> soundSlots {};
     std::deque<std::size_t> soundPending;
     std::uint64_t soundGeneration = 0;
-    std::array<Pass, 7> passes{};
+    std::array<Pass, 8> passes{};
     std::array<Buffer, 4> buffers{};
     Buffer cube;
+    Buffer volume;
     std::array<std::uint64_t, 4> bufferGenerations{};
     std::uint64_t cubeGeneration = 0;
+    std::uint64_t volumeGeneration = 0;
     unsigned vao = 0, framebuffer = 0, imageOutput = 0, fallback = 0, keyboardTexture = 0;
     unsigned captureReadFramebuffer = 0, captureDrawFramebuffer = 0, captureTexture = 0;
     int captureWidth = 0, captureHeight = 0;

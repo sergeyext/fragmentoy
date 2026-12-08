@@ -1992,3 +1992,261 @@ TEST_F(ImageRendererTest, SoundPlaybackReportsAllReadbackSlotsUnusable)
     renderer.render(1, 1, {}, true, [&] { sound.service(renderer, {}, error); });
     EXPECT_EQ(error, "Sound readback resources unavailable");
 }
+
+TEST_F(ImageRendererTest, GeneratedVolumeReadsVoxelCentersAndRedOnly)
+{
+    ImageProject project;
+    project.volumeA.emplace();
+    project.volumeA->source = R"(
+void mainVolume(out vec4 c, in vec3 p) {
+    c = vec4((p.x + 2.0*p.y + 4.0*p.z) / 1024.0, 0.75, 0.5, 0.25);
+})";
+    project.image.channels[0].volumeA = true;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    vec4 v = texelFetch(iChannel0, ivec3(1,2,3), 0);
+    c = vec4(texelFetch(iChannel0, ivec3(0), 0).r, v.r,
+             texelFetch(iChannel0, ivec3(127), 0).r, v.a);
+    if (v.g != 0.0 || v.b != 0.0) c = vec4(1, 0, 0, 0);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    const auto result = pixel(renderer);
+    EXPECT_NEAR(result[0], 1, 1);
+    EXPECT_NEAR(result[1], 5, 1);
+    EXPECT_NEAR(result[2], 222, 1);
+    EXPECT_EQ(result[3], 255);
+}
+
+TEST_F(ImageRendererTest, GeneratedVolumeFeedbackUsesPreviousCompleteVolumeAndResets)
+{
+    ImageProject project;
+    project.volumeA.emplace();
+    project.volumeA->channels[0].volumeA = true;
+    project.volumeA->channels[0].filter = ImageChannel::Filter::Nearest;
+    project.volumeA->source = R"(
+void mainVolume(out vec4 c, in vec3 p) {
+    float v = iFrame == 0 ? (p.z < 64.0 ? 0.125 : 0.375) :
+        texelFetch(iChannel0, ivec3(int(p.x), int(p.y), 127-int(p.z)), 0).r;
+    c = vec4(v, 1, 1, 1);
+})";
+    project.image.channels[0].volumeA = true;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    c = vec4(texelFetch(iChannel0,ivec3(0,0,0),0).r,
+             texelFetch(iChannel0,ivec3(127,127,127),0).r,0,1);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ImageFrame frame;
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    auto value = texturePixel(renderer.getTexture());
+    EXPECT_NEAR(value[0], 0.125, 0.005);
+    EXPECT_NEAR(value[1], 0.375, 0.005);
+    frame.frame = 1;
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    value = texturePixel(renderer.getTexture());
+    EXPECT_NEAR(value[0], 0.375, 0.005);
+    EXPECT_NEAR(value[1], 0.125, 0.005);
+    EXPECT_FALSE(renderer.render(1, 1, frame, false));
+    EXPECT_FALSE(renderer.render(0, 1, frame));
+    ASSERT_TRUE(renderer.render(2, 1, frame));
+    value = texturePixel(renderer.getTexture(), 2, 1);
+    EXPECT_NEAR(value[0], 0.125, 0.005);
+    EXPECT_NEAR(value[1], 0.375, 0.005);
+    project.volumeA->source += "\n invalid syntax";
+    auto diagnostics = std::vector<Ftoy::Render::ShaderDiagnostic> {};
+    EXPECT_FALSE(renderer.compile(project, error, &diagnostics));
+    ASSERT_FALSE(diagnostics.empty()) << error;
+    EXPECT_EQ(diagnostics.front().source, Ftoy::Render::ShaderSource::VolumeA);
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    value = texturePixel(renderer.getTexture());
+    EXPECT_NEAR(value[0], 0.375, 0.005);
+    renderer.restart();
+    frame.frame = 0;
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    value = texturePixel(renderer.getTexture());
+    EXPECT_NEAR(value[0], 0.125, 0.005);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, GeneratedVolumeSupportsResolutionSignedValuesAndMipHistory)
+{
+    ImageProject project;
+    project.volumeA.emplace();
+    project.volumeA->channels[0].volumeA = true;
+    project.volumeA->channels[0].filter = ImageChannel::Filter::Mipmap;
+    project.volumeA->source = R"(
+void mainVolume(out vec4 c, in vec3 p) {
+    bool resolution = all(equal(iResolution,vec3(128))) && all(equal(iChannelResolution[0],vec3(128)));
+    float previous = textureLod(iChannel0,vec3(0.5),3.0).r;
+    c = vec4(resolution ? previous + 2.0 : -9.0, 0.5, 0.5, 0.5);
+})";
+    project.image.channels[0].volumeA = true;
+    project.image.channels[0].filter = ImageChannel::Filter::Mipmap;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    float v = textureLod(iChannel0,vec3(0.5),3.0).r;
+    c = vec4(v / 8.0, 0, 0, 1);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 64, 1);
+    EXPECT_NEAR(pixel(renderer)[0], 128, 1);
+    renderer.restart();
+    EXPECT_NEAR(pixel(renderer)[0], 64, 1);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, GeneratedVolumeIsOrderedBetweenCubeAndImage)
+{
+    ImageProject project;
+    project.buffers[0].emplace();
+    project.buffers[0]->channels[0].volumeA = true;
+    project.buffers[0]->source = R"(
+void mainImage(out vec4 c,in vec2 p) { c=vec4(texelFetch(iChannel0,ivec3(0),0).r + 0.125,0,0,1); }
+)";
+    project.cubeA.emplace();
+    project.cubeA->channels[0].buffer = 0;
+    project.cubeA->channels[1].volumeA = true;
+    project.cubeA->source = R"(
+void mainCubemap(out vec4 c,in vec2 p,in vec3 o,in vec3 d) {
+    c=texture(iChannel0,vec2(0.5))+texelFetch(iChannel1,ivec3(0),0);
+}
+)";
+    project.volumeA.emplace();
+    project.volumeA->channels[0].cubeA = true;
+    project.volumeA->source = R"(
+void mainVolume(out vec4 c,in vec3 p) { c=texture(iChannel0,vec3(1,0,0))+vec4(0.125,0,0,0); }
+)";
+    project.image.channels[0].volumeA = true;
+    project.image.source = "void mainImage(out vec4 c,in vec2 p){c=texelFetch(iChannel0,ivec3(0),0);}";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 64, 1);
+    EXPECT_NEAR(pixel(renderer)[0], 191, 1);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, GeneratedVolumePreservesSignedHdrAndIndependentSamplers)
+{
+    ImageProject project;
+    project.volumeA.emplace().source = R"(
+float fragmentoyVolumeLayer = 0.0;
+void mainVolume(out vec4 c,in vec3 p) { c=vec4(p.x < 64.0 ? -2.0 : 2.0, 1, 1, 1); }
+)";
+    for (auto& channel : project.image.channels)
+        channel.volumeA = true;
+    project.image.channels[0].filter = ImageChannel::Filter::Nearest;
+    project.image.channels[0].repeat = true;
+    project.image.channels[1].filter = ImageChannel::Filter::Linear;
+    project.image.channels[1].repeat = false;
+    project.image.source = R"(
+void mainImage(out vec4 c,in vec2 p) {
+    float lo=texelFetch(iChannel0,ivec3(0,127,0),0).r;
+    float hi=texelFetch(iChannel0,ivec3(127,0,127),0).r;
+    float a=texture(iChannel0,vec3(1.01,0.5,0.5)).r;
+    float b=texture(iChannel1,vec3(1.01,0.5,0.5)).r;
+    float middle=texture(iChannel1,vec3(0.5,0.5,0.5)).r;
+    c=vec4(lo==-2.0 && hi==2.0 && a==-2.0 && b==2.0 && abs(middle)<0.001 ? 1.0 : 0.0,0,0,1);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_EQ(pixel(renderer)[0], 255);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, SoundSamplesCurrentGeneratedVolume)
+{
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c,vec2 p){c=vec4(0);}";
+    project.volumeA.emplace().source = "void mainVolume(out vec4 c,vec3 p){c=vec4(0.375);}";
+    project.sound.emplace().source = R"(
+vec2 mainSound(int samp,float time) { return vec2(texelFetch(iChannel0,ivec3(127,1,127),0).r); }
+)";
+    project.sound->channels[0].volumeA = true;
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    ASSERT_TRUE(renderer.submitSound(0, {}, error)) << error;
+    Ftoy::Render::SoundBlock block;
+    ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+    EXPECT_NEAR(block.samples[0], 0.375, 0.001);
+}
+
+TEST_F(ImageRendererTest, GeneratedVolumeReplacementAndInvalidChannelsAreTransactional)
+{
+    ImageProject project;
+    project.volumeA.emplace();
+    project.volumeA->channels[0].volumeA = true;
+    project.volumeA->source = R"(
+void mainVolume(out vec4 c,vec3 p){ c=texelFetch(iChannel0,ivec3(p),0)+vec4(0.125,0,0,0); }
+)";
+    project.image.channels[0].volumeA = true;
+    project.image.source = "void mainImage(out vec4 c,vec2 p){c=texelFetch(iChannel0,ivec3(0),0);}";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 32, 1);
+    EXPECT_NEAR(pixel(renderer)[0], 64, 1);
+    auto invalid = project;
+    invalid.volumeA.reset();
+    EXPECT_FALSE(renderer.compile(invalid, error));
+    EXPECT_NEAR(pixel(renderer)[0], 96, 1);
+    invalid = project;
+    invalid.image.channels[0].cubeA = true;
+    EXPECT_FALSE(renderer.compile(invalid, error));
+    EXPECT_NEAR(pixel(renderer)[0], 128, 1);
+    invalid = project;
+    invalid.image.channels[0].volumeA = false;
+    invalid.image.channels[0].width = 1;
+    invalid.image.channels[0].height = 1;
+    invalid.image.channels[0].pixels[0] = {255, 0, 0, 255};
+    EXPECT_FALSE(renderer.compile(invalid, error));
+    EXPECT_NEAR(pixel(renderer)[0], 160, 1);
+    project.common = "float bad = ;";
+    auto diagnostics = std::vector<Ftoy::Render::ShaderDiagnostic> {};
+    EXPECT_FALSE(renderer.compile(project, error, &diagnostics));
+    EXPECT_TRUE(std::ranges::any_of(diagnostics, [](const auto& diagnostic)
+    {
+        return diagnostic.source == Ftoy::Render::ShaderSource::Common && diagnostic.line == 1;
+    }));
+    EXPECT_NEAR(pixel(renderer)[0], 191, 1);
+    project.common.clear();
+    ++project.volumeGeneration;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_NEAR(pixel(renderer)[0], 32, 1);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, GeneratedVolumeWrapsAndClampsAllAxesIndependently)
+{
+    ImageProject project;
+    project.volumeA.emplace().source = R"(
+void mainVolume(out vec4 c,vec3 p) {
+    c=vec4((p.x>=64.0 ? 0.125 : 0.0)+(p.y>=64.0 ? 0.25 : 0.0)+(p.z>=64.0 ? 0.5 : 0.0));
+})";
+    project.image.channels[0].volumeA = true;
+    project.image.channels[0].filter = ImageChannel::Filter::Nearest;
+    project.image.channels[0].repeat = true;
+    project.image.channels[1] = project.image.channels[0];
+    project.image.channels[1].repeat = false;
+    project.image.source = R"(
+void mainImage(out vec4 c,vec2 p) {
+    vec3 x=vec3(1.01,0.25,0.25), y=vec3(0.25,1.01,0.25), z=vec3(0.25,0.25,1.01);
+    bool ok=texture(iChannel0,x).r==0.0 && texture(iChannel0,y).r==0.0 && texture(iChannel0,z).r==0.0 &&
+        texture(iChannel1,x).r==0.125 && texture(iChannel1,y).r==0.25 && texture(iChannel1,z).r==0.5;
+    c=vec4(ok ? 1.0 : 0.0,0,0,1);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_EQ(pixel(renderer)[0], 255);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}

@@ -290,11 +290,10 @@ void ProjectSession::removePass(const std::string_view pass)
 
 Render::ImageProject ProjectSession::prepareRenderProject() const
 {
-    if (project.volumeA)
-        throw std::runtime_error("Volume A rendering is not yet supported");
     auto rendered = Render::ImageProject {};
     rendered.bufferGenerations = bufferGenerations;
     rendered.cubeGeneration = cubeGeneration;
+    rendered.volumeGeneration = volumeGeneration;
     if (project.common)
         rendered.common = *project.common;
     const auto populate = [&](Render::ImagePass& pass, const Project::ProjectPass& authored)
@@ -303,8 +302,6 @@ Render::ImageProject ProjectSession::prepareRenderProject() const
         for (std::size_t i = 0; i < authored.channels.size(); ++i)
         {
             const auto& selection = authored.channels[i];
-            if (selection.source == Project::ChannelSource::VolumeA)
-                throw std::runtime_error("Volume A rendering is not yet supported");
             auto& channel = pass.channels[i];
             if (selection.source == Project::ChannelSource::Texture2D ||
                 selection.source == Project::ChannelSource::Cubemap ||
@@ -319,6 +316,8 @@ Render::ImageProject ProjectSession::prepareRenderProject() const
                 channel.buffer = selection.buffer;
             if (selection.source == Project::ChannelSource::CubeA)
                 channel.cubeA = true;
+            if (selection.source == Project::ChannelSource::VolumeA)
+                channel.volumeA = true;
             channel.filter = static_cast<Render::ImageChannel::Filter>(selection.sampler.filter);
             channel.repeat = selection.sampler.repeat;
             channel.anisotropy = selection.sampler.anisotropy;
@@ -337,6 +336,11 @@ Render::ImageProject ProjectSession::prepareRenderProject() const
     {
         rendered.cubeA.emplace();
         populate(*rendered.cubeA, *project.cubeA);
+    }
+    if (project.volumeA)
+    {
+        rendered.volumeA.emplace();
+        populate(*rendered.volumeA, *project.volumeA);
     }
     if (project.sound)
     {

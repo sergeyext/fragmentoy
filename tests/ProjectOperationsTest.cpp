@@ -954,7 +954,7 @@ TEST(ProjectOperationsTest, GeneratedVolumeOperationsClearReferencesAndRetainSam
     EXPECT_EQ(static_cast<int>(Ftoy::Project::ChannelSource::VolumeA), 7);
 }
 
-TEST(ProjectOperationsTest, GeneratedVolumeDefaultAndUnsupportedRenderAreExplicit)
+TEST(ProjectOperationsTest, GeneratedVolumeDefaultAndGenerationArePreserved)
 {
     const auto source = Ftoy::App::loadDefaultVolumeSource(FRAGMENTOY_RESOURCES);
     EXPECT_EQ(source, "void mainVolume(out vec4 fragColor, in vec3 fragCoord)\n{\n"
@@ -962,7 +962,12 @@ TEST(ProjectOperationsTest, GeneratedVolumeDefaultAndUnsupportedRenderAreExplici
     auto session = Ftoy::App::ProjectSession(FRAGMENTOY_RESOURCES);
     EXPECT_FALSE(session.getProject().volumeA);
     Ftoy::App::addPass(session.getProject(), "volumeA", "", "", "", source);
-    EXPECT_THROW(static_cast<void>(session.prepareRenderProject()), std::runtime_error);
+    session.getProject().volumeA->channels[0].source = Ftoy::Project::ChannelSource::VolumeA;
+    session.getProject().image.channels[0].source = Ftoy::Project::ChannelSource::VolumeA;
+    const auto rendered = session.prepareRenderProject();
+    ASSERT_TRUE(rendered.volumeA);
+    EXPECT_TRUE(rendered.volumeA->channels[0].volumeA);
+    EXPECT_TRUE(rendered.image.channels[0].volumeA);
     const auto generation = session.getVolumeGeneration();
     session.removePass("volumeA");
     Ftoy::App::addPass(session.getProject(), "volumeA", "", "", "", source);
