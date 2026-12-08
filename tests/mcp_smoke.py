@@ -457,6 +457,131 @@ def main():
             w, h, retained = decode_png(call("get_buffer_image", {"buffer": "image"})["content"])
             assert (w, h) == (width, height)
             expect_pixel(pixel(retained, 0, 0), (51, 230, 102, 255))
+            # Construct a complete graph through MCP, rather than loading a prepared
+            # graph. Every channel in one Image draw observes the same frame.
+            call("open_project", {"path": path, "discard_unsaved": True})
+            for name in ("bufferA", "bufferB", "bufferC", "bufferD", "cubeA"):
+                call("control_passes", {"action": "add", "pass": name})
+            def bind(pass_name, channel, source, sampler=None):
+                arguments = {"pass": pass_name, "channel": channel, "action": "set", "source": source}
+                if sampler is not None:
+                    arguments["sampler"] = sampler
+                return call("control_channel", arguments)["structuredContent"]
+            nearest = {"filter": "nearest", "anisotropy": 1}
+            buffer = lambda letter: {"type": "buffer", "buffer": letter}
+            bind("bufferA", 0, buffer("A"), nearest)
+            bind("bufferA", 1, buffer("D"), nearest)
+            for consumer, producer in (("bufferB", "A"), ("bufferC", "B"), ("bufferD", "C")):
+                bind(consumer, 0, buffer(producer), nearest)
+            bind("cubeA", 0, {"type": "cubeA"}, nearest)
+            for i, letter in enumerate("ABCD"):
+                bind("image", i, buffer(letter), nearest)
+            call("set_shader_code", {"pass": "bufferA", "code": """\
+void mainImage(out vec4 c, in vec2 p) {
+    float self=texture(iChannel0,vec2(.5)).r, later=texture(iChannel1,vec2(.5)).r;
+    c=vec4(fract(self+later+.03125),self,later,1);
+}"""})
+            for name in ("bufferB", "bufferC", "bufferD"):
+                call("set_shader_code", {"pass": name, "code": """\
+void mainImage(out vec4 c, in vec2 p) { c=vec4(fract(texture(iChannel0,vec2(.5)).r+.0625),0,0,1); }
+"""})
+            call("set_shader_code", {"pass": "image", "code": """\
+void mainImage(out vec4 c, in vec2 p) {
+    vec3 history=texture(iChannel0,vec2(.5)).rgb;
+    float a=history.r, b=texture(iChannel1,vec2(.5)).r;
+    float d=texture(iChannel2,vec2(.5)).r, e=texture(iChannel3,vec2(.5)).r;
+    if(p.x < iResolution.x/2.0)
+        c=vec4(fract(b-a+1.0),fract(d-b+1.0),fract(e-d+1.0),1);
+    else
+        c=vec4(abs(a-fract(history.g+history.b+.03125)),
+               abs(fract(history.b-history.g+1.0)-.1875),0,1);
+}"""})
+            assert call("compile")["structuredContent"]["success"]
+            deadline = time.monotonic() + 15
+            while True:
+                w, _, ordered = wait_for_capture("image")
+                actual = pixel(ordered, 0, 0)
+                history = pixel(ordered, w-1, 0)
+                if (all(abs(a-b) <= 1 for a, b in zip(actual, (16, 16, 16, 255))) and
+                        all(abs(a-b) <= 1 for a, b in zip(history, (0, 0, 0, 255)))):
+                    break
+                assert time.monotonic() < deadline, (actual, history)
+                time.sleep(.05)
+
+            cube_graph = """\
+void mainCubemap(out vec4 c,in vec2 p,in vec3 o,in vec3 d) {
+    vec3 q=abs(d); float face;
+    if(q.x>q.y && q.x>q.z) face=d.x>0.0?1.0:2.0;
+    else if(q.y>q.z) face=d.y>0.0?3.0:4.0;
+    else face=d.z>0.0?5.0:6.0;
+    vec4 previous=texture(iChannel0,-d);
+    c=vec4(face/8.0,fract(previous.g+.0625),previous.r,1);
+}"""
+            call("set_shader_code", {"pass": "cubeA", "code": cube_graph})
+            bind("image", 0, {"type": "cubeA"}, nearest)
+            call("set_shader_code", {"pass": "image", "code": """\
+void mainImage(out vec4 c,in vec2 p) {
+    int face=min(int(p.x*6.0/iResolution.x),5);
+    vec3 d=face==0?vec3(1,0,0):face==1?vec3(-1,0,0):face==2?vec3(0,1,0):
+           face==3?vec3(0,-1,0):face==4?vec3(0,0,1):vec3(0,0,-1);
+    c=texture(iChannel0,d);
+}"""})
+            assert call("compile")["structuredContent"]["success"]
+            deadline = time.monotonic() + 15
+            expected_faces = (32, 64, 96, 128, 159, 191)
+            expected_opposites = (64, 32, 128, 96, 191, 159)
+            while True:
+                w, h, faces = wait_for_capture("image")
+                samples = [pixel(faces, min(w-1, int((i+.5)*w/6)), 0) for i in range(6)]
+                if all(abs(sample[0]-expected_faces[i]) <= 1 and
+                       abs(sample[2]-expected_opposites[i]) <= 1 for i, sample in enumerate(samples)):
+                    break
+                assert time.monotonic() < deadline, samples
+                time.sleep(.05)
+            observed = {samples[0][1]}
+            deadline = time.monotonic() + 5
+            while len(observed) < 2 and time.monotonic() < deadline:
+                _, _, frame = wait_for_capture("image")
+                observed.add(pixel(frame, min(w-1, w//12), 0)[1])
+            assert len(observed) >= 2, "Cube A feedback did not advance"
+            # Establish a distinct old value before removing and re-adding the cube.
+            call("set_shader_code", {"pass": "cubeA", "code":
+                "void mainCubemap(out vec4 c,in vec2 p,in vec3 o,in vec3 d){c=vec4(0,.75,0,1);}"})
+            assert call("compile")["structuredContent"]["success"]
+            deadline = time.monotonic() + 15
+            while True:
+                w, _, frame = wait_for_capture("image")
+                old = pixel(frame, min(w-1, w//12), 0)
+                if abs(old[0]) <= 1 and abs(old[1]-191) <= 1 and abs(old[2]) <= 1:
+                    break
+                assert time.monotonic() < deadline, old
+                time.sleep(.05)
+            call("control_passes", {"action": "remove", "pass": "cubeA"})
+            assert call("control_channel", {"pass": "image", "channel": 0})["structuredContent"]["source"] == {"type": "none"}
+            call("control_passes", {"action": "add", "pass": "cubeA"})
+            bind("cubeA", 0, {"type": "cubeA"}, nearest)
+            bind("image", 0, {"type": "cubeA"}, nearest)
+            assert call("compile")["structuredContent"]["success"]
+            deadline = time.monotonic() + 15
+            while True:
+                w, _, frame = wait_for_capture("image")
+                fresh = pixel(frame, min(w-1, w//12), 0)
+                # The bundled +X direction template renders approximately (1,.5,.5).
+                if abs(fresh[0]-255) <= 1 and abs(fresh[1]-127) <= 1 and abs(fresh[2]-127) <= 1:
+                    break
+                assert time.monotonic() < deadline, fresh
+                time.sleep(.05)
+            call("set_shader_code", {"pass": "cubeA", "code": cube_graph})
+            assert call("compile")["structuredContent"]["success"]
+            authored = call("get_project")["structuredContent"]
+            assert authored["dirty"] and authored["project"]["version"] == 2
+            multipass_copy = Path(directory) / "multipass-copy.json"
+            call("save_project", {"path": str(multipass_copy)})
+            stored = json.loads(multipass_copy.read_text())
+            assert stored["version"] == 3 and stored["passes"]["cubeA"]["channels"][0]["type"] == "cubeA"
+            call("open_project", {"path": str(multipass_copy)})
+            assert call("get_project")["structuredContent"]["project"]["passes"]["cubeA"]["source"] == cube_graph
+            assert call("compile")["structuredContent"]["success"]
             # A tracks its previous published value and the current iFrame independently.
             # Both channels encode the same modulo-256 counter only if feedback is current.
             feedback = """void mainImage(out vec4 c, in vec2 p) {

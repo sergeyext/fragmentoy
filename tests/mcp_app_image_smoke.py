@@ -75,7 +75,7 @@ def main():
 
     def toggle(window):
         click(window, 75, 10)
-        click(window, 100, 30)
+        click(window, 100, 55)
 
     def escape():
         key = x.XKeysymToKeycode(display, 0xff1b)
@@ -224,7 +224,7 @@ def main():
             mouse_shader = ("void mainImage(out vec4 c, in vec2 p) { "
                             "c = vec4(iMouse.xy / iResolution.xy, 0.0, 1.0); }")
             assert not call("set_shader_code", {"pass": "image", "code": mouse_shader}).get("isError")
-            click(window, 630, 570)  # Compile button
+            click(window, 630, 555)  # Compile button
             click(window, 100, 100)
             _, _, first_mouse = decode_png(call("get_buffer_image", {"buffer": "image"})["content"])
             click(window, 400, 250)
