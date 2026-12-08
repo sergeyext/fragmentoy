@@ -274,11 +274,11 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
         {"buffer", {{"type", "string"}, {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD"}}}},
         {"scale", {{"type", "number"}, {"exclusiveMinimum", 0}, {"maximum", 1}, {"default", 1.0}}}}},
         {"required", {"buffer"}}, {"additionalProperties", false}};
-    const auto dispatch = [&dispatcher](Command command, const server::ToolContext& context)
+    const auto dispatch = [&dispatcher](const Command& command, const server::ToolContext& context)
     {
-        const auto token = context.cancellation;
-        return dispatcher.submit(std::move(command), std::chrono::seconds(5),
-            [token] { return token.cancelled(); });
+        auto tok = context.cancellation;
+        return dispatcher.submit(command, std::chrono::seconds(5),
+            [tok] { return tok.cancelled(); });
     };
     const auto projectResult = [](DispatchResult result)
     {

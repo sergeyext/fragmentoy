@@ -68,7 +68,7 @@ void Dispatcher::drainMatching(const std::function<DispatchResult(Command)>& exe
             std::lock_guard lock(mutex);
             if (requests.empty() || stopping)
                 return;
-            const auto match = std::find_if(requests.begin(), requests.end(), [captures](const auto& item)
+            const auto match = std::ranges::find_if(requests, [captures](const auto& item)
             {
                 return (item->command.type == Command::Type::GetAppImage) == captures;
             });

@@ -236,7 +236,6 @@ void drawChannelCards(
         ImGui::PushID(i);
         ImGui::BeginGroup();
         auto channel = channels[i];
-        bool changed = false;
         const auto texture = channel.source == project::ChannelSource::CubeA ? 0 : frame.channelPreview(channel);
         const bool flipPreview = channel.source == project::ChannelSource::Buffer ||
                                  (channel.source == project::ChannelSource::Texture2D && !channel.flipY);
@@ -267,7 +266,7 @@ void drawChannelCards(
         }
         else if (channel.source == project::ChannelSource::CubeA)
         {
-            const auto color = IM_COL32(160, 195, 230, 255);
+            static constexpr auto color = IM_COL32(160, 195, 230, 255);
             const ImVec2 center((start.x + end.x) * 0.5f, (start.y + end.y) * 0.5f);
             const float radius = std::min(size.x, size.y) * 0.19f;
             const ImVec2 top(center.x, center.y - radius), left(center.x - radius, center.y - radius * 0.5f);
@@ -293,6 +292,7 @@ void drawChannelCards(
         ImGui::Text("iChannel%d", i);
         if (beginChannelSettingsPopup())
         {
+            bool changed = false;
             ImGui::Text("iChannel%d", i);
             const auto applicable = app::samplerApplicability(channel.source);
             if (applicable.filter)
