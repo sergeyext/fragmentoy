@@ -1,0 +1,12 @@
+{
+  "format": "fragmentoy",
+  "version": 3,
+  "passes": {
+    "common": {"sourceFile": "common.glsl"},
+    "bufferA": {"sourceFile": "a.glsl", "channels": [{"type":"buffer","buffer":"A"}, {"type":"buffer","buffer":"D"}, null, null]},
+    "bufferB": {"sourceFile": "b.glsl", "channels": [{"type":"buffer","buffer":"A"}, {"type":"buffer","buffer":"B"}, null, null]},
+    "bufferC": {"sourceFile": "c.glsl", "channels": [{"type":"buffer","buffer":"B"}, {"type":"buffer","buffer":"C"}, null, null]},
+    "bufferD": {"sourceFile": "d.glsl", "channels": [{"type":"buffer","buffer":"C"}, {"type":"buffer","buffer":"D"}, null, null]},
+    "image": {"sourceFile": "image.glsl", "channels": [{"type":"buffer","buffer":"D"}, {"type":"buffer","buffer":"A"}, {"type":"buffer","buffer":"C"}, null]}
+  }
+}

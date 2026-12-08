@@ -219,7 +219,8 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(fragmentoy_project_integration_tests tests/ProjectIntegration.cpp tests/ProjectIntegrationTest.cpp)
+    add_executable(fragmentoy_project_integration_tests tests/ProjectIntegration.cpp tests/ProjectIntegrationTest.cpp
+        tests/AnalyticalProjectTest.cpp)
     target_compile_definitions(fragmentoy_project_integration_tests PRIVATE
         FRAGMENTOY_TEST_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/projects"
         FRAGMENTOY_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
