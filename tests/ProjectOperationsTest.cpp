@@ -18,7 +18,7 @@ TEST(ProjectOperationsTest, UntitledTemplateFirstSaveAndNewAfterOpen)
     fs::remove_all(dir);
     const auto templateDir = dir / "resources" / "default_project";
     fs::create_directories(templateDir);
-    const auto manifest = templateDir / "default.fragmentoy.json";
+    const auto manifest = templateDir / "default.json";
     const auto shader = templateDir / "image.glsl";
     const auto manifestContent = std::string(R"({"format":"fragmentoy","version":3,"passes":{"image":)"
         R"({"sourceFile":"image.glsl","channels":[null,null,null,null]}}})");
@@ -98,7 +98,7 @@ TEST(ProjectOperationsTest, NewLoadsTemplateAndFailurePreservesSession)
     EXPECT_EQ(session.getPath(), savedPath);
     EXPECT_TRUE(session.isDirty());
     { std::ofstream(templateDir / "image.glsl") << "source"; }
-    { std::ofstream(templateDir / "default.fragmentoy.json") << "invalid"; }
+    { std::ofstream(templateDir / "default.json") << "invalid"; }
     EXPECT_THROW(session.create(), std::runtime_error);
     EXPECT_EQ(session.getProject(), previous);
     EXPECT_EQ(session.getPath(), savedPath);
@@ -113,7 +113,7 @@ TEST(ProjectOperationsTest, TemplateRejectsRelativeAssetsWithoutReplacingSession
     const auto dir = fs::temp_directory_path() / "fragmentoy-template-asset-test";
     fs::remove_all(dir);
     fs::create_directories(dir / "default_project");
-    const auto manifest = dir / "default_project" / "default.fragmentoy.json";
+    const auto manifest = dir / "default_project" / "default.json";
     { std::ofstream(dir / "default_project" / "image.glsl") << "source"; }
     {
         std::ofstream(manifest) << R"({"format":"fragmentoy","version":3,"passes":{"image":)"

@@ -197,7 +197,7 @@ static std::pair<project::Project, std::vector<assets::ChannelAsset>> loadCandid
 
 void ProjectSession::create()
 {
-    const auto templatePath = resources / "default_project" / "default.fragmentoy.json";
+    const auto templatePath = resources / "default_project" / "default.json";
     try
     {
         auto [candidate, candidateAssets] = loadCandidate(templatePath, {}, getCatalog());
