@@ -104,6 +104,16 @@ public:
         shaderDiagnostics.clear();
     }
 
+    void toggleMute()
+    {
+        sound.setMuted(!sound.getMuted());
+    }
+
+    [[nodiscard]] bool getMuted() const
+    {
+        return sound.getMuted();
+    }
+
     void setPaused(const bool paused)
     {
         if (!sound.setPaused(paused))
@@ -370,6 +380,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .mcpPort = mcpPort,
         .appImageEnabled = settingsStorage.getSettings().appImageEnabled,
         .paused = playback.getPaused(),
+        .muted = lifecycle.getMuted(),
         .playbackFrame = playback.getFrame(),
         .compileFlashUntil = compileFlashUntil,
         .saveFlashUntil = saveFlashUntil,
@@ -408,6 +419,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             playback.togglePause(desktop.getTime());
             lifecycle.setPaused(playback.getPaused());
         },
+        .toggleMute = [&] { lifecycle.toggleMute(); },
         .now = [&] { return desktop.getTime(); }
     };
 
@@ -569,6 +581,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 saveFlashUntil = desktop.getTime() + 1.0;
             if (shortcuts.togglePause)
                 frame.togglePause();
+            if (shortcuts.toggleMute)
+                frame.toggleMute();
             if (shortcuts.restart)
                 frame.restart();
             if (shortcuts.compile)
@@ -581,6 +595,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         gitGutter.update(session.getPath(), session.getProject(), GitGutter::Clock::now(), desktop.focused());
         frame.fullscreen = fullscreen;
         frame.focused = desktop.focused();
+        frame.muted = lifecycle.getMuted();
         const auto mcpStatus = mcpRuntime.getStatus();
         frame.mcpStatus = mcpStatus == McpRuntime::Status::Disabled ? Ui::McpStatus::Disabled :
             mcpStatus == McpRuntime::Status::Failed ? Ui::McpStatus::Failed :

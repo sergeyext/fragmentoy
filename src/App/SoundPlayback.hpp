@@ -22,6 +22,8 @@ public:
     explicit SoundPlayback(bool deterministic);
     void publish(bool soundEnabled, Render::ImageRenderer& renderer);
     void reset(Render::ImageRenderer& renderer);
+    void setMuted(bool muted);
+    [[nodiscard]] bool getMuted() const;
     [[nodiscard]] bool setPaused(bool playbackPaused);
     void service(Render::ImageRenderer& renderer, const Render::ImageFrame& frame, std::string& diagnostic);
     [[nodiscard]] bool consumeDeterministic(std::span<float> samples);
@@ -36,6 +38,7 @@ private:
     bool deterministic = false;
     bool enabled = false;
     bool paused = false;
+    bool muted = false;
     bool started = false;
     bool failed = false;
 };

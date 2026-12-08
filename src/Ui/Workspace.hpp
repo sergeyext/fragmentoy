@@ -68,6 +68,7 @@ struct WorkspaceFrame
     int mcpPort;
     const bool& appImageEnabled;
     const bool& paused;
+    bool muted;
     const Render::ImageFrame& playbackFrame;
     const double& compileFlashUntil;
     const double& saveFlashUntil;
@@ -84,6 +85,7 @@ struct WorkspaceFrame
     std::function<void(std::string_view)> removePass;
     std::function<void()> restart;
     std::function<void()> togglePause;
+    std::function<void()> toggleMute;
     std::function<double()> now;
 };
 
@@ -93,6 +95,7 @@ struct WorkspaceShortcuts
     bool save = false;
     bool compile = false;
     bool togglePause = false;
+    bool toggleMute = false;
     bool restart = false;
     bool escape = false;
 };

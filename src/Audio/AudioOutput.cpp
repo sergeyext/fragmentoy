@@ -26,6 +26,7 @@ struct AudioOutput::Impl
     ma_device device {};
     std::atomic<std::uint64_t> cursor { 0 };
     std::atomic<bool> playing { false };
+    std::atomic<bool> muted { false };
     std::size_t writePosition = 0;
     std::size_t readPosition = 0;
     std::uint64_t nextAccepted = 0;
@@ -52,6 +53,7 @@ struct AudioOutput::Impl
         std::fill_n(output, static_cast<std::size_t>(frameCount) * channelCount, 0.0f);
         if (!playing.load(std::memory_order_acquire))
             return;
+        const auto silence = muted.load(std::memory_order_acquire);
         auto position = cursor.load(std::memory_order_relaxed);
         auto remainingOutput = frameCount;
         auto available = ma_pcm_rb_available_read(&ring);
@@ -81,7 +83,7 @@ struct AudioOutput::Impl
                     continue;
                 }
                 for (int channel = 0; channel < channelCount; ++channel)
-                    output[channel] = pcm[static_cast<std::size_t>(consumed) * channelCount + channel];
+                    output[channel] = silence ? 0.0f : pcm[static_cast<std::size_t>(consumed) * channelCount + channel];
                 output += channelCount;
                 ++position;
                 --remainingOutput;
@@ -183,6 +185,11 @@ bool AudioOutput::restart()
     if (wasPlaying)
         return resume();
     return !impl->deviceFailed;
+}
+
+void AudioOutput::setMuted(const bool muted)
+{
+    impl->muted.store(muted, std::memory_order_release);
 }
 
 std::size_t AudioOutput::enqueue(const std::uint64_t firstFrame, const std::span<const float> samples)

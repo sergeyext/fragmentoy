@@ -23,6 +23,7 @@ public:
     [[nodiscard]] bool resume();
     [[nodiscard]] bool pause();
     [[nodiscard]] bool restart();
+    void setMuted(bool muted);
 
     // Interleaved stereo; indices must be nondecreasing across accepted frames.
     [[nodiscard]] std::size_t enqueue(std::uint64_t firstFrame, std::span<const float> samples);

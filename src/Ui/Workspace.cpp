@@ -56,6 +56,7 @@ WorkspaceShortcuts getWorkspaceShortcuts()
         ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_Enter) ||
             ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_KeypadEnter),
         ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_UpArrow),
+        ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_M),
         ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_DownArrow),
         ImGui::IsKeyPressed(ImGuiKey_Escape, false)};
 }
@@ -280,6 +281,7 @@ enum class PlaybackIcon : uint8_t
     Pause,
     Record,
     Sound,
+    Muted,
     Fullscreen
 };
 }
@@ -322,10 +324,16 @@ static bool playbackButton(const char* label, const PlaybackIcon icon, float siz
         break;
     }
     case PlaybackIcon::Sound:
+    case PlaybackIcon::Muted:
     {
         draw->AddRectFilled(point(-8, -2), point(-5, 2), color);
         draw->AddQuadFilled(point(-5, -2), point(0, -6), point(0, 6), point(-5, 2), color);
-        for (const float offset : {0.0f, 3.0f})
+        if (icon == PlaybackIcon::Muted)
+        {
+            draw->AddLine(point(2, -4), point(8, 4), color, 1.8f * unit);
+            draw->AddLine(point(8, -4), point(2, 4), color, 1.8f * unit);
+        }
+        else for (const float offset : {0.0f, 3.0f})
         {
             const ImVec2 wave[] = {point(2 + offset, -3 - offset), point(4 + offset, 0), point(2 + offset, 3 + offset)};
             draw->AddPolyline(wave, 3, color, 1.4f * unit, ImDrawFlags_None);
@@ -436,9 +444,11 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     ImGui::SameLine();
     const float actionWidth = buttonSize * 3 + ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - actionWidth));
-    playbackButton("Record", PlaybackIcon::Record, buttonSize);
+    playbackButton("Record (NOT IMPLEMENTED YET)", PlaybackIcon::Record, buttonSize);
     ImGui::SameLine();
-    playbackButton("Sound", PlaybackIcon::Sound, buttonSize);
+    if (playbackButton(frame.muted ? "Unmute (Alt + M)" : "Mute (Alt + M)",
+        frame.muted ? PlaybackIcon::Muted : PlaybackIcon::Sound, buttonSize))
+        frame.toggleMute();
     ImGui::SameLine();
     if (playbackButton("Fullscreen", PlaybackIcon::Fullscreen, buttonSize))
         frame.toggleFullscreen = true;

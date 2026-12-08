@@ -21,7 +21,10 @@ void SoundPlayback::publish(const bool soundEnabled, Render::ImageRenderer& rend
     reset(renderer);
     enabled = soundEnabled;
     if (soundEnabled)
+    {
         output = std::make_unique<Audio::AudioOutput>();
+        output->setMuted(muted);
+    }
 }
 
 void SoundPlayback::reset(Render::ImageRenderer& renderer)
@@ -34,7 +37,22 @@ void SoundPlayback::reset(Render::ImageRenderer& renderer)
     started = false;
     failed = false;
     if (enabled)
+    {
         output = std::make_unique<Audio::AudioOutput>();
+        output->setMuted(muted);
+    }
+}
+
+void SoundPlayback::setMuted(const bool muted)
+{
+    this->muted = muted;
+    if (output)
+        output->setMuted(muted);
+}
+
+bool SoundPlayback::getMuted() const
+{
+    return muted;
 }
 
 bool SoundPlayback::setPaused(const bool playbackPaused)
