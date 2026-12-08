@@ -31,7 +31,8 @@ is described in #70. A failed connection or transfer is logged, not retried auto
 
 ## Firefox behavior
 
-Popup offers Export to Fragmentoy and Import from Fragmentoy on Shadertoy only. The background owns
+Popup offers Export to Fragmentoy on a ready Shadertoy editor and Import from Fragmentoy on any tab.
+Both require the local bridge to be available. The background owns
 the local connection and operation status even after popup closure. Import uses a new active /new tab,
 stores the payload in extension session storage, waits for the actual editor and applies it once.
 The user handles any captcha or login normally; the extension neither reloads nor interacts with it.

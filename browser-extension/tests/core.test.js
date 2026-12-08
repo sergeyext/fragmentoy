@@ -36,11 +36,31 @@ test('domain boundary and unavailable bridge', async () => {
 });
 test('background operation does not depend on popup lifetime', async () => {
     const api = {tabs: {query: async () => [{id: 4, url: 'https://www.shadertoy.com/new'}]}};
-    let complete;
-    const c = createController(api, {probe: async () => true}, {ready: async () => true, exportProject: () => new Promise(r => {complete = r;})}, quiet);
+    const started = Promise.withResolvers();
+    const complete = Promise.withResolvers();
+    const c = createController(api, {probe: async () => true}, {ready: async () => true, exportProject: () => {started.resolve(); return complete.promise;}}, quiet);
     const result = c.run('export');
+    await started.promise;
     assert.equal((await c.status()).canExport, false);
-    complete('Exported');
+    complete.resolve('Exported');
     assert.deepEqual(await result, {message: 'Exported'});
     assert.equal((await c.status()).canExport, true);
+});
+test('import is available on any tab, including tabs without URL permission', async () => {
+    for (const tab of [{id: 4, url: 'https://example.com/'}, {id: 4}, null]) {
+        let imported = 0;
+        const api = {tabs: {query: async () => tab ? [tab] : []}};
+        const adapter = {
+            ready: async () => {assert.fail('Must not inspect non-Shadertoy tabs');},
+            exportProject: async () => {assert.fail('Must not export non-Shadertoy tabs');},
+            importProject: async source => {assert.equal(source, null); imported++; return 'Imported';}
+        };
+        const c = createController(api, {probe: async () => true}, adapter, quiet);
+        assert.deepEqual(await c.status(), {canExport: false, canImport: true, message: 'Fragmentoy connected'});
+        assert.deepEqual(await c.run('export'), {message: 'Open Shadertoy first.'});
+        assert.deepEqual(await c.run('import'), {message: 'Imported'});
+        assert.equal(imported, 1);
+        const unavailable = createController(api, {probe: async () => false}, adapter, quiet);
+        assert.deepEqual(await unavailable.status(), {canExport: false, canImport: false, message: 'Fragmentoy unavailable'});
+    }
 });

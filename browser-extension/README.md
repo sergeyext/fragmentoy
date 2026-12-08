@@ -6,7 +6,7 @@ Firefox 142 or later. This development version supports Firefox only. The native
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Choose **Load Temporary Add-on** and select `browser-extension/manifest.json`.
-3. Open a Shadertoy shader page. Reload a previously open shader tab once so the document-start editor adapter runs.
+3. For export, open a Shadertoy shader page. Reload a previously open shader tab once so the document-start editor adapter runs. Import is available from any tab when the local bridge is running.
 4. Pin or open **Fragmentoy Bridge** from the extensions menu.
 
 After changes, click **Reload** in about:debugging and reload the Shadertoy tab. Temporary add-ons are removed when Firefox exits. **Inspect** opens the extension background console; F12 on the shader tab opens the page console.
