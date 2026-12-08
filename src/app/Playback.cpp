@@ -52,7 +52,8 @@ void Playback::advanceFrame()
     ++frame.frame;
 }
 
-const render::ImageFrame& Playback::prepareFrame(const PreviewInput input, const double now)
+const render::ImageFrame& Playback::prepareFrame(const PreviewInput input, const double now,
+    const std::optional<std::array<float, 4>>& fixedDate)
 {
     if (input.width <= 0 || input.height <= 0)
     {
@@ -86,6 +87,11 @@ const render::ImageFrame& Playback::prepareFrame(const PreviewInput input, const
     }
     previous = now;
 
+    if (fixedDate)
+    {
+        frame.date = *fixedDate;
+        return paused && haveRenderedFrame ? renderedFrame : frame;
+    }
     const auto wallTime = std::chrono::system_clock::now();
     const auto seconds = std::chrono::floor<std::chrono::seconds>(wallTime);
     const auto stamp = std::chrono::system_clock::to_time_t(seconds);

@@ -1,4 +1,5 @@
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 #include <GL/glew.h>
@@ -73,22 +74,34 @@ Desktop::Lifetime::~Lifetime()
         glfwTerminate();
 }
 
-Desktop::Desktop(const float codeFontSize)
+Desktop::Desktop(const float codeFontSize, const bool headless)
 {
     glfwSetErrorCallback([](const int, const char* const description) { std::cerr << description << '\n'; });
+#ifdef __linux__
+    glfwInitHint(GLFW_PLATFORM, headless ? GLFW_PLATFORM_NULL : GLFW_ANY_PLATFORM);
+#endif
     lifetime.glfw = glfwInit();
     if (!lifetime.glfw)
         throw std::runtime_error("Cannot initialize GLFW");
 
+    glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    if (headless)
+    {
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+#ifdef __linux__
+        glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
+#endif
+    }
     lifetime.window.reset(glfwCreateWindow(1200, 720, "Fragmentoy", nullptr, nullptr));
     if (!lifetime.window)
         throw std::runtime_error("Cannot create an OpenGL 4.3 Core window");
     glfwMakeContextCurrent(lifetime.window.get());
-    lifetime.dialogs = NFD_Init() == NFD_OKAY;
-    if (!lifetime.dialogs)
+    if (!headless)
+        lifetime.dialogs = NFD_Init() == NFD_OKAY;
+    if (!headless && !lifetime.dialogs)
         std::cerr << "Cannot initialize file dialogs: " << NFD_GetError() << '\n';
     if (lifetime.dialogs && !NFD_SetDisplayPropertiesFromGLFW())
         std::cerr << "Cannot set native dialog display properties\n";
@@ -103,6 +116,9 @@ Desktop::Desktop(const float codeFontSize)
 #endif
     if (!glewReady || !GLEW_VERSION_4_3)
         throw std::runtime_error("Cannot initialize OpenGL 4.3 through GLEW");
+
+    if (headless)
+        return;
 
     ImGui::CreateContext();
     lifetime.imgui = true;
@@ -246,6 +262,25 @@ void Desktop::beginFrame() const
 double Desktop::getTime() const
 {
     return glfwGetTime();
+}
+
+void Desktop::clearGraphicsErrors() const
+{
+    for (int i = 0; i < 32; ++i)
+        if (glGetError() == GL_NO_ERROR)
+            return;
+    throw std::runtime_error("Cannot clear OpenGL initialization errors");
+}
+
+void Desktop::requireNoGraphicsError() const
+{
+    const auto error = glGetError();
+    if (error != GL_NO_ERROR)
+    {
+        std::ostringstream message;
+        message << "OpenGL operation failed with error 0x" << std::hex << error;
+        throw std::runtime_error(message.str());
+    }
 }
 
 void Desktop::present(const std::function<void()>& afterRender) const

@@ -1,0 +1,7 @@
+{
+  "format": "fragmentoy",
+  "version": 3,
+  "passes": {
+    "image": {"sourceFile": "image.glsl", "channels": [null, null, null, null]}
+  }
+}

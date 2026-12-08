@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "render/ImageInputs.hpp"
 
 
@@ -27,7 +29,8 @@ public:
     void advanceFrame();
     void setKeyboard(const decltype(render::ImageFrame::keyboard)& keyboard);
 
-    [[nodiscard]] const render::ImageFrame& prepareFrame(PreviewInput input, double now);
+    [[nodiscard]] const render::ImageFrame& prepareFrame(PreviewInput input, double now,
+        const std::optional<std::array<float, 4>>& fixedDate = std::nullopt);
     [[nodiscard]] const render::ImageFrame& getFrame() const;
     [[nodiscard]] const bool& getPaused() const;
 

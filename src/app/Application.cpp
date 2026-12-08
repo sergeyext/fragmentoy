@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -28,6 +29,105 @@
 
 namespace app
 {
+static bool compileProject(ProjectSession& session, render::ImageRenderer& renderer, std::string& diagnostic,
+    std::vector<render::ShaderDiagnostic>& shaderDiagnostics)
+{
+    try
+    {
+        return renderer.compile(session.prepareRenderProject(), diagnostic, &shaderDiagnostics);
+    }
+    catch (const std::exception& error)
+    {
+        shaderDiagnostics.clear();
+        diagnostic = error.what();
+        std::cerr << diagnostic << '\n';
+        return false;
+    }
+}
+
+static bool executeFrame(render::ImageRenderer& renderer, Playback& playback, const PreviewInput input,
+    const double now, const decltype(render::ImageFrame::keyboard)& keyboard,
+    const std::optional<std::array<float, 4>>& date = std::nullopt)
+{
+    playback.setKeyboard(keyboard);
+    const auto& frame = playback.prepareFrame(input, now, date);
+    if (input.width <= 0 || input.height <= 0)
+        return false;
+    if (!renderer.render(input.width, input.height, frame, !playback.getPaused()))
+        return false;
+    playback.advanceFrame();
+    return true;
+}
+
+class FrameLifecycle
+{
+public:
+    FrameLifecycle(ProjectSession& session, std::unique_ptr<render::ImageRenderer>& renderer,
+        Playback& playback, std::string& diagnostic, std::vector<render::ShaderDiagnostic>& shaderDiagnostics)
+        : session(session), renderer(renderer), playback(playback), diagnostic(diagnostic),
+          shaderDiagnostics(shaderDiagnostics)
+    {
+    }
+
+    std::optional<bool> beginFrame()
+    {
+        if (!std::exchange(compilePending, false))
+            return std::nullopt;
+        return compileProject(session, *renderer, diagnostic, shaderDiagnostics);
+    }
+
+    bool render(const PreviewInput input, const double now, const decltype(render::ImageFrame::keyboard)& keyboard,
+        const std::optional<std::array<float, 4>>& date = std::nullopt)
+    {
+        return executeFrame(*renderer, playback, input, now, keyboard, date);
+    }
+
+    bool compilePending = true;
+
+private:
+    ProjectSession& session;
+    std::unique_ptr<render::ImageRenderer>& renderer;
+    Playback& playback;
+    std::string& diagnostic;
+    std::vector<render::ShaderDiagnostic>& shaderDiagnostics;
+};
+
+render::CapturedImage runAutomated(const AutomatedRun& configuration)
+{
+    if (configuration.projectPath.empty() || configuration.width <= 0 || configuration.height <= 0 ||
+        configuration.frames <= 0 || !std::isfinite(configuration.delta) || configuration.delta <= 0)
+        throw std::invalid_argument("Automated run requires a project, positive viewport, frame count and timestep");
+    platform::Desktop desktop(ui::codeFontSize, true);
+    desktop.clearGraphicsErrors();
+    auto renderer = std::make_unique<render::ImageRenderer>();
+    desktop.requireNoGraphicsError();
+    ProjectSession session(FRAGMENTOY_RESOURCES, configuration.projectPath);
+    Playback playback(0);
+    std::string diagnostic;
+    std::vector<render::ShaderDiagnostic> shaderDiagnostics;
+    FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics);
+    auto input = configuration.input;
+    auto keyboard = configuration.keyboard;
+    input.width = configuration.width;
+    input.height = configuration.height;
+    for (int i = 0; i < configuration.frames; ++i)
+    {
+        if (const auto compiled = lifecycle.beginFrame(); compiled && !*compiled)
+            throw std::runtime_error("Shader compilation failed: " + diagnostic);
+        desktop.requireNoGraphicsError();
+        if (!lifecycle.render(input, i * configuration.delta, keyboard, configuration.date))
+            throw std::runtime_error("Shader frame could not be completed");
+        desktop.requireNoGraphicsError();
+        std::fill_n(keyboard.begin() + render::KeyboardWidth, render::KeyboardWidth, 0);
+        input.clicked = false;
+    }
+    render::CapturedImage result;
+    std::string error;
+    if (!renderer->capture(render::CaptureTarget::Image, 1.0, result, error))
+        throw std::runtime_error("Image capture failed: " + error);
+    return result;
+}
+
 void runApplication(const char* projectPath, const bool mcpEnabled, const int mcpPort, const std::string& mcpToken)
 {
     platform::Desktop desktop(ui::codeFontSize);
@@ -50,7 +150,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     double compileDuration = 0.0;
     bool compileCurrent = false;
     std::string projectError;
-    bool compilePending = true;
+    FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics);
+    auto& compilePending = lifecycle.compilePending;
     bool shortcutCompilePending = false;
     double compileFlashUntil = 0;
     bool compileFlashSuccess = false;
@@ -156,30 +257,13 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     };
     const auto compile = [&]
     {
-        try
-        {
-            return renderer->compile(session.prepareRenderProject(), diagnostic, &shaderDiagnostics);
-        }
-        catch (const std::exception& error)
-        {
-            shaderDiagnostics.clear();
-            diagnostic = error.what();
-            std::cerr << diagnostic << '\n';
-            return false;
-        }
+        return compileProject(session, *renderer, diagnostic, shaderDiagnostics);
     };
     const auto renderPreview = [&](const PreviewInput input) -> unsigned
     {
-        playback.setKeyboard(desktop.getKeyboard().snapshot());
-        const auto& frame = playback.prepareFrame(input, desktop.getTime());
-        if (input.width <= 0 || input.height <= 0)
-            return 0;
-        if (renderer->render(input.width, input.height, frame, !playback.getPaused()))
-        {
-            playback.advanceFrame();
+        if (lifecycle.render(input, desktop.getTime(), desktop.getKeyboard().snapshot()))
             desktop.clearPressedKeys();
-        }
-        return renderer->getTexture();
+        return input.width > 0 && input.height > 0 ? renderer->getTexture() : 0;
     };
     const auto channelPreview = [&](const project::ProjectChannel& channel) -> unsigned
     {
@@ -401,10 +485,10 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             result.dirty = session.isDirty();
             return result;
         });
-        if (std::exchange(compilePending, false))
+        if (compilePending)
         {
             const auto started = desktop.getTime();
-            const auto success = compile();
+            const auto success = *lifecycle.beginFrame();
             compileDuration = desktop.getTime() - started;
             compileCurrent = true;
             if (std::exchange(shortcutCompilePending, false))

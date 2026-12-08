@@ -40,6 +40,10 @@ Use one GL context on the main thread. Make the context current before initializ
 
 The application borrows the platform context and destroys the renderer and thumbnail cache before the context. The media decoder uses the CPU input contract. The workspace receives the authored project and borrows textures for the duration of the frame.
 
+The executable and in-process automated runs link the same application code. Automated runs provide a hidden context,
+explicit preview pixel dimensions, deterministic clock and input snapshots, and a frame limit at the platform boundary.
+They use the same project session, compilation and frame execution as the desktop preview, then capture the Image pass.
+
 C++ namespaces follow paths under `src/`. For example,
 `src/render/ImageRenderer.cpp` implements `render::ImageRenderer`.
 

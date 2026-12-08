@@ -17,7 +17,7 @@ namespace platform
 class Desktop
 {
 public:
-    explicit Desktop(float codeFontSize);
+    explicit Desktop(float codeFontSize, bool headless = false);
     Desktop(const Desktop&) = delete;
     Desktop& operator=(const Desktop&) = delete;
 
@@ -37,6 +37,8 @@ public:
     void present(const std::function<void()>& afterRender = {}) const;
     bool captureFramebuffer(render::CapturedImage& result, std::string& error) const;
     [[nodiscard]] double getTime() const;
+    void clearGraphicsErrors() const;
+    void requireNoGraphicsError() const;
 
 private:
     struct Lifetime

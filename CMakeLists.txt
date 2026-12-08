@@ -156,8 +156,7 @@ target_include_directories(fragmentoy_git PUBLIC src)
 target_link_libraries(fragmentoy_git PRIVATE libgit2package)
 
 set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRenderer.cpp)
-add_executable(fragmentoy
-    main.cpp
+add_library(fragmentoy_application STATIC
     src/app/Application.cpp
     src/app/ApplicationSettings.cpp
     src/app/GitGutter.cpp
@@ -180,41 +179,51 @@ add_executable(fragmentoy
     src/ui/ShaderEditor.cpp
     src/ui/Workspace.cpp
     ${fragmentoy_render_sources})
-target_compile_definitions(fragmentoy PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
-target_link_libraries(fragmentoy PRIVATE fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
+target_compile_definitions(fragmentoy_application PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
+target_link_libraries(fragmentoy_application PUBLIC fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
 if(WIN32)
-    target_compile_definitions(fragmentoy PRIVATE NOMINMAX)
+    target_compile_definitions(fragmentoy_application PRIVATE NOMINMAX)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(GLFW_BUILD_X11)
-        target_compile_definitions(fragmentoy PRIVATE GLFW_EXPOSE_NATIVE_X11)
+        target_compile_definitions(fragmentoy_application PRIVATE GLFW_EXPOSE_NATIVE_X11)
     endif()
     if(GLFW_BUILD_WAYLAND AND NFD_WAYLAND)
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(FRAGMENTOY_WAYLAND REQUIRED wayland-client)
-        target_include_directories(fragmentoy SYSTEM PRIVATE ${FRAGMENTOY_WAYLAND_INCLUDE_DIRS})
-        target_compile_definitions(fragmentoy PRIVATE GLFW_EXPOSE_NATIVE_WAYLAND)
+        target_include_directories(fragmentoy_application SYSTEM PRIVATE ${FRAGMENTOY_WAYLAND_INCLUDE_DIRS})
+        target_compile_definitions(fragmentoy_application PRIVATE GLFW_EXPOSE_NATIVE_WAYLAND)
     endif()
 endif()
 
+add_executable(fragmentoy main.cpp)
+target_link_libraries(fragmentoy PRIVATE fragmentoy_application)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
     target_compile_options(fragmentoy PRIVATE -Wall -Wextra -Werror -pedantic)
+    target_compile_options(fragmentoy_application PRIVATE -Wall -Wextra -Werror -pedantic)
     target_compile_options(fragmentoy_project PRIVATE -Wall -Wextra -Werror -pedantic)
     target_compile_options(fragmentoy_git PRIVATE -Wall -Wextra -Werror -pedantic)
     if(SANITIZE)
         target_compile_options(fragmentoy PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
+        target_compile_options(fragmentoy_application PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
         target_compile_options(fragmentoy_project PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
         target_compile_options(fragmentoy_git PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
-        target_link_options(fragmentoy PRIVATE -fsanitize=address,undefined)
+        target_link_options(fragmentoy_application INTERFACE -fsanitize=address,undefined)
         target_link_options(fragmentoy_project INTERFACE -fsanitize=address,undefined)
         target_link_options(fragmentoy_git INTERFACE -fsanitize=address,undefined)
-        target_compile_definitions(fragmentoy PRIVATE FRAGMENTOY_UBSAN_ENABLED)
+        target_compile_definitions(fragmentoy_application PRIVATE FRAGMENTOY_UBSAN_ENABLED)
     endif()
 elseif(SANITIZE)
     message(FATAL_ERROR "SANITIZE requires GCC or Clang")
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_application_tests tests/AutomatedApplicationTest.cpp)
+    target_compile_definitions(fragmentoy_application_tests PRIVATE FRAGMENTOY_TEST_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/projects")
+    target_link_libraries(fragmentoy_application_tests PRIVATE fragmentoy_application GTest::gtest_main)
+    add_test(NAME fragmentoy_application_tests COMMAND fragmentoy_application_tests)
+
     add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp tests/LineDiffTest.cpp
         tests/GitGutterTest.cpp src/app/GitGutter.cpp)
     target_link_libraries(fragmentoy_git_tests PRIVATE fragmentoy_git libgit2package GTest::gtest_main)
