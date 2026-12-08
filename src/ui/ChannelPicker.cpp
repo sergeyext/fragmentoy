@@ -148,8 +148,7 @@ static void drawChannelSourceTabs(
                 ImGui::EndDisabled();
             }
             ImGui::BeginDisabled(!project.cubeA);
-            if (ImGui::Selectable("Cubemap A  (1024 x 1024, 4 ch, Float16, linear)",
-                                  source == project::ChannelSource::CubeA))
+            if (ImGui::Selectable("Cubemap A", source == project::ChannelSource::CubeA))
             {
                 channel.source = project::ChannelSource::CubeA;
                 channel.assetId.clear();
