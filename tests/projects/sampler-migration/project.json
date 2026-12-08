@@ -1,0 +1,15 @@
+{
+  "format": "fragmentoy",
+  "version": 3,
+  "passes": {
+    "image": {
+      "sourceFile": "image.glsl",
+      "channels": [
+        {"type":"texture2d", "asset":{"path":"../texture2d/texture.png"}, "sampler":{"filter":"nearest", "wrap":"clamp", "flipY":false, "anisotropy":1}},
+        {"type":"texture2d", "asset":{"path":"../texture2d/texture.png"}, "sampler":{"filter":"nearest", "wrap":"clamp", "flipY":true, "anisotropy":16}},
+        {"type":"texture2d", "asset":{"path":"../texture2d/texture.png"}, "sampler":{"filter":"nearest", "wrap":"repeat", "anisotropy":8}, "flipY":false},
+        {"type":"texture2d", "asset":{"path":"../texture2d/texture.png"}, "sampler":{"filter":"nearest", "wrap":"repeat", "anisotropy":4}, "flipY":true}
+      ]
+    }
+  }
+}
