@@ -115,15 +115,6 @@ static void drawChannelSourceTabs(
     {
         if (ImGui::BeginChild("source list", ImVec2(0.0f, 0.0f)))
         {
-            if (ImGui::Selectable("None", source == Project::ChannelSource::None))
-            {
-                channel.source = Project::ChannelSource::None;
-                channel.assetId.clear();
-                channel.assetPath.clear();
-                channel.buffer = -1;
-                compilePending = true;
-                ImGui::CloseCurrentPopup();
-            }
             for (int buffer = 0; buffer < 4; ++buffer)
             {
                 ImGui::BeginDisabled(!project.buffers[buffer]);
@@ -293,6 +284,37 @@ void drawChannelCards(
         {
             bool changed = false;
             ImGui::Text("iChannel%d", i);
+            if (channel.source != Project::ChannelSource::None)
+            {
+                ImGui::SameLine();
+                const auto buttonSize = ImGui::GetTextLineHeight();
+                const auto pressed = ImGui::Button("##clear", ImVec2(buttonSize, buttonSize));
+                const auto min = ImGui::GetItemRectMin();
+                const auto max = ImGui::GetItemRectMax();
+                const auto center = ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+                const auto scale = buttonSize / 16.0f;
+                const auto point = [center, scale](const float x, const float y)
+                { return ImVec2(center.x + x * scale, center.y + y * scale); };
+                auto* icon = ImGui::GetWindowDrawList();
+                assert(icon != nullptr);
+                const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+                icon->AddLine(point(-5, -4), point(5, -4), color);
+                icon->AddLine(point(-2, -6), point(2, -6), color);
+                icon->AddRect(point(-4, -3), point(4, 5), color);
+                icon->AddLine(point(-1.5f, -1), point(-1.5f, 3), color);
+                icon->AddLine(point(1.5f, -1), point(1.5f, 3), color);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Clear channel");
+                if (pressed)
+                {
+                    channel.source = Project::ChannelSource::None;
+                    channel.assetId.clear();
+                    channel.assetPath.clear();
+                    channel.buffer = -1;
+                    changed = true;
+                    ImGui::CloseCurrentPopup();
+                }
+            }
             const auto applicable = App::samplerApplicability(channel.source);
             if (applicable.filter)
             {
