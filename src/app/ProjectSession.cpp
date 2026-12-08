@@ -81,12 +81,16 @@ static void prepareSaveAs(
     const auto defaults = project::Project {};
     auto protectedPaths = std::set<std::filesystem::path> { std::filesystem::weakly_canonical(oldPath),
                                                             std::filesystem::weakly_canonical(newPath) };
-    for (const auto id : project::sourceIds)
+    for (std::size_t i = 0; i < project::sourceCount; ++i)
+    {
+        const auto id = static_cast<project::SourceId>(i);
         if (candidate.getSource(id) != nullptr)
             protectedPaths.insert(std::filesystem::weakly_canonical(oldPath.parent_path() /
                                                                     project::utf8Path(candidate.getSourceFile(id))));
-    for (const auto id : project::sourceIds)
+    }
+    for (std::size_t i = 0; i < project::sourceCount; ++i)
     {
+        const auto id = static_cast<project::SourceId>(i);
         const auto relative = std::filesystem::path(directory.filename()) / project::utf8Path(defaults.getSourceFile(id));
         candidate.getSourceFile(id) = project::pathUtf8(relative);
         if (candidate.getSource(id) == nullptr)

@@ -310,7 +310,7 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
         auto passError = std::string{};
         const auto passSource = i == 6 ? ShaderSource::Sound : i == 4 ? ShaderSource::Image :
             i == 5 ? ShaderSource::CubeA :
-            project::bufferSourceIds[i];
+            project::bufferSourceId(i);
         std::vector<ShaderDiagnostic> passDiagnostics;
         auto* output = diagnostics != nullptr ? &passDiagnostics : nullptr;
         if (!compilePass(project.common, *pass, name, vertex.id, candidates[i], passError, passSource, output))

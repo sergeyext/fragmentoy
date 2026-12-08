@@ -28,8 +28,9 @@ Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std:
       onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
 {
     assert(codeFont != nullptr);
-    for (const auto id : project::sourceIds)
+    for (std::size_t i = 0; i < project::sourceCount; ++i)
     {
+        const auto id = static_cast<SourceId>(i);
         auto& editor = editors[sourceIndex(id)];
         auto keyMappings = editor.GetKeyMappings();
         keyMappings.deleteMapping(ImGuiMod_Alt | ImGuiKey_UpArrow);
@@ -58,8 +59,8 @@ Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std:
 
 void Workspace::resetEditors()
 {
-    for (const auto id : project::sourceIds)
-        syncEditor(id);
+    for (std::size_t i = 0; i < project::sourceCount; ++i)
+        syncEditor(static_cast<SourceId>(i));
     selected = SourceId::Image;
     requestedTab = SourceId::Image;
     sourceChanged = false;
@@ -127,8 +128,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 {
                     sourceChanged = true;
                     app::addPass(project, std::string("buffer") + char('A' + i), defaultBufferSource, defaultCubeSource);
-                    editors[sourceIndex(project::bufferSourceIds[i])].SetText(project.buffers[i]->source);
-                    requestedTab = project::bufferSourceIds[i];
+                    editors[sourceIndex(project::bufferSourceId(i))].SetText(project.buffers[i]->source);
+                    requestedTab = project::bufferSourceId(i);
                     compilePending = true;
                 }
             }
@@ -161,18 +162,18 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 continue;
             bool openTab = true;
             const auto label = std::string("Buffer ") + static_cast<char>('A' + i);
-            const auto displayLabel = tabLabel(label, project::bufferSourceIds[i]);
+            const auto displayLabel = tabLabel(label, project::bufferSourceId(i));
             if (ImGui::BeginTabItem(displayLabel.c_str(), &openTab,
-                                    requestedTab == project::bufferSourceIds[i] ? ImGuiTabItemFlags_SetSelected : 0))
+                                    requestedTab == project::bufferSourceId(i) ? ImGuiTabItemFlags_SetSelected : 0))
             {
-                selected = project::bufferSourceIds[i];
+                selected = project::bufferSourceId(i);
                 ImGui::EndTabItem();
             }
             if (!openTab)
             {
                 sourceChanged = true;
                 frame.removePass(std::string("buffer") + char('A' + i));
-                if (selected == project::bufferSourceIds[i])
+                if (selected == project::bufferSourceId(i))
                 {
                     selected = SourceId::Image;
                     requestedTab = SourceId::Image;

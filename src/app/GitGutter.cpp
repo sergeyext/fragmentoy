@@ -149,9 +149,9 @@ void GitGutter::update(const std::filesystem::path& newProjectPath, const projec
     wasFocused = focused;
     if (refresh)
         nextPoll = now + std::chrono::seconds(1);
-    for (const auto id : project::sourceIds)
+    for (std::size_t i = 0; i < project::sourceCount; ++i)
     {
-        const auto i = project::sourceIndex(id);
+        const auto id = static_cast<project::SourceId>(i);
         auto& snapshot = snapshots[i];
         const auto* text = project.getSource(id);
         const auto active = !projectPath.empty() && text != nullptr;

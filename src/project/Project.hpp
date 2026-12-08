@@ -19,22 +19,17 @@ namespace project
 }
 
 inline constexpr auto sourceCount = sourceIndex(SourceId::Count);
-inline constexpr std::array bufferSourceIds {
-    SourceId::BufferA, SourceId::BufferB, SourceId::BufferC, SourceId::BufferD
-};
-// Keep project file traversal order independent of the identifier values.
-inline constexpr std::array sourceIds {
-    SourceId::Image, SourceId::Common, SourceId::BufferA, SourceId::BufferB,
-    SourceId::BufferC, SourceId::BufferD, SourceId::CubeA, SourceId::Sound
-};
-static_assert(sourceIds.size() == sourceCount);
+// Precondition: index identifies Buffer A-D (0-3).
+[[nodiscard]] constexpr SourceId bufferSourceId(const int index)
+{
+    return static_cast<SourceId>(static_cast<int>(SourceId::BufferA) + index);
+}
 
 [[nodiscard]] constexpr int bufferIndex(const SourceId id)
 {
-    for (std::size_t i = 0; i < bufferSourceIds.size(); ++i)
-        if (bufferSourceIds[i] == id)
-            return static_cast<int>(i);
-    return -1;
+    if (id < SourceId::BufferA || id > SourceId::BufferD)
+        return -1;
+    return static_cast<int>(id) - static_cast<int>(SourceId::BufferA);
 }
 
 [[nodiscard]] constexpr const char* sourceName(const SourceId id)
@@ -56,9 +51,12 @@ static_assert(sourceIds.size() == sourceCount);
 
 [[nodiscard]] constexpr std::optional<SourceId> sourceIdForName(const std::string_view name)
 {
-    for (const auto id : sourceIds)
+    for (std::size_t i = 0; i < sourceCount; ++i)
+    {
+        const auto id = static_cast<SourceId>(i);
         if (name == sourceName(id))
             return id;
+    }
     return std::nullopt;
 }
 

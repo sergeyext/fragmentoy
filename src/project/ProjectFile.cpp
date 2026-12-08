@@ -444,8 +444,9 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
             invalid("$.passes", "expected object");
         auto sourceFiles = Project {}.sourceFiles;
         std::set<std::filesystem::path> usedPaths;
-        for (const auto id : sourceIds)
+        for (std::size_t i = 0; i < sourceCount; ++i)
         {
+            const auto id = static_cast<SourceId>(i);
             auto it = root["passes"].find(sourceName(id));
             if (it == root["passes"].end())
                 continue;
@@ -485,8 +486,9 @@ std::string serializeProjectSnapshot(const Project& project)
     try
     {
         auto root = writeProject(project);
-        for (const auto id : sourceIds)
+        for (std::size_t i = 0; i < sourceCount; ++i)
         {
+            const auto id = static_cast<SourceId>(i);
             const auto it = root["passes"].find(sourceName(id));
             if (it != root["passes"].end())
                 (*it)["sourceFile"] = project.getSourceFile(id);
@@ -511,8 +513,9 @@ void saveProject(const std::filesystem::path& path, const Project& project)
         auto stored = root;
         stored["version"] = 3;
         std::set<std::filesystem::path> usedPaths;
-        for (const auto id : sourceIds)
+        for (std::size_t i = 0; i < sourceCount; ++i)
         {
+            const auto id = static_cast<SourceId>(i);
             auto it = stored["passes"].find(sourceName(id));
             if (it == stored["passes"].end())
                 continue;
@@ -525,8 +528,9 @@ void saveProject(const std::filesystem::path& path, const Project& project)
             it->erase("source");
             (*it)["sourceFile"] = sourceFile;
         }
-        for (const auto id : sourceIds)
+        for (std::size_t i = 0; i < sourceCount; ++i)
         {
+            const auto id = static_cast<SourceId>(i);
             const auto* name = sourceName(id);
             const auto it = stored["passes"].find(name);
             if (it != stored["passes"].end())

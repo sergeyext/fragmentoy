@@ -863,9 +863,9 @@ TEST(ProjectOperationsTest, SourceIdsResolveNamesSourcesAndFiles)
         "image.glsl", "buffer-a.glsl", "buffer-b.glsl", "buffer-c.glsl", "buffer-d.glsl",
         "common.glsl", "cube-a.glsl", "sound.glsl"
     };
-    for (const auto id : project::sourceIds)
+    for (std::size_t index = 0; index < project::sourceCount; ++index)
     {
-        const auto index = project::sourceIndex(id);
+        const auto id = static_cast<project::SourceId>(index);
         EXPECT_EQ(project::sourceIdForName(names[index]), id);
         EXPECT_EQ(std::string_view(project::sourceName(id)), names[index]);
         EXPECT_EQ(project.getSourceFile(id), files[index]);
@@ -888,4 +888,20 @@ TEST(ProjectOperationsTest, SourceIdsResolveNamesSourcesAndFiles)
         EXPECT_EQ(project.buffers[i]->source, std::string("buffer") + char('A' + i));
     EXPECT_EQ(project.cubeA->source, "cubeA");
     EXPECT_EQ(project.sound->source, "sound");
+}
+
+TEST(ProjectOperationsTest, BufferSourceIdAndIndexRoundTrip)
+{
+    EXPECT_EQ(project::bufferSourceId(0), project::SourceId::BufferA);
+    EXPECT_EQ(project::bufferSourceId(1), project::SourceId::BufferB);
+    EXPECT_EQ(project::bufferSourceId(2), project::SourceId::BufferC);
+    EXPECT_EQ(project::bufferSourceId(3), project::SourceId::BufferD);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(project::bufferIndex(project::bufferSourceId(i)), i);
+
+    EXPECT_EQ(project::bufferIndex(project::SourceId::Image), -1);
+    EXPECT_EQ(project::bufferIndex(project::SourceId::Common), -1);
+    EXPECT_EQ(project::bufferIndex(project::SourceId::CubeA), -1);
+    EXPECT_EQ(project::bufferIndex(project::SourceId::Sound), -1);
+    EXPECT_EQ(project::bufferIndex(project::SourceId::Count), -1);
 }
