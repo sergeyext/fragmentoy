@@ -75,6 +75,9 @@ specifications written for agents. Fragmentoy uses C++20.
   free function in the class's `.cpp`, above all member function definitions. Keep it as a member if it needs access
   to a private static class constant or a private static member function that itself needs to remain a member.
   If a chain of helpers can all be free functions, move the whole chain out of the class.
+- Keep the scope of local variables as narrow as possible. Declare each variable
+  in the innermost scope that contains all of its uses, as close to its first use
+  as possible.
 - Declare local variables `const` unless they are reassigned or mutated. Do
   not add top-level `const` to pass-by-value parameters in function or method
   declarations; retain `const` there when it qualifies a pointer or reference.
