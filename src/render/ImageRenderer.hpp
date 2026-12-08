@@ -1,8 +1,12 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
+
+#include "audio/AudioConfig.hpp"
 
 #include "render/ImageInputs.hpp"
 #include "render/ShaderDiagnostic.hpp"
@@ -20,6 +24,13 @@ struct CapturedImage
     std::vector<unsigned char> pixels;
 };
 
+struct SoundBlock
+{
+    std::uint64_t firstSample = 0, generation = 0;
+    int frameCount = audio::framesPerBlock;
+    std::array<float, audio::framesPerBlock * audio::channelCount> samples {};
+};
+
 class ImageRenderer
 {
 public:
@@ -35,6 +46,9 @@ public:
         std::vector<ShaderDiagnostic>* diagnostics = nullptr);
     bool render(int width, int height, const ImageFrame& frame, bool advance = true);
     void restart();
+    bool submitSound(std::uint64_t firstSample, const ImageFrame& frame, std::string& error);
+    bool pollSound(SoundBlock& block, std::string& error);
+    void resetSound();
     [[nodiscard]] unsigned getTexture() const;
     [[nodiscard]] unsigned getBufferTexture(int index) const;
     bool capture(CaptureTarget target, double scale, CapturedImage& result, std::string& error);
@@ -78,8 +92,19 @@ private:
     bool createCube(Buffer& cube) const;
     bool resize(int width, int height);
     void clearBuffers();
-    void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame, int face = -1);
-    std::array<Pass, 6> passes{};
+    void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame, int face = -1,
+        unsigned soundFramebuffer = 0, int firstSample = 0);
+    struct SoundSlot
+    {
+        unsigned texture = 0, framebuffer = 0, buffer = 0;
+        void* fence = nullptr;
+        std::uint64_t firstSample = 0, generation = 0;
+        bool unusable = false;
+    };
+    std::array<SoundSlot, audio::readbackSlotCount> soundSlots {};
+    std::deque<std::size_t> soundPending;
+    std::uint64_t soundGeneration = 0;
+    std::array<Pass, 7> passes{};
     std::array<Buffer, 4> buffers{};
     Buffer cube;
     std::array<std::uint64_t, 4> bufferGenerations{};

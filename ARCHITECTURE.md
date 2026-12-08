@@ -66,7 +66,8 @@ Sound is an optional authored pass with Common and four existing channel slots, 
 It is not a channel source. Its native GLSL ES 300 entry point is `vec2 mainSound(int samp, float time)`;
 `samp` is the absolute zero-based sample index and `time` is that index divided by the sample rate. Sound uses
 the standard uniforms and the same immutable graphics-frame input snapshot; `iResolution` is the audio target
-width, height and 1. All passes share `iSampleRate`. Mouse and Keyboard support were verified by the project owner;
+width, height and 1. Reject a block if its last sample index exceeds the signed GLSL `int` limit; do not wrap it.
+All passes share `iSampleRate`. Mouse and Keyboard support were verified by the project owner;
 Sound's position in the pass order is a Fragmentoy convention, not a verified Shadertoy behavior.
 
 Make one scheduling decision per graphics frame, issuing zero or more Sound draws. Use the compile-time parameters

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <regex>
@@ -97,7 +98,7 @@ void appendShaderDiagnostics(
         if (sourceResult.ec != std::errc{} || lineResult.ec != std::errc{} || sourceLine == 0 ||
             std::regex_search(message, warning))
             continue;
-        if (sourceId == 3 && passSource == ShaderSource::CubeA)
+        if (sourceId == 3 && (passSource == ShaderSource::CubeA || passSource == ShaderSource::Sound))
         {
             // A parser may discover an unfinished authored statement at the wrapper boundary.
             // The wrapper's line is not an authored location, so identify the approximation.
@@ -144,6 +145,25 @@ static unsigned shader(unsigned type, const std::string& source, std::string& er
 
 ImageRenderer::ImageRenderer()
 {
+    while (glGetError() != GL_NO_ERROR)
+    {
+    }
+    for (auto& slot : soundSlots)
+    {
+        glGenTextures(1, &slot.texture);
+        glBindTexture(GL_TEXTURE_2D, slot.texture);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RG32F, audio::textureWidth, audio::textureHeight);
+        glGenFramebuffers(1, &slot.framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, slot.framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, slot.texture, 0);
+        glGenBuffers(1, &slot.buffer);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, slot.buffer);
+        glBufferData(GL_PIXEL_PACK_BUFFER, audio::blockBytes, nullptr, GL_STREAM_READ);
+        const auto complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        slot.unusable = glGetError() != GL_NO_ERROR || !complete || !slot.texture || !slot.framebuffer || !slot.buffer;
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glGenVertexArrays(1, &vao);
     glGenFramebuffers(1, &framebuffer);
     glGenTextures(1, &imageOutput);
@@ -166,6 +186,14 @@ ImageRenderer::ImageRenderer()
 
 ImageRenderer::~ImageRenderer()
 {
+    for (const auto& slot : soundSlots)
+    {
+        if (slot.fence)
+            glDeleteSync(static_cast<GLsync>(slot.fence));
+        glDeleteBuffers(1, &slot.buffer);
+        glDeleteFramebuffers(1, &slot.framebuffer);
+        glDeleteTextures(1, &slot.texture);
+    }
     glDeleteTextures(1, &captureTexture);
     glDeleteFramebuffers(1, &captureReadFramebuffer);
     glDeleteFramebuffers(1, &captureDrawFramebuffer);
@@ -245,12 +273,13 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
         });
     };
     if (!validInputs(project.image) || (project.cubeA && !validInputs(*project.cubeA)) ||
+        (project.sound && !validInputs(*project.sound)) ||
         std::ranges::any_of(project.buffers, [&](const auto& pass) { return pass && !validInputs(*pass); }))
     {
         error = "Invalid Cube A channel reference";
         return false;
     }
-    std::array<Pass, 6> candidates{};
+    std::array<Pass, 7> candidates{};
     struct VertexShader
     {
         unsigned id;
@@ -268,16 +297,19 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
         return false;
     }
     bool failed = false;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
     {
-        const ImagePass* pass = i == 4 ? &project.image : i == 5 ?
-            (project.cubeA ? &*project.cubeA : nullptr) : project.buffers[i] ? &*project.buffers[i] : nullptr;
+        const ImagePass* pass = i == 6 ? (project.sound ? &*project.sound : nullptr) :
+            i == 4 ? &project.image : i == 5 ? (project.cubeA ? &*project.cubeA : nullptr) :
+            project.buffers[i] ? &*project.buffers[i] : nullptr;
         if (!pass)
             continue;
-        const auto name = i == 4 ? std::string("Image") : i == 5 ? std::string("Cube A") :
+        const auto name = i == 6 ? std::string("Sound") : i == 4 ? std::string("Image") :
+            i == 5 ? std::string("Cube A") :
             std::string("Buffer ") + char('A' + i);
         auto passError = std::string{};
-        const auto passSource = i == 4 ? ShaderSource::Image : i == 5 ? ShaderSource::CubeA :
+        const auto passSource = i == 6 ? ShaderSource::Sound : i == 4 ? ShaderSource::Image :
+            i == 5 ? ShaderSource::CubeA :
             static_cast<ShaderSource>(i + 1);
         std::vector<ShaderDiagnostic> passDiagnostics;
         auto* output = diagnostics != nullptr ? &passDiagnostics : nullptr;
@@ -360,7 +392,9 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
             buffers[i] = added[i];
         }
     }
-    for (int i = 0; i < 6; ++i)
+    if (passes[6].program && !candidates[6].program)
+        resetSound();
+    for (int i = 0; i < 7; ++i)
     {
         passes[i] = std::move(candidates[i]);
     }
@@ -446,6 +480,13 @@ bool ImageRenderer::compilePass(
             faceUniform += "_";
         frag += "uniform int " + faceUniform + ";\n";
     }
+    if (passSource == ShaderSource::Sound)
+    {
+        faceUniform = "fragmentoyFirstSample";
+        while (common.find(faceUniform) != std::string::npos || source.find(faceUniform) != std::string::npos)
+            faceUniform += "_";
+        frag += "uniform int " + faceUniform + ";\n";
+    }
     frag += "#line 1 1\n" + common + "\n#line 1 2\n" + source + "\n#line 1 3\n";
     if (passSource == ShaderSource::CubeA)
         frag += "out vec4 outputColor; void main(){ vec2 uv=2.0*gl_FragCoord.xy/1024.0-1.0; "
@@ -456,6 +497,10 @@ bool ImageRenderer::compilePass(
                 "else if (" + faceUniform + "==4) d=vec3(uv.x,-uv.y,1); "
                 "else d=vec3(-uv.x,-uv.y,-1); "
                 "mainCubemap(outputColor,gl_FragCoord.xy,vec3(0),normalize(d)); }\n";
+    else if (passSource == ShaderSource::Sound)
+        frag += "out vec2 outputColor; void main(){ int samp=" + faceUniform +
+            "+int(gl_FragCoord.x)+int(gl_FragCoord.y)*" + std::to_string(audio::textureWidth) +
+            "; outputColor=mainSound(samp,float(samp)/iSampleRate); }\n";
     else
         frag += "out vec4 outputColor; void main(){ mainImage(outputColor, gl_FragCoord.xy); }\n";
     auto fs = shader(GL_FRAGMENT_SHADER, frag, error);
@@ -820,13 +865,15 @@ void ImageRenderer::clearBuffers()
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame& frame, const int face)
+void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame& frame, const int face,
+    const unsigned soundFramebuffer, const int firstSample)
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-        face < 0 ? GL_TEXTURE_2D : GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, target, 0);
-    const int width = face < 0 ? targetWidth : CubeSize;
-    const int height = face < 0 ? targetHeight : CubeSize;
+    glBindFramebuffer(GL_FRAMEBUFFER, soundFramebuffer ? soundFramebuffer : framebuffer);
+    if (!soundFramebuffer)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+            face < 0 ? GL_TEXTURE_2D : GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, target, 0);
+    const int width = soundFramebuffer ? audio::textureWidth : face < 0 ? targetWidth : CubeSize;
+    const int height = soundFramebuffer ? audio::textureHeight : face < 0 ? targetHeight : CubeSize;
     glViewport(0, 0, width, height);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
@@ -840,15 +887,15 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     glBindVertexArray(vao);
     auto loc = [&pass](const char* name) { return glGetUniformLocation(pass.program, name); };
     glUniform3f(loc("iResolution"), width, height, 1);
-    if (face >= 0)
-        glUniform1i(loc(pass.faceUniform.c_str()), face);
+    if (face >= 0 || soundFramebuffer)
+        glUniform1i(loc(pass.faceUniform.c_str()), soundFramebuffer ? firstSample : face);
     glUniform1f(loc("iTime"), frame.time);
     glUniform1f(loc("iTimeDelta"), frame.delta);
     glUniform1f(loc("iFrameRate"), frame.rate);
     glUniform1i(loc("iFrame"), frame.frame);
     glUniform4fv(loc("iMouse"), 1, frame.mouse.data());
     glUniform4fv(loc("iDate"), 1, frame.date.data());
-    glUniform1f(loc("iSampleRate"), 0);
+    glUniform1f(loc("iSampleRate"), static_cast<float>(audio::sampleRate));
     float resolutions[12]{};
     const float times[4]{};
     for (int i = 0; i < 4; ++i)
@@ -961,9 +1008,136 @@ bool ImageRenderer::render(const int width, const int height, const ImageFrame& 
     return advance;
 }
 
+bool ImageRenderer::submitSound(const std::uint64_t firstSample, const ImageFrame& frame, std::string& error)
+{
+    error.clear();
+    // GLSL ES int is signed 32-bit. Reject a block crossing its limit rather than wrap samp.
+    if (firstSample > static_cast<std::uint64_t>(std::numeric_limits<int>::max()) - (audio::framesPerBlock - 1))
+    {
+        error = "Sound sample index exceeds GLSL int range";
+        return false;
+    }
+    if (!passes[6].program)
+    {
+        error = "Sound pass is not enabled";
+        return false;
+    }
+    auto index = soundSlots.size();
+    for (std::size_t i = 0; i < soundSlots.size(); ++i)
+        if (!soundSlots[i].fence && !soundSlots[i].unusable)
+        {
+            index = i;
+            break;
+        }
+    if (index == soundSlots.size())
+    {
+        if (std::ranges::all_of(soundSlots, [](const auto& slot) { return slot.unusable; }))
+            error = "Sound readback resources unavailable";
+        return false;
+    }
+    auto& slot = soundSlots[index];
+    GLint read = 0, draw = 0, pack = 0, alignment = 0, rowLength = 0, skipPixels = 0, skipRows = 0, swap = 0;
+    GLint viewport[4] {};
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+    glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
+    glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
+    glGetIntegerv(GL_PACK_SWAP_BYTES, &swap);
+    drawPass(passes[6], slot.texture, frame, -1, slot.framebuffer, static_cast<int>(firstSample));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, slot.framebuffer);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, slot.buffer);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_PACK_SWAP_BYTES, GL_FALSE);
+    glReadPixels(0, 0, audio::textureWidth, audio::textureHeight, GL_RG, GL_FLOAT, nullptr);
+    const auto readError = glGetError();
+    if (readError == GL_NO_ERROR)
+        slot.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (readError != GL_NO_ERROR || !slot.fence)
+    {
+        error = "Sound readback submission failed";
+        // A prior error does not prove that the transfer was rejected; without a fence,
+        // this slot cannot safely be reused.
+        slot.unusable = true;
+    }
+    else
+    {
+        slot.firstSample = firstSample;
+        slot.generation = soundGeneration;
+        soundPending.emplace_back(index);
+        glFlush();
+    }
+    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+    glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
+    glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
+    glPixelStorei(GL_PACK_SWAP_BYTES, swap);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw));
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    return error.empty();
+}
+
+bool ImageRenderer::pollSound(SoundBlock& block, std::string& error)
+{
+    error.clear();
+    while (!soundPending.empty())
+    {
+        auto& slot = soundSlots[soundPending.front()];
+        const auto status = glClientWaitSync(static_cast<GLsync>(slot.fence), 0, 0);
+        if (status == GL_TIMEOUT_EXPIRED)
+            return false;
+        soundPending.pop_front();
+        glDeleteSync(static_cast<GLsync>(slot.fence));
+        slot.fence = nullptr;
+        if (status == GL_WAIT_FAILED)
+        {
+            slot.unusable = true;
+            error = "Sound readback fence failed";
+            return false;
+        }
+        if (slot.generation != soundGeneration)
+            continue;
+        GLint previous = 0;
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, slot.buffer);
+        const auto* data = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, audio::blockBytes, GL_MAP_READ_BIT);
+        if (data)
+            std::memcpy(block.samples.data(), data, audio::blockBytes);
+        const auto valid = data && glUnmapBuffer(GL_PIXEL_PACK_BUFFER) == GL_TRUE;
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(previous));
+        if (!valid)
+        {
+            error = "Sound readback map failed";
+            return false;
+        }
+        block.firstSample = slot.firstSample;
+        block.generation = slot.generation;
+        block.frameCount = audio::framesPerBlock;
+        for (auto& sample : block.samples)
+            sample = std::isfinite(sample) ? std::clamp(sample, -1.0f, 1.0f) : 0.0f;
+        return true;
+    }
+    return false;
+}
+
+void ImageRenderer::resetSound()
+{
+    ++soundGeneration;
+}
+
 void ImageRenderer::restart()
 {
     resetPending = true;
+    resetSound();
     captureValid.fill(false);
 }
 

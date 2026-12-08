@@ -1,8 +1,10 @@
-#include <cstring>
-#include <limits>
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstring>
+#include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <GL/glew.h>
@@ -1632,4 +1634,214 @@ void mainImage(out vec4 color, in vec2 p) { color = texture(iChannel0, vec3(1, 0
 void mainImage(out vec4 color, in vec2 p) { color = texelFetch(iChannel0, ivec3(0), 0); }
 )", channels, error)) << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{77, 88, 99, 255}));
+}
+
+static bool awaitSound(ImageRenderer& renderer, render::SoundBlock& block, std::string& error)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        if (renderer.pollSound(block, error))
+            return true;
+        if (!error.empty())
+            return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    error = "Timed out waiting for Sound readback";
+    return false;
+}
+
+TEST_F(ImageRendererTest, SoundPcmUsesAbsoluteSamplesAndFrameInputs)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(iSampleRate / 44100.0); }";
+    project.buffers[0].emplace().source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0.25); }";
+    project.common = "float commonValue() { return 0.125; }";
+    project.sound.emplace().source = R"(
+vec2 mainSound(int samp, float time) {
+    float keys = texelFetch(iChannel1, ivec2(65, 0), 0).r;
+    return vec2(float(samp) / 10000.0 + commonValue(), time + texture(iChannel0, vec2(0.5)).r + keys * iMouse.x);
+})";
+    project.sound->channels[0].buffer = 0;
+    project.sound->channels[1].keyboard = true;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ImageFrame frame;
+    frame.keyboard[65] = 255;
+    frame.mouse[0] = 0.125f;
+    ASSERT_TRUE(renderer.render(2, 2, frame));
+    EXPECT_NEAR(texturePixel(renderer.getTexture(), 2, 2)[0], 1.0f, 0.001f);
+    ASSERT_TRUE(renderer.submitSound(37, frame, error)) << error;
+    render::SoundBlock block;
+    ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+    EXPECT_EQ(block.firstSample, 37u);
+    EXPECT_EQ(block.frameCount, audio::framesPerBlock);
+    for (const auto i : {0, 255, 256, 1023})
+    {
+        EXPECT_NEAR(block.samples[i * 2], static_cast<float>(37 + i) / 10000.0f + 0.125f, 0.0001f);
+        EXPECT_NEAR(block.samples[i * 2 + 1], static_cast<float>(37 + i) / 44100.0f + 0.375f, 0.0001f);
+    }
+}
+
+TEST_F(ImageRendererTest, SoundReadbackRetiresInOrderAndInvalidatesReset)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+    project.sound.emplace().source =
+        "vec2 mainSound(int samp, float time) { return vec2(float(samp) / 10000.0, 2.0); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    for (int i = 0; i < audio::readbackSlotCount; ++i)
+        ASSERT_TRUE(renderer.submitSound(19 + i * audio::framesPerBlock, {}, error)) << error;
+    EXPECT_FALSE(renderer.submitSound(9999, {}, error));
+    auto replacement = project;
+    replacement.sound->source = "vec2 mainSound(int samp, float time) { return vec2(-0.25); }";
+    ASSERT_TRUE(renderer.compile(replacement, error)) << error;
+    replacement.sound->source = "vec2 mainSound(int samp, float time) { return invalid; }";
+    EXPECT_FALSE(renderer.compile(replacement, error));
+    render::SoundBlock block;
+    ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+    EXPECT_EQ(block.firstSample, 19u);
+    EXPECT_FLOAT_EQ(block.samples[1], 1.0f);
+    ASSERT_TRUE(renderer.submitSound(9000, {}, error)) << error;
+    for (int i = 1; i < audio::readbackSlotCount; ++i)
+    {
+        ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+        EXPECT_EQ(block.firstSample, 19u + i * audio::framesPerBlock);
+    }
+    ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+    EXPECT_EQ(block.firstSample, 9000u);
+    ASSERT_TRUE(renderer.submitSound(0, {}, error)) << error;
+    renderer.resetSound();
+    ASSERT_TRUE(renderer.submitSound(1, {}, error)) << error;
+    ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+    EXPECT_EQ(block.firstSample, 1u);
+    EXPECT_EQ(block.generation, 1u);
+    EXPECT_FALSE(renderer.submitSound(static_cast<std::uint64_t>(std::numeric_limits<int>::max()), {}, error));
+    EXPECT_FALSE(error.empty());
+}
+
+TEST_F(ImageRendererTest, SoundCompileFailureRetainsProgramAndDiagnostics)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+    project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.25, -0.5); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    project.sound->source = "vec2 mainSound(int samp, float time) { return missing_symbol; }";
+    std::vector<render::ShaderDiagnostic> diagnostics;
+    EXPECT_FALSE(renderer.compile(project, error, &diagnostics));
+    ASSERT_FALSE(diagnostics.empty());
+    EXPECT_EQ(diagnostics[0].source, render::ShaderSource::Sound);
+    ASSERT_TRUE(renderer.submitSound(0, {}, error)) << error;
+    render::SoundBlock block;
+    ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+    EXPECT_FLOAT_EQ(block.samples[0], 0.25f);
+    EXPECT_FLOAT_EQ(block.samples[1], -0.5f);
+    project.sound->source = "vec2 mainSound(int samp, float time) { return vec2(commonValue()); }";
+    project.common = "float commonValue() { return missing_common; }";
+    diagnostics.clear();
+    EXPECT_FALSE(renderer.compile(project, error, &diagnostics));
+    EXPECT_TRUE(std::ranges::any_of(diagnostics, [](const auto& diagnostic)
+        { return diagnostic.source == render::ShaderSource::Common; }));
+}
+
+TEST_F(ImageRendererTest, SoundSanitizesNonfiniteAndRestoresPixelPackState)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+    project.sound.emplace().source = R"(
+vec2 mainSound(int samp, float time) {
+    return samp % 2 == 0 ? vec2(uintBitsToFloat(0x7fc00000u), uintBitsToFloat(0x7f800000u)) : vec2(5.0, -5.0);
+})";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    GLuint buffer = 0, read = 0, draw = 0;
+    glGenBuffers(1, &buffer);
+    glGenFramebuffers(1, &read);
+    glGenFramebuffers(1, &draw);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+    glViewport(2, 3, 7, 9);
+    glPixelStorei(GL_PACK_ALIGNMENT, 8);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 600);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, 3);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 2);
+    glPixelStorei(GL_PACK_SWAP_BYTES, GL_TRUE);
+    ASSERT_TRUE(renderer.submitSound(0, {}, error)) << error;
+    for (const auto [name, expected] : std::array<std::pair<GLenum, GLint>, 8> {{
+        {GL_READ_FRAMEBUFFER_BINDING, static_cast<GLint>(read)},
+        {GL_DRAW_FRAMEBUFFER_BINDING, static_cast<GLint>(draw)},
+        {GL_PIXEL_PACK_BUFFER_BINDING, static_cast<GLint>(buffer)}, {GL_PACK_ALIGNMENT, 8},
+        {GL_PACK_ROW_LENGTH, 600}, {GL_PACK_SKIP_PIXELS, 3}, {GL_PACK_SKIP_ROWS, 2}, {GL_PACK_SWAP_BYTES, 1}}})
+    {
+        GLint value = 0;
+        glGetIntegerv(name, &value);
+        EXPECT_EQ(value, expected);
+    }
+    GLint viewport[4] {};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    EXPECT_EQ((std::array<int, 4>{viewport[0], viewport[1], viewport[2], viewport[3]}),
+        (std::array<int, 4>{2, 3, 7, 9}));
+    render::SoundBlock block;
+    ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+    EXPECT_FLOAT_EQ(block.samples[0], 0.0f);
+    EXPECT_FLOAT_EQ(block.samples[1], 0.0f);
+    EXPECT_FLOAT_EQ(block.samples[2], 1.0f);
+    EXPECT_FLOAT_EQ(block.samples[3], -1.0f);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteBuffers(1, &buffer);
+    glDeleteFramebuffers(1, &read);
+    glDeleteFramebuffers(1, &draw);
+}
+
+TEST_F(ImageRendererTest, SoundSamplesCurrentGeneratedCubeAndTargetResolution)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+    project.cubeA.emplace().source = R"(
+void mainCubemap(out vec4 c, vec2 p, vec3 origin, vec3 direction) { c = vec4(0.375, 0, 0, 1); }
+)";
+    project.sound.emplace().source = R"(
+vec2 mainSound(int samp, float time) {
+    return vec2(texture(iChannel0, vec3(1, 0, 0)).r, iResolution.x / 512.0 + iResolution.y / 8.0);
+})";
+    project.sound->channels[0].cubeA = true;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(2, 2, {}));
+    ASSERT_TRUE(renderer.submitSound(0, {}, error)) << error;
+    render::SoundBlock block;
+    ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+    EXPECT_NEAR(block.samples[0], 0.375f, 0.001f);
+    EXPECT_FLOAT_EQ(block.samples[1], 1.0f);
+}
+
+TEST_F(ImageRendererTest, SoundReadbackErrorDoesNotReuseUnfencedSlot)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+    project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.25); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    glBindBuffer(GL_TEXTURE_2D, 0); // Leave a GL error before a transfer that can still be queued.
+    EXPECT_FALSE(renderer.submitSound(0, {}, error));
+    EXPECT_FALSE(error.empty());
+    for (int i = 0; i < audio::readbackSlotCount - 1; ++i)
+        ASSERT_TRUE(renderer.submitSound(audio::framesPerBlock * (i + 1), {}, error)) << error;
+    EXPECT_FALSE(renderer.submitSound(6000, {}, error));
+    render::SoundBlock block;
+    for (int i = 0; i < audio::readbackSlotCount - 1; ++i)
+    {
+        ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
+        EXPECT_EQ(block.firstSample, static_cast<std::uint64_t>(audio::framesPerBlock * (i + 1)));
+    }
 }
