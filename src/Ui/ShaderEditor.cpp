@@ -317,6 +317,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         auto palette = lightTheme ? TextEditor::GetLightPalette() : TextEditor::GetDarkPalette();
         palette[static_cast<std::size_t>(TextEditor::Color::background)] =
             ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_ChildBg));
+        palette[static_cast<std::size_t>(TextEditor::Color::whitespace)] = IM_COL32(0, 0, 0, 0);
+        palette[static_cast<std::size_t>(TextEditor::Color::matchingBracketActive)] = IM_COL32(0, 0, 0, 0);
         shaderInputs.SetPalette(palette);
         ImGui::PushFont(codeFont, codeFontSize);
         const auto lineCount = !shaderInputsFoldInitialized || shaderInputs.IsLineFolded(11) ? 12.0f : 20.0f;
