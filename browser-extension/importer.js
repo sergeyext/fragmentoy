@@ -7,6 +7,7 @@ export function createImporter(api, bridge, execute, logger = console, pollMs = 
     let checking = false;
     let lastMessage = '';
     let report = () => {};
+    let lastReason = '';
     const getPending = async () => (await storage.get(key))[key];
     function stop() {
         if (timer !== null) clearInterval(timer);
@@ -22,6 +23,12 @@ export function createImporter(api, bridge, execute, logger = console, pollMs = 
         stop();
         announce(message, warning);
     }
+    function logWaiting(reason) {
+        if (reason && reason !== lastReason) {
+            lastReason = reason;
+            logger.info('[Fragmentoy Bridge]', reason);
+        }
+    }
     async function check() {
         if (checking) return;
         checking = true;
@@ -34,12 +41,15 @@ export function createImporter(api, bridge, execute, logger = console, pollMs = 
             catch { await finish('Import cancelled: new tab closed'); return; }
             // Wait locally through normal navigation, including login/challenge.
             // Do not reload pages or invoke a challenge-related API.
-            if (!['https://www.shadertoy.com/new', 'https://shadertoy.com/new'].some(url => tab.url === url || tab.url === url + '/') || tab.status === 'loading') return;
+            let url;
+            try { url = new URL(tab.url); } catch { return; }
+            if (!['https://www.shadertoy.com', 'https://shadertoy.com'].includes(url.origin)
+                || !['/new', '/new/'].includes(url.pathname) || tab.status === 'loading') return;
             let result;
             try { result = await execute(tab.id, 'import', pending); }
-            catch { return; } // Navigation may invalidate the execution context.
+            catch { logWaiting('Waiting for page script execution'); return; } // Navigation may invalidate the context.
             if ((await getPending())?.id !== pending.id) return;
-            if (result.status === 'waiting') return;
+            if (result.status === 'waiting') { logWaiting(result.reason); return; }
             if (result.status === 'success') await finish('Imported into Shadertoy');
             else await finish(result.message || 'Shadertoy import failed', true);
         } finally { checking = false; }
@@ -60,6 +70,7 @@ export function createImporter(api, bridge, execute, logger = console, pollMs = 
     async function start(tab, progress) {
         if (await getPending()) throw new Error('Another import is waiting');
         report = progress;
+        lastReason = '';
         const reply = await bridge.exchange('import_project', undefined, () => progress('Waiting for Fragmentoy…'));
         if (reply.status === 'cancelled') return 'Import cancelled';
         if (reply.status !== 'success' || !reply.project) throw new Error(reply.message || 'Fragmentoy export failed');

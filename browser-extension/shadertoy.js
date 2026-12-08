@@ -6,14 +6,16 @@ export async function pageOperation(action, payload) {
     if (location.protocol !== 'https:' || !['shadertoy.com', 'www.shadertoy.com'].includes(location.hostname)
         || location.port || !/^\/(new\/?|view\/[A-Za-z0-9]+\/?)$/.test(location.pathname)) return {status: 'waiting'};
     const toy = window.gShaderToy || window.__fragmentoyEditor;
-    if (!toy?.mEffect || !toy.mInfo || !toy.mPass?.length || (toy.mState !== undefined && toy.mState !== 1)
-        || typeof toy.Save !== 'function') return {status: 'waiting'};
+    if (!toy) return {status: 'waiting', reason: 'Shadertoy controller not found'};
+    if (!toy.mEffect || !toy.mInfo || !toy.mPass?.length || (toy.mState !== undefined && toy.mState !== 1))
+        return {status: 'waiting', reason: 'Shadertoy editor not initialized'};
+    if (typeof toy.Save !== 'function') return {status: 'waiting', reason: 'Shadertoy serializer hook not found'};
     if (action === 'ready') return {status: 'ready'};
     if (!['export', 'import'].includes(action)) return {status: 'error', message: 'Unknown page operation'};
     try {
         const importing = action === 'import';
         if (importing && (!/^\/new\/?$/.test(location.pathname) || typeof toy.Load !== 'function'))
-            return {status: 'waiting'};
+            return {status: 'waiting', reason: 'Shadertoy load hook not ready'};
         if (importing && window.__fragmentoyAppliedImport === payload.id) return {status: 'success'};
         const project = JSON.parse(JSON.stringify(importing ? payload.project : toy.Save()));
         if (!Array.isArray(project.renderpass)) throw new Error('Invalid editor snapshot');
@@ -71,13 +73,17 @@ export async function pageOperation(action, payload) {
 export function createPageAdapter(api, bridge) {
     async function execute(tabId, action, payload = null) {
         const [result] = await api.scripting.executeScript({target: {tabId}, world: 'MAIN', func: pageOperation, args: [action, payload]});
+        if (result?.error) throw new Error('Shadertoy script execution failed');
         return result?.result || {status: 'waiting'};
     }
     return {
         execute,
         async ready(tabId) {
-            try { return (await execute(tabId, 'ready')).status === 'ready'; }
-            catch { return false; }
+            try {
+                const result = await execute(tabId, 'ready');
+                if (result.reason) console.info('[Fragmentoy Bridge]', result.reason);
+                return result.status === 'ready';
+            } catch { return false; }
         },
         async exportProject(tab, progress) {
             const snapshot = await execute(tab.id, 'export');
