@@ -152,7 +152,7 @@ def main():
         assert passes["common"]["source"] == ""
         assert passes["cubeA"]["source"] == (root / "resources/default_project/cube-a.glsl").read_text()
         for name in ("bufferA", "bufferB", "bufferC", "bufferD"):
-            assert passes[name]["source"] == (root / "resources/default_buffer.glsl").read_text()
+            assert passes[name]["source"] == (root / "resources/default_project/default_buffer.glsl").read_text()
         for name in ("bufferA", "bufferB", "bufferC", "bufferD", "cubeA"):
             assert passes[name]["channels"] == [None] * 4
         channel_schema = tools["control_channel"]["inputSchema"]

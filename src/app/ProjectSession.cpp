@@ -35,7 +35,7 @@ std::string loadDefaultCubeSource(const std::filesystem::path& resources)
 
 std::string loadDefaultBufferSource(const std::filesystem::path& resources)
 {
-    const auto path = resources / "default_buffer.glsl";
+    const auto path = resources / "default_project" / "default_buffer.glsl";
     auto file = std::ifstream(path, std::ios::binary);
     if (!file)
         throw std::runtime_error("Cannot open default Buffer shader: " + path.string());

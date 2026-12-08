@@ -60,11 +60,11 @@ TEST(ProjectOperationsTest, DefaultBufferSourceIsLoadedFromResource)
 {
     const auto dir = fs::temp_directory_path() / "fragmentoy-buffer-resource-test";
     fs::remove_all(dir);
-    fs::create_directories(dir);
+    fs::create_directories(dir / "default_project");
     EXPECT_THROW(app::loadDefaultBufferSource(dir), std::runtime_error);
-    { std::ofstream(dir / "default_buffer.glsl") << "first source\n"; }
+    { std::ofstream(dir / "default_project" / "default_buffer.glsl") << "first source\n"; }
     EXPECT_EQ(app::loadDefaultBufferSource(dir), "first source\n");
-    { std::ofstream(dir / "default_buffer.glsl") << "changed source\n"; }
+    { std::ofstream(dir / "default_project" / "default_buffer.glsl") << "changed source\n"; }
     EXPECT_EQ(app::loadDefaultBufferSource(dir), "changed source\n");
     fs::remove_all(dir);
 }
