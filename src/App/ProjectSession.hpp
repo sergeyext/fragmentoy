@@ -13,7 +13,7 @@
 #include "App/ProjectOperations.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 class ProjectSession
 {
@@ -50,4 +50,4 @@ std::string loadDefaultBufferSource(const std::filesystem::path& resources);
 std::string loadDefaultCubeSource(const std::filesystem::path& resources);
 std::string loadDefaultSoundSource(const std::filesystem::path& resources);
 
-} // namespace App
+} // namespace Ftoy::App

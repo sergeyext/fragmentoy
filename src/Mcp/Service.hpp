@@ -13,7 +13,7 @@
 #include "Dispatcher.hpp"
 
 
-namespace Mcp
+namespace Ftoy::Mcp
 {
 bool parseControlPassesArguments(const mcp::protocol::Json& arguments, Command& command, std::string& error);
 bool parseControlChannelArguments(const mcp::protocol::Json& arguments, Command& command, std::string& error);
@@ -39,4 +39,4 @@ private:
     std::atomic<bool> startupFailed {false};
     std::thread worker;
 };
-} // namespace Mcp
+} // namespace Ftoy::Mcp

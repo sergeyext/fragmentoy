@@ -6,7 +6,7 @@
 #include "SoundSchedule.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 SoundPlan planSound(const std::uint64_t cursor, const std::uint64_t nextSample,
     const std::span<const SoundRange> ranges, const std::size_t queuedFrames, const std::size_t occupiedSlots)
@@ -31,4 +31,4 @@ SoundPlan planSound(const std::uint64_t cursor, const std::uint64_t nextSample,
     const auto count = std::min<std::uint64_t>({ needed, Audio::readbackSlotCount - occupied, capacity, valid });
     return { first, static_cast<std::size_t>(count) };
 }
-} // namespace App
+} // namespace Ftoy::App

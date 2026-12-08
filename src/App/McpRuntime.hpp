@@ -8,7 +8,7 @@
 #include "Mcp/Service.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 // All public operations run on the application thread.
 class McpRuntime
@@ -44,4 +44,4 @@ private:
     std::unique_ptr<Generation> generation;
     std::future<void> stopping;
 };
-} // namespace App
+} // namespace Ftoy::App

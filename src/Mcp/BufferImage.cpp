@@ -9,7 +9,7 @@
 #include "BufferImage.hpp"
 
 
-namespace Mcp
+namespace Ftoy::Mcp
 {
 bool parseBufferImageArguments(const mcp::protocol::Json& arguments, Command& command, std::string& error)
 {

@@ -10,7 +10,7 @@
 #include "ChannelAssets.hpp"
 
 
-namespace Assets
+namespace Ftoy::Assets
 {
 
 namespace fs = std::filesystem;
@@ -221,4 +221,4 @@ Render::ImageChannel decodeChannel(const ChannelAsset& asset, bool flip)
     return result;
 }
 
-} // namespace Assets
+} // namespace Ftoy::Assets

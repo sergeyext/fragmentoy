@@ -8,7 +8,7 @@
 
 #include "Render/ImageInputs.hpp"
 
-namespace Platform
+namespace Ftoy::Platform
 {
 class Keyboard
 {

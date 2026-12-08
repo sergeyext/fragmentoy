@@ -7,9 +7,9 @@
 #include "App/Application.hpp"
 #include "Project/ProjectFile.hpp"
 
-static App::AutomatedRun configuration()
+static Ftoy::App::AutomatedRun configuration()
 {
-    App::AutomatedRun run;
+    Ftoy::App::AutomatedRun run;
     run.projectPath = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / "smoke/project.json";
     run.width = 7;
     run.height = 3;
@@ -18,7 +18,7 @@ static App::AutomatedRun configuration()
     return run;
 }
 
-static void checkImage(const Render::CapturedImage& image, const int frame)
+static void checkImage(const Ftoy::Render::CapturedImage& image, const int frame)
 {
     ASSERT_EQ(image.width, 7);
     ASSERT_EQ(image.height, 3);
@@ -38,23 +38,23 @@ static void checkImage(const Render::CapturedImage& image, const int frame)
 TEST(AutomatedApplicationTest, RendersExactFramesAndResetsAcrossRuns)
 {
     auto run = configuration();
-    checkImage(App::runAutomated(run), 0);
+    checkImage(Ftoy::App::runAutomated(run), 0);
     run.frames = 3;
-    checkImage(App::runAutomated(run), 2);
-    checkImage(App::runAutomated(run), 2);
+    checkImage(Ftoy::App::runAutomated(run), 2);
+    checkImage(Ftoy::App::runAutomated(run), 2);
     run.frames = 1;
-    checkImage(App::runAutomated(run), 0);
+    checkImage(Ftoy::App::runAutomated(run), 0);
 }
 
 TEST(AutomatedApplicationTest, ReportsInvalidProjectAndShader)
 {
     auto run = configuration();
     run.projectPath = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / "missing.json";
-    EXPECT_THROW(App::runAutomated(run), std::exception);
+    EXPECT_THROW(Ftoy::App::runAutomated(run), std::exception);
     run.projectPath = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / "invalid_shader/project.json";
-    EXPECT_THROW(App::runAutomated(run), std::runtime_error);
+    EXPECT_THROW(Ftoy::App::runAutomated(run), std::runtime_error);
     run.frames = 0;
-    EXPECT_THROW(App::runAutomated(run), std::invalid_argument);
+    EXPECT_THROW(Ftoy::App::runAutomated(run), std::invalid_argument);
 }
 
 TEST(AutomatedApplicationTest, UsesFixedDateMouseKeyboardAndFrameRate)
@@ -63,7 +63,7 @@ TEST(AutomatedApplicationTest, UsesFixedDateMouseKeyboardAndFrameRate)
     run.projectPath = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / "inputs/project.json";
     run.width = 4;
     run.height = 1;
-    const auto neutral = App::runAutomated(run);
+    const auto neutral = Ftoy::App::runAutomated(run);
     ASSERT_EQ(neutral.pixels.size(), 16u);
     for (std::size_t i = 0; i < 12; ++i)
         EXPECT_EQ(neutral.pixels[i], i % 4 == 3 ? 255 : 0);
@@ -77,7 +77,7 @@ TEST(AutomatedApplicationTest, UsesFixedDateMouseKeyboardAndFrameRate)
     run.keyboard[65] = 255;
     run.keyboard[256 + 65] = 255;
     run.keyboard[512 + 65] = 255;
-    auto configured = App::runAutomated(run);
+    auto configured = Ftoy::App::runAutomated(run);
     ASSERT_EQ(configured.pixels.size(), 16u);
     for (std::size_t i = 0; i < 3; ++i)
         EXPECT_NEAR(configured.pixels[i], 128, 1);
@@ -88,7 +88,7 @@ TEST(AutomatedApplicationTest, UsesFixedDateMouseKeyboardAndFrameRate)
     EXPECT_EQ(configured.pixels[9], 255);
     EXPECT_EQ(configured.pixels[10], 255);
     run.frames = 2;
-    configured = App::runAutomated(run);
+    configured = Ftoy::App::runAutomated(run);
     EXPECT_EQ(configured.pixels[8], 255);
     EXPECT_EQ(configured.pixels[9], 0);
     EXPECT_EQ(configured.pixels[10], 255);
@@ -100,18 +100,18 @@ TEST(AutomatedApplicationTest, ConsumesSoundThroughTheFrameLifecycleWithoutADevi
     const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-sound";
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
-    auto project = Project::Project {};
+    auto project = Ftoy::Project::Project {};
     project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 0, 0, 1); }";
     project.sound.emplace().source =
         "vec2 mainSound(int samp, float time) { return vec2(float(samp) / 16384.0, 0.25); }";
-    Project::saveProject(directory / "project.json", project);
+    Ftoy::Project::saveProject(directory / "project.json", project);
     auto run = configuration();
     run.projectPath = directory / "project.json";
     run.frames = 500;
     run.audioFramesPerFrame = 1;
     auto samples = std::vector<float> {};
     run.audioSamples = &samples;
-    static_cast<void>(App::runAutomated(run));
+    static_cast<void>(Ftoy::App::runAutomated(run));
     ASSERT_GE(samples.size(), 4u);
     for (std::size_t i = 0; i < samples.size() / 2; ++i)
     {
@@ -127,12 +127,12 @@ TEST(AutomatedApplicationTest, OpeningAnotherProjectResetsSoundThroughTheFrameLi
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory / "first");
     std::filesystem::create_directories(directory / "second");
-    auto project = Project::Project {};
+    auto project = Ftoy::Project::Project {};
     project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 0, 0, 1); }";
     project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.25); }";
-    Project::saveProject(directory / "first/project.json", project);
+    Ftoy::Project::saveProject(directory / "first/project.json", project);
     project.sound->source = "vec2 mainSound(int samp, float time) { return vec2(0.75); }";
-    Project::saveProject(directory / "second/project.json", project);
+    Ftoy::Project::saveProject(directory / "second/project.json", project);
     auto run = configuration();
     run.projectPath = directory / "first/project.json";
     run.replacementProjectPath = directory / "second/project.json";
@@ -141,7 +141,7 @@ TEST(AutomatedApplicationTest, OpeningAnotherProjectResetsSoundThroughTheFrameLi
     run.audioFramesPerFrame = 1;
     auto samples = std::vector<float> {};
     run.audioSamples = &samples;
-    static_cast<void>(App::runAutomated(run));
+    static_cast<void>(Ftoy::App::runAutomated(run));
     ASSERT_FALSE(samples.empty());
     auto foundFirst = false;
     auto foundSecond = false;

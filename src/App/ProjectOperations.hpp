@@ -8,7 +8,7 @@
 
 #include "Project/Project.hpp"
 
-namespace App
+namespace Ftoy::App
 {
 class ProjectSession;
 struct ChannelSourceValue
@@ -46,4 +46,4 @@ void saveProject(ProjectSession& session, const std::filesystem::path& path = {}
 Project::SourceId setShaderSource(Project::Project& project, std::string_view pass, std::string code);
 void removeBuffer(Project::Project& project, int index);
 void removeCubeA(Project::Project& project);
-} // namespace App
+} // namespace Ftoy::App

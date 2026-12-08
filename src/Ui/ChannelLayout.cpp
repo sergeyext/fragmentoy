@@ -3,7 +3,7 @@
 #include "ChannelLayout.hpp"
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 ChannelLayout channelLayout(const float width, const float horizontalSpacing, const float verticalSpacing,
     const float textHeight)
@@ -13,4 +13,4 @@ ChannelLayout channelLayout(const float width, const float horizontalSpacing, co
     return {cardWidth, cardHeight, cardHeight + textHeight + verticalSpacing};
 }
 
-} // namespace Ui
+} // namespace Ftoy::Ui

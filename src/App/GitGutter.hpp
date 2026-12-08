@@ -17,7 +17,7 @@
 #include "Project/Project.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 
 using GitMarkers = std::array<std::vector<Git::LineChange>, Project::sourceCount>;

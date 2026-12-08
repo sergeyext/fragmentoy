@@ -13,7 +13,7 @@
 #include "AudioOutput.hpp"
 
 
-namespace Audio
+namespace Ftoy::Audio
 {
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 static_assert(std::atomic<bool>::is_always_lock_free);
@@ -237,4 +237,4 @@ void AudioOutput::consumeDeterministic(const std::span<float> output)
         throw std::invalid_argument("Invalid deterministic audio output");
     impl->consume(output.data(), static_cast<ma_uint32>(output.size() / channelCount));
 }
-} // namespace Audio
+} // namespace Ftoy::Audio

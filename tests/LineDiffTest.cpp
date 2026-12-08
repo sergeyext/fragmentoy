@@ -21,29 +21,29 @@ TEST(LineDiffTest, LogicalLineCountMatchesNormalizedDiff)
         { "\r\n\r", 2 }, { "a", 1 }, { "a\n", 1 }, { "a\r\n\r\n", 2 },
         { "\r\nhello\r\n", 2 }
     };
-    Git::GitRepository runtime;
+    Ftoy::Git::GitRepository runtime;
     for (const auto& item : cases)
     {
-        EXPECT_EQ(Git::logicalLineCount(item.text), item.lines);
-        const auto diff = Git::diffLines("", item.text);
+        EXPECT_EQ(Ftoy::Git::logicalLineCount(item.text), item.lines);
+        const auto diff = Ftoy::Git::diffLines("", item.text);
         ASSERT_TRUE(diff.success);
         if (item.lines == 0)
             EXPECT_TRUE(diff.changes.empty());
         else
-            EXPECT_EQ(diff.changes, (std::vector<Git::LineChange> {
-                { Git::LineChangeKind::Added, 0, item.lines } }));
+            EXPECT_EQ(diff.changes, (std::vector<Ftoy::Git::LineChange> {
+                { Ftoy::Git::LineChangeKind::Added, 0, item.lines } }));
     }
 }
 
 TEST(LineDiffTest, HandlesChangesAndBoundaries)
 {
-    Git::GitRepository runtime;
-    using enum Git::LineChangeKind;
+    Ftoy::Git::GitRepository runtime;
+    using enum Ftoy::Git::LineChangeKind;
     struct Case
     {
         std::string_view before;
         std::string_view after;
-        std::vector<Git::LineChange> expected;
+        std::vector<Ftoy::Git::LineChange> expected;
     };
     const std::vector<Case> cases {
         { "", "", {} },
@@ -72,7 +72,7 @@ TEST(LineDiffTest, HandlesChangesAndBoundaries)
     };
     for (const auto& item : cases)
     {
-        const auto result = Git::diffLines(item.before, item.after);
+        const auto result = Ftoy::Git::diffLines(item.before, item.after);
         ASSERT_TRUE(result.success) << item.before << " -> " << item.after;
         EXPECT_EQ(result.changes, item.expected) << item.before << " -> " << item.after;
     }
@@ -80,27 +80,27 @@ TEST(LineDiffTest, HandlesChangesAndBoundaries)
 
 TEST(LineDiffTest, RejectsBinaryWithoutPartialChanges)
 {
-    Git::GitRepository runtime;
-    const auto result = Git::diffLines(std::string_view("a\0b", 3), "text");
+    Ftoy::Git::GitRepository runtime;
+    const auto result = Ftoy::Git::diffLines(std::string_view("a\0b", 3), "text");
     EXPECT_FALSE(result.success);
     EXPECT_TRUE(result.changes.empty());
 }
 
 TEST(LineDiffTest, RepeatedLinesAreDeterministicAndLargeInputWorks)
 {
-    Git::GitRepository runtime;
-    const auto first = Git::diffLines("x\na\nx\na\nx\n", "x\na\na\nx\n");
-    const auto second = Git::diffLines("x\na\nx\na\nx\n", "x\na\na\nx\n");
+    Ftoy::Git::GitRepository runtime;
+    const auto first = Ftoy::Git::diffLines("x\na\nx\na\nx\n", "x\na\na\nx\n");
+    const auto second = Ftoy::Git::diffLines("x\na\nx\na\nx\n", "x\na\na\nx\n");
     ASSERT_TRUE(first.success);
     EXPECT_EQ(first.changes, second.changes);
     ASSERT_EQ(first.changes.size(), 1);
-    EXPECT_EQ(first.changes[0].kind, Git::LineChangeKind::Deleted);
+    EXPECT_EQ(first.changes[0].kind, Ftoy::Git::LineChangeKind::Deleted);
     EXPECT_EQ(first.changes[0].count, 1);
     std::string large;
     for (int i = 0; i < 10000; ++i)
         large += "line " + std::to_string(i) + "\n";
     const auto changed = large + "last\n";
-    const auto result = Git::diffLines(large, changed);
+    const auto result = Ftoy::Git::diffLines(large, changed);
     ASSERT_TRUE(result.success);
-    EXPECT_EQ(result.changes, (std::vector<Git::LineChange> { { Git::LineChangeKind::Added, 10000, 1 } }));
+    EXPECT_EQ(result.changes, (std::vector<Ftoy::Git::LineChange> { { Ftoy::Git::LineChangeKind::Added, 10000, 1 } }));
 }

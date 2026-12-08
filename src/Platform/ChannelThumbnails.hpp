@@ -7,7 +7,7 @@
 #include "Assets/ChannelAssets.hpp"
 
 
-namespace Platform
+namespace Ftoy::Platform
 {
 
 class ChannelThumbnails
@@ -26,4 +26,4 @@ private:
     std::vector<unsigned> textures;
 };
 
-} // namespace Platform
+} // namespace Ftoy::Platform

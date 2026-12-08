@@ -7,7 +7,7 @@
 #include "Git/LineDiff.hpp"
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 
 struct GutterRow

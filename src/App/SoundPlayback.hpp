@@ -14,7 +14,7 @@
 #include "Render/ImageRenderer.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 class SoundPlayback
 {
@@ -39,4 +39,4 @@ private:
     bool started = false;
     bool failed = false;
 };
-} // namespace App
+} // namespace Ftoy::App

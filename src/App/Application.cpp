@@ -28,7 +28,7 @@
 #include "Application.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 static bool compileProject(ProjectSession& session, Render::ImageRenderer& renderer, std::string& diagnostic,
     std::vector<Render::ShaderDiagnostic>& shaderDiagnostics)
@@ -609,4 +609,4 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         }
     }
 }
-} // namespace App
+} // namespace Ftoy::App

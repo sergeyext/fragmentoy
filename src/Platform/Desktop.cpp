@@ -21,7 +21,7 @@
 #include "Desktop.hpp"
 
 
-namespace Platform
+namespace Ftoy::Platform
 {
 static GLFWmonitor* findPreviewMonitor
 (
@@ -312,4 +312,4 @@ bool Desktop::captureFramebuffer(Render::CapturedImage& result, std::string& err
     glfwGetFramebufferSize(lifetime.window.get(), &width, &height);
     return Platform::captureFramebuffer(width, height, result, error);
 }
-} // namespace Platform
+} // namespace Ftoy::Platform

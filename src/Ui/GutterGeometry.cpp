@@ -5,7 +5,7 @@
 #include "GutterGeometry.hpp"
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 
 GutterColor gutterColor(const Git::LineChangeKind kind)

@@ -5,7 +5,7 @@
 #include "Render/ImageInputs.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 struct PreviewInput
 {
@@ -42,4 +42,4 @@ private:
     bool dragging = false;
     bool paused = false;
 };
-} // namespace App
+} // namespace Ftoy::App

@@ -14,7 +14,7 @@
 #include "ImageRenderer.hpp"
 
 
-namespace Render
+namespace Ftoy::Render
 {
 
 static constexpr int CubeSize = 1024;
@@ -1309,4 +1309,4 @@ bool ImageRenderer::capture(
     return true;
 }
 
-} // namespace Render
+} // namespace Ftoy::Render

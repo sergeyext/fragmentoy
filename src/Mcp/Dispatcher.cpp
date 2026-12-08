@@ -4,7 +4,7 @@
 
 #include "Dispatcher.hpp"
 
-namespace Mcp
+namespace Ftoy::Mcp
 {
 struct Dispatcher::Request
 {
@@ -117,4 +117,4 @@ std::size_t Dispatcher::pending() const
     std::lock_guard lock(mutex);
     return requests.size();
 }
-} // namespace Mcp
+} // namespace Ftoy::Mcp

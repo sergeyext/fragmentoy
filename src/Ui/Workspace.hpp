@@ -21,7 +21,7 @@
 #include "Ui/ChannelDrag.hpp"
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 inline constexpr float codeFontSize = 14.0f * 96.0f / 72.0f;
 
@@ -138,4 +138,4 @@ private:
     bool markersRemapped = false;
 };
 
-} // namespace Ui
+} // namespace Ftoy::Ui

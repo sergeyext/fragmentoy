@@ -12,7 +12,7 @@
 #include "Render/ImageRenderer.hpp"
 
 
-namespace Platform
+namespace Ftoy::Platform
 {
 class Desktop
 {
@@ -67,4 +67,4 @@ private:
     int windowWidth = 0;
     int windowHeight = 0;
 };
-} // namespace Platform
+} // namespace Ftoy::Platform

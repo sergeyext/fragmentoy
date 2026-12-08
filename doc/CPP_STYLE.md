@@ -8,8 +8,8 @@ specifications written for agents. Fragmentoy uses C++20.
 
 - Name all subdirectories of `src/` in PascalCase, at every level of nesting.
   Keep the names of directories outside `src/` unchanged.
-- Match C++ namespaces exactly to their directory paths relative to `src/`, including capitalization.
-  For example, `src/Ui/` uses `Ui` and `src/Ui/Widgets/` uses `Ui::Widgets`.
+- Use the root namespace `Ftoy` followed by the directory path relative to `src/`, including capitalization.
+  For example, `src/Ui/` uses `Ftoy::Ui` and `src/Ui/Widgets/` uses `Ftoy::Ui::Widgets`.
 - Treat acronyms and initialisms as ordinary words when naming directories and namespaces:
   use `Ui`, `Mcp` and `Gpu`, not `UI`, `MCP` or `GPU`.
 - Write all comments in first-party code in English.
@@ -33,7 +33,7 @@ specifications written for agents. Fragmentoy uses C++20.
   #include <cstdint>
 
 
-  namespace Project
+  namespace Ftoy::Project
   {
   enum class SourceId : uint8_t
   {

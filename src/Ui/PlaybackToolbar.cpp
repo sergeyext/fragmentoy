@@ -1,8 +1,8 @@
 
-namespace Ui
+namespace Ftoy::Ui
 {
 
 
 
 
-} // namespace Ui
+} // namespace Ftoy::Ui

@@ -9,7 +9,7 @@
 #include "LineDiff.hpp"
 
 
-namespace Git
+namespace Ftoy::Git
 {
 
 struct DiffState

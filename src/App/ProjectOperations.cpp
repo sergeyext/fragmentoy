@@ -4,7 +4,7 @@
 #include <utility>
 #include "ProjectSession.hpp"
 
-namespace App
+namespace Ftoy::App
 {
 SamplerApplicability samplerApplicability(const Project::ChannelSource source)
 {
@@ -228,4 +228,4 @@ void saveProject(ProjectSession& session, const std::filesystem::path& path, con
         throw std::runtime_error("Project path must be absolute");
     session.save(target);
 }
-} // namespace App
+} // namespace Ftoy::App

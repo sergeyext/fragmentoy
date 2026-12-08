@@ -8,7 +8,7 @@
 #include "Render/ImageInputs.hpp"
 
 
-namespace Assets
+namespace Ftoy::Assets
 {
 
 struct ChannelAsset
@@ -27,4 +27,4 @@ ChannelAsset resolveChannelAsset(
     const std::filesystem::path& projectPath);
 Render::ImageChannel decodeChannel(const ChannelAsset& asset, bool flip);
 
-} // namespace Assets
+} // namespace Ftoy::Assets

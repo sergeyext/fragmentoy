@@ -3,7 +3,7 @@
 #include <optional>
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 enum class ChannelDock
 {
@@ -20,4 +20,4 @@ struct ChannelDrag
 std::optional<ChannelDock> advanceChannelDrag(
     ChannelDrag& drag, bool started, bool mouseDown, bool cancel, std::optional<ChannelDock> target);
 
-} // namespace Ui
+} // namespace Ftoy::Ui

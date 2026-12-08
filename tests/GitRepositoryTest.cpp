@@ -81,9 +81,9 @@ TEST_F(GitRepositoryTest, ReadsHeadInsteadOfWorkingTreeOrIndex)
     write("nested/image.glsl", "staged\n");
     stage("nested/image.glsl");
     write("nested/image.glsl", "working\n");
-    Git::GitRepository reader;
+    Ftoy::Git::GitRepository reader;
     const auto baseline = reader.readBaseline(path / "nested/image.glsl");
-    EXPECT_EQ(baseline.status, Git::BaselineStatus::Committed);
+    EXPECT_EQ(baseline.status, Ftoy::Git::BaselineStatus::Committed);
     EXPECT_EQ(baseline.text, "head\n");
     EXPECT_FALSE(baseline.head.empty());
     commit();
@@ -97,7 +97,7 @@ TEST_F(GitRepositoryTest, CachedBaselineIsBoundToRepositoryPathAndHead)
     stage("first.glsl");
     stage("second.glsl");
     commit();
-    Git::GitRepository reader;
+    Ftoy::Git::GitRepository reader;
     const auto first = reader.readBaseline(path / "first.glsl");
     EXPECT_EQ(reader.readBaseline(path / "first.glsl", &first).text, "first\n");
     EXPECT_EQ(reader.readBaseline(path / "second.glsl", &first).text, "second\n");
@@ -111,17 +111,17 @@ TEST_F(GitRepositoryTest, HandlesUnbornIgnoredStagedAndEmptyFiles)
 {
     write(".gitignore", "ignored.glsl\n");
     write("ignored.glsl", "ignored");
-    Git::GitRepository reader;
-    EXPECT_EQ(reader.readBaseline(path / "new.glsl").status, Git::BaselineStatus::NewFile);
-    EXPECT_EQ(reader.readBaseline(path / "ignored.glsl").status, Git::BaselineStatus::Unavailable);
+    Ftoy::Git::GitRepository reader;
+    EXPECT_EQ(reader.readBaseline(path / "new.glsl").status, Ftoy::Git::BaselineStatus::NewFile);
+    EXPECT_EQ(reader.readBaseline(path / "ignored.glsl").status, Ftoy::Git::BaselineStatus::Unavailable);
     write("empty.glsl", "");
     stage("empty.glsl");
     commit();
     const auto empty = reader.readBaseline(path / "empty.glsl");
-    EXPECT_EQ(empty.status, Git::BaselineStatus::Committed);
+    EXPECT_EQ(empty.status, Ftoy::Git::BaselineStatus::Committed);
     EXPECT_TRUE(empty.text.empty());
     EXPECT_EQ(reader.readBaseline(path.parent_path() / "outside-no-repository.glsl").status,
-        Git::BaselineStatus::Unavailable);
+        Ftoy::Git::BaselineStatus::Unavailable);
 }
 
 TEST_F(GitRepositoryTest, StagedIgnoredPathAndRemovedIndexEntry)
@@ -129,8 +129,8 @@ TEST_F(GitRepositoryTest, StagedIgnoredPathAndRemovedIndexEntry)
     write(".gitignore", "ignored.glsl\n");
     write("ignored.glsl", "staged");
     stage("ignored.glsl");
-    Git::GitRepository reader;
-    EXPECT_EQ(reader.readBaseline(path / "ignored.glsl").status, Git::BaselineStatus::NewFile);
+    Ftoy::Git::GitRepository reader;
+    EXPECT_EQ(reader.readBaseline(path / "ignored.glsl").status, Ftoy::Git::BaselineStatus::NewFile);
     commit();
     git_index* index = nullptr;
     ASSERT_EQ(git_repository_index(&index, repository), 0);
@@ -138,7 +138,7 @@ TEST_F(GitRepositoryTest, StagedIgnoredPathAndRemovedIndexEntry)
     ASSERT_EQ(git_index_write(index), 0);
     git_index_free(index);
     const auto baseline = reader.readBaseline(path / "ignored.glsl");
-    EXPECT_EQ(baseline.status, Git::BaselineStatus::Committed);
+    EXPECT_EQ(baseline.status, Ftoy::Git::BaselineStatus::Committed);
     EXPECT_EQ(baseline.text, "staged");
 }
 
@@ -154,12 +154,12 @@ TEST_F(GitRepositoryTest, DetachedHeadUnicodeAndBinary)
     ASSERT_EQ(git_revparse_single(&head, repository, "HEAD^{commit}"), 0);
     ASSERT_EQ(git_repository_set_head_detached(repository, git_object_id(head)), 0);
     git_object_free(head);
-    Git::GitRepository reader;
+    Ftoy::Git::GitRepository reader;
     const auto value = reader.readBaseline(path / std::filesystem::path(reinterpret_cast<const char8_t*>(unicodeName.c_str())));
-    EXPECT_EQ(value.status, Git::BaselineStatus::Committed);
+    EXPECT_EQ(value.status, Ftoy::Git::BaselineStatus::Committed);
     EXPECT_EQ(value.text, "unicode\n");
-    EXPECT_EQ(reader.readBaseline(path / "binary.glsl").status, Git::BaselineStatus::Unavailable);
-    EXPECT_EQ(reader.readBaseline(path / "nested").status, Git::BaselineStatus::Unavailable);
+    EXPECT_EQ(reader.readBaseline(path / "binary.glsl").status, Ftoy::Git::BaselineStatus::Unavailable);
+    EXPECT_EQ(reader.readBaseline(path / "nested").status, Ftoy::Git::BaselineStatus::Unavailable);
 }
 
 TEST_F(GitRepositoryTest, RejectsSymlinkEscapingWorktree)
@@ -173,8 +173,8 @@ TEST_F(GitRepositoryTest, RejectsSymlinkEscapingWorktree)
         std::filesystem::remove_all(outside);
         GTEST_SKIP() << "Directory symlinks unavailable: " << error.message();
     }
-    Git::GitRepository reader;
-    EXPECT_EQ(reader.readBaseline(path / "escape" / "image.glsl").status, Git::BaselineStatus::Unavailable);
+    Ftoy::Git::GitRepository reader;
+    EXPECT_EQ(reader.readBaseline(path / "escape" / "image.glsl").status, Ftoy::Git::BaselineStatus::Unavailable);
     std::filesystem::remove_all(outside);
 }
 
@@ -199,9 +199,9 @@ TEST_F(GitRepositoryTest, LinkedWorktreeAndRepositoryStateRemainUnchanged)
     const auto indexPath = std::filesystem::path(git_repository_path(linkedRepository)) / "index";
     std::ifstream beforeIndex(indexPath, std::ios::binary);
     const std::string indexBefore((std::istreambuf_iterator<char>(beforeIndex)), {});
-    Git::GitRepository reader;
+    Ftoy::Git::GitRepository reader;
     const auto baseline = reader.readBaseline(linked / "image.glsl");
-    EXPECT_EQ(baseline.status, Git::BaselineStatus::Committed);
+    EXPECT_EQ(baseline.status, Ftoy::Git::BaselineStatus::Committed);
     EXPECT_EQ(baseline.text, "committed\n");
     git_object* after = nullptr;
     ASSERT_EQ(git_revparse_single(&after, linkedRepository, "HEAD^{commit}"), 0);
@@ -219,8 +219,8 @@ TEST_F(GitRepositoryTest, RejectsPathsBelowCommittedFiles)
     write("file", "data");
     stage("file");
     commit();
-    Git::GitRepository reader;
-    EXPECT_NE(reader.readBaseline(path / "file" / "child.glsl").status, Git::BaselineStatus::NewFile);
+    Ftoy::Git::GitRepository reader;
+    EXPECT_NE(reader.readBaseline(path / "file" / "child.glsl").status, Ftoy::Git::BaselineStatus::NewFile);
 }
 
 TEST_F(GitRepositoryTest, MissingHeadObjectIsAnErrorRatherThanUnborn)
@@ -228,8 +228,8 @@ TEST_F(GitRepositoryTest, MissingHeadObjectIsAnErrorRatherThanUnborn)
     std::ofstream(path / ".git/HEAD") << "ref: refs/heads/missing-object\n";
     std::ofstream(path / ".git/refs/heads/missing-object")
         << "1111111111111111111111111111111111111111\n";
-    Git::GitRepository reader;
-    EXPECT_EQ(reader.readBaseline(path / "image.glsl").status, Git::BaselineStatus::Error);
+    Ftoy::Git::GitRepository reader;
+    EXPECT_EQ(reader.readBaseline(path / "image.glsl").status, Ftoy::Git::BaselineStatus::Error);
 }
 
 TEST_F(GitRepositoryTest, FindsNestedRepositoryThroughInternalDirectorySymlink)
@@ -251,8 +251,8 @@ TEST_F(GitRepositoryTest, FindsNestedRepositoryThroughInternalDirectorySymlink)
     std::filesystem::create_directory_symlink("nested", path / "alias", error);
     if (error)
         GTEST_SKIP() << "Directory symlinks unavailable: " << error.message();
-    Git::GitRepository reader;
+    Ftoy::Git::GitRepository reader;
     const auto baseline = reader.readBaseline(path / "alias" / "image.glsl");
-    EXPECT_EQ(baseline.status, Git::BaselineStatus::Committed);
+    EXPECT_EQ(baseline.status, Ftoy::Git::BaselineStatus::Committed);
     EXPECT_EQ(baseline.text, "nested baseline\n");
 }

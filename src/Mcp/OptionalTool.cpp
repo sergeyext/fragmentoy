@@ -1,7 +1,7 @@
 #include "OptionalTool.hpp"
 
 
-namespace Mcp
+namespace Ftoy::Mcp
 {
 std::uint64_t OptionalTool::snapshot() const
 {

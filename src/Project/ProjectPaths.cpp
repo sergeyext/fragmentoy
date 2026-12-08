@@ -5,7 +5,7 @@
 #include "ProjectPaths.hpp"
 
 
-namespace Project
+namespace Ftoy::Project
 {
 std::filesystem::path utf8Path(const std::string& value)
 {
@@ -46,4 +46,4 @@ void rebasePaths(Project& project, const std::filesystem::path& oldPath, const s
         rebase(*project.sound);
 }
 
-} // namespace Project
+} // namespace Ftoy::Project

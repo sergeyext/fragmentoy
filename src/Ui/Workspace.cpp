@@ -12,7 +12,7 @@
 #include <imgui_stdlib.h>
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 
 static std::array<int, 2> drawPreview(const ImVec2 size, const WorkspaceFrame& frame)
@@ -457,4 +457,4 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
 }
 
 
-} // namespace Ui
+} // namespace Ftoy::Ui

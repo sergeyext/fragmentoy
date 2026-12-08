@@ -7,7 +7,7 @@ using integration::ProjectTest;
 
 TEST_F(ProjectTest, TextureChannelsMatchIndependentGolden)
 {
-    App::AutomatedRun run;
+    Ftoy::App::AutomatedRun run;
     run.width = 8;
     run.height = 4;
     run.frames = 2;

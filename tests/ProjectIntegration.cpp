@@ -66,7 +66,7 @@ void clearArtifacts()
     }
 }
 
-Image runProject(const std::filesystem::path& relativePath, App::AutomatedRun configuration)
+Image runProject(const std::filesystem::path& relativePath, Ftoy::App::AutomatedRun configuration)
 {
     if (relativePath.empty() || relativePath.is_absolute())
         throw std::invalid_argument("Test project path must be relative to tests/projects");
@@ -75,7 +75,7 @@ Image runProject(const std::filesystem::path& relativePath, App::AutomatedRun co
         if (part == "..")
             throw std::invalid_argument("Test project path escapes tests/projects");
     configuration.projectPath = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / normalized;
-    return App::runAutomated(configuration);
+    return Ftoy::App::runAutomated(configuration);
 }
 
 Image loadPng(const std::filesystem::path& path)
@@ -232,7 +232,7 @@ static std::string writeImage(const std::filesystem::path& path, const Image& im
 }
 
 ::testing::AssertionResult compareProjectImage(
-    const App::AutomatedRun& configuration, const Image& actual, const Image& expected, const int tolerance)
+    const Ftoy::App::AutomatedRun& configuration, const Image& actual, const Image& expected, const int tolerance)
 {
     const auto comparison = compareImages(actual, expected, tolerance);
     if (comparison.matches)

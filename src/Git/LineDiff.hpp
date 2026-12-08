@@ -5,7 +5,7 @@
 #include <vector>
 
 
-namespace Git
+namespace Ftoy::Git
 {
 
 enum class LineChangeKind

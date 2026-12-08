@@ -44,8 +44,8 @@ The executable and in-process automated runs link the same application code. Aut
 explicit preview pixel dimensions, deterministic clock and input snapshots, and a frame limit at the platform boundary.
 They use the same project session, compilation and frame execution as the desktop preview, then capture the Image pass.
 
-C++ namespaces follow the PascalCase paths under `src/`, including capitalization. For example,
-`src/Render/ImageRenderer.cpp` implements `Render::ImageRenderer`.
+C++ namespaces use the root `Ftoy` followed by the PascalCase paths under `src/`, including capitalization. For example,
+`src/Render/ImageRenderer.cpp` implements `Ftoy::Render::ImageRenderer`.
 
 ## Shader and frame contract
 

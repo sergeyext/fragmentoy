@@ -6,7 +6,7 @@
 #include <span>
 
 
-namespace Audio
+namespace Ftoy::Audio
 {
 // Main-thread producer and controls; the device callback is the sole consumer.
 class AudioOutput
@@ -36,4 +36,4 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl;
 };
-} // namespace Audio
+} // namespace Ftoy::Audio

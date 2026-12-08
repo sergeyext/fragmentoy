@@ -14,7 +14,7 @@
 #include "Service.hpp"
 
 
-namespace Mcp
+namespace Ftoy::Mcp
 {
 
 using namespace mcp;
@@ -528,4 +528,4 @@ void Service::stop()
         worker.join();
     }
 }
-} // namespace Mcp
+} // namespace Ftoy::Mcp

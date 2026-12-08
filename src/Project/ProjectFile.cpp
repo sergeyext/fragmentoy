@@ -16,7 +16,7 @@
 #include "ProjectFile.hpp"
 
 
-namespace Project
+namespace Ftoy::Project
 {
 using Json = nlohmann::json;
 
@@ -549,4 +549,4 @@ void saveProject(const std::filesystem::path& path, const Project& project)
     }
 }
 
-} // namespace Project
+} // namespace Ftoy::Project

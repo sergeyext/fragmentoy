@@ -5,7 +5,7 @@
 #include <span>
 
 
-namespace App
+namespace Ftoy::App
 {
 struct SoundRange
 {
@@ -21,4 +21,4 @@ struct SoundPlan
 
 [[nodiscard]] SoundPlan planSound(std::uint64_t cursor, std::uint64_t nextSample,
     std::span<const SoundRange> ranges, std::size_t queuedFrames, std::size_t occupiedSlots);
-} // namespace App
+} // namespace Ftoy::App

@@ -6,7 +6,7 @@
 #include "Playback.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 Playback::Playback(const double now)
     : previous(now)
@@ -117,4 +117,4 @@ const bool& Playback::getPaused() const
 {
     return paused;
 }
-} // namespace App
+} // namespace Ftoy::App

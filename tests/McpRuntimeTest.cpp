@@ -44,13 +44,13 @@ static std::string initialize(const int port)
 
 TEST(McpRuntimeTest, DisabledByDefaultAndRejectsEmptyToken)
 {
-    App::McpRuntime runtime(8765, "", false);
-    EXPECT_EQ(runtime.getStatus(), App::McpRuntime::Status::Disabled);
+    Ftoy::App::McpRuntime runtime(8765, "", false);
+    EXPECT_EQ(runtime.getStatus(), Ftoy::App::McpRuntime::Status::Disabled);
     runtime.start();
-    EXPECT_EQ(runtime.getStatus(), App::McpRuntime::Status::Failed);
+    EXPECT_EQ(runtime.getStatus(), Ftoy::App::McpRuntime::Status::Failed);
     EXPECT_FALSE(runtime.getError().empty());
     runtime.stop();
-    EXPECT_EQ(runtime.getStatus(), App::McpRuntime::Status::Disabled);
+    EXPECT_EQ(runtime.getStatus(), Ftoy::App::McpRuntime::Status::Disabled);
 }
 
 TEST(McpRuntimeTest, RestartsWithFreshAuthenticatedSessionsAndCancelsBothQueues)
@@ -63,7 +63,7 @@ TEST(McpRuntimeTest, RestartsWithFreshAuthenticatedSessionsAndCancelsBothQueues)
     reserve.wait_until_ready();
     reserve.stop();
     reservedListener.join();
-    App::McpRuntime runtime(port, "test-token", true);
+    Ftoy::App::McpRuntime runtime(port, "test-token", true);
     runtime.start();
     runtime.start();
     std::string first;
@@ -86,7 +86,7 @@ TEST(McpRuntimeTest, RestartsWithFreshAuthenticatedSessionsAndCancelsBothQueues)
     ASSERT_TRUE(waitFor([&] { return runtime.getDispatcher()->pending() == 2; }));
     runtime.stop();
     runtime.stop();
-    EXPECT_EQ(runtime.getStatus(), App::McpRuntime::Status::Stopping);
+    EXPECT_EQ(runtime.getStatus(), Ftoy::App::McpRuntime::Status::Stopping);
     ASSERT_EQ(normal.wait_for(1s), std::future_status::ready);
     ASSERT_EQ(capture.wait_for(1s), std::future_status::ready);
     for (auto* future : {&normal, &capture})
@@ -117,10 +117,10 @@ TEST(McpRuntimeTest, RestartsWithFreshAuthenticatedSessionsAndCancelsBothQueues)
     ASSERT_TRUE(waitFor([&] { runtime.update(); second = initialize(port); return !second.empty(); }));
     EXPECT_FALSE(second.empty());
     auto executed = 0;
-    runtime.getDispatcher()->drain([&](Mcp::Command) { ++executed; return Mcp::DispatchResult{}; });
-    runtime.getDispatcher()->drainCaptures([&](Mcp::Command) { ++executed; return Mcp::DispatchResult{}; });
+    runtime.getDispatcher()->drain([&](Ftoy::Mcp::Command) { ++executed; return Ftoy::Mcp::DispatchResult{}; });
+    runtime.getDispatcher()->drainCaptures([&](Ftoy::Mcp::Command) { ++executed; return Ftoy::Mcp::DispatchResult{}; });
     EXPECT_EQ(executed, 0);
-    EXPECT_EQ(runtime.getStatus(), App::McpRuntime::Status::Enabled);
+    EXPECT_EQ(runtime.getStatus(), Ftoy::App::McpRuntime::Status::Enabled);
     for (int i = 0; i < 5; ++i)
     {
         runtime.stop();
@@ -142,7 +142,7 @@ TEST(McpRuntimeTest, SlowHttpClientDoesNotBlockStopOrRestart)
     reserve.stop();
     listener.join();
 
-    auto runtime = std::make_unique<App::McpRuntime>(port, "test-token", false);
+    auto runtime = std::make_unique<Ftoy::App::McpRuntime>(port, "test-token", false);
     runtime->start();
     ASSERT_TRUE(waitFor([&] { return !initialize(port).empty(); }));
     const auto socketFd = socket(AF_INET, SOCK_STREAM, 0);
@@ -168,7 +168,7 @@ TEST(McpRuntimeTest, SlowHttpClientDoesNotBlockStopOrRestart)
     runtime.reset();
     const auto exitElapsed = std::chrono::steady_clock::now() - exitBefore;
     EXPECT_LT(exitElapsed, 3s);
-    App::McpRuntime restarted(port, "test-token", false);
+    Ftoy::App::McpRuntime restarted(port, "test-token", false);
     restarted.start();
     const auto connectedAgain = waitFor([&] { return !initialize(port).empty(); });
     close(socketFd);
@@ -186,7 +186,7 @@ TEST(McpRuntimeTest, ImmediateStopAndRestartDoesNotHang)
     reserve.wait_until_ready();
     reserve.stop();
     listener.join();
-    App::McpRuntime runtime(port, "test-token", false);
+    Ftoy::App::McpRuntime runtime(port, "test-token", false);
     for (int i = 0; i < 10; ++i)
     {
         runtime.start();
@@ -208,15 +208,15 @@ TEST(McpRuntimeTest, OccupiedPortFailsAndCanBeRetried)
     ASSERT_GT(port, 0);
     std::thread listener([&] { occupied.listen_after_bind(); });
     occupied.wait_until_ready();
-    App::McpRuntime runtime(port, "test-token", false);
+    Ftoy::App::McpRuntime runtime(port, "test-token", false);
     runtime.start();
-    const auto failed = waitFor([&] { return runtime.getStatus() == App::McpRuntime::Status::Failed; });
+    const auto failed = waitFor([&] { return runtime.getStatus() == Ftoy::App::McpRuntime::Status::Failed; });
     occupied.stop();
     listener.join();
     ASSERT_TRUE(failed);
     runtime.start();
     ASSERT_TRUE(waitFor([&] { runtime.update(); return !initialize(port).empty(); }));
-    EXPECT_EQ(runtime.getStatus(), App::McpRuntime::Status::Enabled);
+    EXPECT_EQ(runtime.getStatus(), Ftoy::App::McpRuntime::Status::Enabled);
 }
 
 TEST(McpRuntimeTest, SecurityAndCapturePreferenceSurviveRepeatedGenerations)
@@ -229,7 +229,7 @@ TEST(McpRuntimeTest, SecurityAndCapturePreferenceSurviveRepeatedGenerations)
     reserve.stop();
     listener.join();
 
-    App::McpRuntime runtime(port, "test-token", false);
+    Ftoy::App::McpRuntime runtime(port, "test-token", false);
     constexpr auto list = R"({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}})";
     constexpr auto capture = R"({"jsonrpc":"2.0","id":3,"method":"tools/call",)"
         R"("params":{"name":"get_app_image","arguments":{}}})";
@@ -284,7 +284,7 @@ TEST(McpRuntimeTest, SecurityAndCapturePreferenceSurviveRepeatedGenerations)
         ASSERT_TRUE(response);
         EXPECT_NE(response->body.find("get_app_image"), std::string::npos);
         runtime.stop();
-        ASSERT_TRUE(waitFor([&] { runtime.update(); return runtime.getStatus() == App::McpRuntime::Status::Disabled; }));
+        ASSERT_TRUE(waitFor([&] { runtime.update(); return runtime.getStatus() == Ftoy::App::McpRuntime::Status::Disabled; }));
         response = client.Post("/mcp", base, list, "application/json");
         EXPECT_FALSE(response);
     }
@@ -300,7 +300,7 @@ TEST(McpRuntimeTest, ActiveEventStreamClosesOnStopAndPortCanBeReused)
     reserve.stop();
     listener.join();
 
-    App::McpRuntime runtime(port, "test-token", false);
+    Ftoy::App::McpRuntime runtime(port, "test-token", false);
     runtime.start();
     std::string session;
     ASSERT_TRUE(waitFor([&] { session = initialize(port); return !session.empty(); }));

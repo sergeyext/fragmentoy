@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace Project
+namespace Ftoy::Project
 {
 enum class SourceId : uint8_t
 {

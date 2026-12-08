@@ -8,7 +8,7 @@
 #include "Render/ImageRenderer.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 void runApplication(const char* projectPath, bool mcpEnabled, int mcpPort, const std::string& mcpToken);
 
@@ -31,4 +31,4 @@ struct AutomatedRun
 };
 
 Render::CapturedImage runAutomated(const AutomatedRun& configuration);
-} // namespace App
+} // namespace Ftoy::App

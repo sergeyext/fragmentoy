@@ -1,7 +1,7 @@
 #include "ChannelDrag.hpp"
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 std::optional<ChannelDock> advanceChannelDrag(
     ChannelDrag& drag, const bool started, const bool mouseDown, const bool cancel,
@@ -25,4 +25,4 @@ std::optional<ChannelDock> advanceChannelDrag(
     return std::nullopt;
 }
 
-} // namespace Ui
+} // namespace Ftoy::Ui

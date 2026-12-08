@@ -19,7 +19,7 @@
 #include "ProjectSession.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 static std::string loadDefaultSource(const std::filesystem::path& path, const std::string& name)
 {
@@ -329,4 +329,4 @@ Render::ImageProject ProjectSession::prepareRenderProject() const
     return rendered;
 }
 
-} // namespace App
+} // namespace Ftoy::App

@@ -7,7 +7,7 @@
 #include "SoundPlayback.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 SoundPlayback::SoundPlayback(const bool deterministic) : deterministic(deterministic)
 {
@@ -167,4 +167,4 @@ std::size_t SoundPlayback::getQueuedFrames() const
 {
     return output ? output->getQueuedFrames() : 0;
 }
-} // namespace App
+} // namespace Ftoy::App

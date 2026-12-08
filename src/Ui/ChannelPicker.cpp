@@ -12,7 +12,7 @@
 #include "ChannelPicker.hpp"
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 static void drawChannelAssets(
     Project::ProjectChannel& channel,
@@ -359,4 +359,4 @@ void drawChannelCards(
 }
 
 
-} // namespace Ui
+} // namespace Ftoy::Ui

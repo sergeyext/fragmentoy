@@ -9,7 +9,7 @@
 #include "GitRepository.hpp"
 
 
-namespace Git
+namespace Ftoy::Git
 {
 
 template<typename T, void (*Release)(T*)>

@@ -9,7 +9,7 @@
 #include "Workspace.hpp"
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 void drawChannelCards(
     std::array<Project::ProjectChannel, 4>& channels,
@@ -19,4 +19,4 @@ void drawChannelCards(
     ImVec2 size
 );
 
-} // namespace Ui
+} // namespace Ftoy::Ui

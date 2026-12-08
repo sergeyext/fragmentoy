@@ -7,7 +7,7 @@
 #include <vector>
 
 
-namespace Render
+namespace Ftoy::Render
 {
 
 inline constexpr int KeyboardWidth = 256;
@@ -69,4 +69,4 @@ struct ImageFrame
     std::array<std::uint8_t, KeyboardWidth * KeyboardRows> keyboard{};
 };
 
-} // namespace Render
+} // namespace Ftoy::Render

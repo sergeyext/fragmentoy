@@ -15,7 +15,7 @@
 #include "ApplicationSettings.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 std::filesystem::path settingsPath(const std::filesystem::path& configHome, const std::filesystem::path& home)
 {

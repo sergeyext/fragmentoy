@@ -9,7 +9,7 @@
 #include "FramebufferCapture.hpp"
 
 
-namespace Platform
+namespace Ftoy::Platform
 {
 bool captureFramebuffer(const int width, const int height, Render::CapturedImage& result, std::string& error)
 {
@@ -82,4 +82,4 @@ bool captureFramebuffer(const int width, const int height, Render::CapturedImage
     result = {width, height, std::move(pixels)};
     return true;
 }
-} // namespace Platform
+} // namespace Ftoy::Platform

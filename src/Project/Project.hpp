@@ -10,7 +10,7 @@
 #include "ChannelSource.h"
 #include "SourceId.h"
 
-namespace Project
+namespace Ftoy::Project
 {
 
 [[nodiscard]] constexpr std::size_t sourceIndex(const SourceId id)
@@ -156,4 +156,4 @@ struct Project
     [[nodiscard]] bool operator==(const Project&) const = default;
 };
 
-} // namespace Project
+} // namespace Ftoy::Project

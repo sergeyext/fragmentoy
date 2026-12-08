@@ -19,16 +19,16 @@
 
 TEST(McpServiceTest, RequiresNonemptyToken)
 {
-    Mcp::Dispatcher dispatcher;
-    EXPECT_THROW(Mcp::Service(8765, "", dispatcher), std::invalid_argument);
+    Ftoy::Mcp::Dispatcher dispatcher;
+    EXPECT_THROW(Ftoy::Mcp::Service(8765, "", dispatcher), std::invalid_argument);
 }
 
 TEST(McpServiceTest, ImmediateShutdownDoesNotHang)
 {
     for (int i = 0; i < 20; ++i)
     {
-        Mcp::Dispatcher dispatcher;
-        Mcp::Service service(18767, "test-token", dispatcher);
+        Ftoy::Mcp::Dispatcher dispatcher;
+        Ftoy::Mcp::Service service(18767, "test-token", dispatcher);
     }
 }
 
@@ -41,8 +41,8 @@ TEST(McpServiceTest, ReportsFailureWhenPortIsOccupied)
     std::thread listener([&] { occupied.listen_after_bind(); });
     occupied.wait_until_ready();
     {
-        Mcp::Dispatcher dispatcher;
-        Mcp::Service service(port, "test-token", dispatcher);
+        Ftoy::Mcp::Dispatcher dispatcher;
+        Ftoy::Mcp::Service service(port, "test-token", dispatcher);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         while (!service.hasStartupFailed() && std::chrono::steady_clock::now() < deadline)
             std::this_thread::yield();
@@ -55,34 +55,34 @@ TEST(McpServiceTest, ReportsFailureWhenPortIsOccupied)
 
 TEST(McpServiceTest, ValidatesCaptureArguments)
 {
-    auto command = Mcp::Command(Mcp::Command::Type::GetBufferImage);
+    auto command = Ftoy::Mcp::Command(Ftoy::Mcp::Command::Type::GetBufferImage);
     std::string error;
-    EXPECT_TRUE(Mcp::parseBufferImageArguments({{"buffer", "bufferD"}}, command, error));
-    EXPECT_EQ(command.target, Render::CaptureTarget::BufferD);
+    EXPECT_TRUE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "bufferD"}}, command, error));
+    EXPECT_EQ(command.target, Ftoy::Render::CaptureTarget::BufferD);
     EXPECT_EQ(command.scale, 1.0);
-    EXPECT_FALSE(Mcp::parseBufferImageArguments({{"buffer", "cubeA"}}, command, error));
-    EXPECT_FALSE(Mcp::parseBufferImageArguments({{"buffer", "sound"}}, command, error));
+    EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "cubeA"}}, command, error));
+    EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "sound"}}, command, error));
     EXPECT_NE(error.find("Cube A"), std::string::npos);
-    for (const auto& arguments : std::vector<Mcp::protocol::Json> {
-             Mcp::protocol::Json::object(), {{"buffer", "unknown"}}, {{"buffer", "image"}, {"extra", 1}},
+    for (const auto& arguments : std::vector<mcp::protocol::Json> {
+             mcp::protocol::Json::object(), {{"buffer", "unknown"}}, {{"buffer", "image"}, {"extra", 1}},
              {{"buffer", "image"}, {"scale", 0}}, {{"buffer", "image"}, {"scale", -1}},
              {{"buffer", "image"}, {"scale", 1.1}}, {{"buffer", "image"}, {"scale", nullptr}},
              {{"buffer", "image"}, {"scale", true}}, {{"buffer", "image"}, {"scale", "0.5"}},
              {{"buffer", "image"}, {"scale", std::numeric_limits<double>::infinity()}}})
     {
-        command = Mcp::Command(Mcp::Command::Type::GetBufferImage);
-        EXPECT_FALSE(Mcp::parseBufferImageArguments(arguments, command, error)) << arguments;
+        command = Ftoy::Mcp::Command(Ftoy::Mcp::Command::Type::GetBufferImage);
+        EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments(arguments, command, error)) << arguments;
     }
-    EXPECT_TRUE(Mcp::parseBufferImageArguments({{"buffer", "image"}, {"scale", 0.25}}, command, error));
+    EXPECT_TRUE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "image"}, {"scale", 0.25}}, command, error));
     EXPECT_DOUBLE_EQ(command.scale, 0.25);
 }
 
 TEST(McpServiceTest, EncodesAsymmetricRgbaAsPng)
 {
-    const Render::CapturedImage image {2, 2, {255, 0, 0, 255, 0, 255, 0, 255,
+    const Ftoy::Render::CapturedImage image {2, 2, {255, 0, 0, 255, 0, 255, 0, 255,
                                              0, 0, 255, 255, 255, 255, 255, 255}};
     std::string encoded, error;
-    ASSERT_TRUE(Mcp::encodeBufferImage(image, encoded, error)) << error;
+    ASSERT_TRUE(Ftoy::Mcp::encodeBufferImage(image, encoded, error)) << error;
     constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::vector<unsigned char> bytes;
     unsigned accumulator = 0;
@@ -107,12 +107,12 @@ TEST(McpServiceTest, EncodesAsymmetricRgbaAsPng)
     EXPECT_EQ(height, 2);
     EXPECT_TRUE(std::equal(image.pixels.begin(), image.pixels.end(), pixels));
     stbi_image_free(pixels);
-    EXPECT_FALSE(Mcp::encodeBufferImage({2, 2, {}}, encoded, error));
+    EXPECT_FALSE(Ftoy::Mcp::encodeBufferImage({2, 2, {}}, encoded, error));
 }
 
 TEST(McpServiceTest, OptionalAvailabilityInvalidatesQueuedRequestsAcrossTransitions)
 {
-    Mcp::OptionalTool policy;
+    Ftoy::Mcp::OptionalTool policy;
     EXPECT_FALSE(policy.enabled());
     EXPECT_FALSE(policy.accepts(policy.snapshot()));
     EXPECT_TRUE(policy.setEnabled(true));
@@ -136,13 +136,13 @@ TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
     temporaryServer.wait_until_ready();
     temporaryServer.stop();
     listener.join();
-    Mcp::Dispatcher dispatcher;
-    Mcp::Service service(port, "test-token", dispatcher,
-        [](const Mcp::server::ToolContext&, const std::function<bool()>& cancelled)
-            -> Mcp::core::Result<Mcp::protocol::ToolResult>
+    Ftoy::Mcp::Dispatcher dispatcher;
+    Ftoy::Mcp::Service service(port, "test-token", dispatcher,
+        [](const mcp::server::ToolContext&, const std::function<bool()>& cancelled)
+            -> mcp::core::Result<mcp::protocol::ToolResult>
         {
-            return cancelled() ? Mcp::protocol::ToolResult::error_text("disabled") :
-                Mcp::protocol::ToolResult::text("stub");
+            return cancelled() ? mcp::protocol::ToolResult::error_text("disabled") :
+                mcp::protocol::ToolResult::text("stub");
         });
     httplib::Client client("127.0.0.1", port);
     client.set_connection_timeout(1, 0);
@@ -158,7 +158,7 @@ TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
             const auto response = client.Post("/mcp", base, body, "application/json");
             if (response && response->status == 200)
             {
-                const auto body = Mcp::protocol::Json::parse(response->body);
+                const auto body = mcp::protocol::Json::parse(response->body);
                 EXPECT_FALSE(body["result"]["capabilities"]["tools"].value("listChanged", false));
                 return response->get_header_value("Mcp-Session-Id");
             }
@@ -196,7 +196,7 @@ TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
     service.setAppImageEnabled(true);
     response = call(list);
     ASSERT_TRUE(response);
-    const auto tools = Mcp::protocol::Json::parse(response->body)["result"]["tools"];
+    const auto tools = mcp::protocol::Json::parse(response->body)["result"]["tools"];
     const auto control = std::find_if(tools.begin(), tools.end(), [](const auto& tool)
         { return tool["name"] == "control_passes"; });
     ASSERT_NE(control, tools.end());
@@ -208,7 +208,7 @@ TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
         { return tool["name"] == "control_channel"; });
     ASSERT_NE(channel, tools.end());
     EXPECT_EQ((*channel)["inputSchema"]["properties"]["action"]["default"], "get");
-    EXPECT_EQ((*channel)["inputSchema"]["required"], (Mcp::protocol::Json::array({"pass", "channel"})));
+    EXPECT_EQ((*channel)["inputSchema"]["required"], (mcp::protocol::Json::array({"pass", "channel"})));
     EXPECT_EQ((*channel)["inputSchema"]["additionalProperties"], false);
     EXPECT_EQ(std::count_if(tools.begin(), tools.end(), [](const auto& tool)
         { return tool["name"] == "get_app_image"; }), 1);
@@ -231,14 +231,14 @@ TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
 
 TEST(McpServiceTest, DisableRejectsQueuedRequestBeforeExecution)
 {
-    Mcp::OptionalTool policy;
+    Ftoy::Mcp::OptionalTool policy;
     policy.setEnabled(true);
     const auto accepted = policy.snapshot();
-    Mcp::Dispatcher dispatcher;
-    Mcp::DispatchResult result;
+    Ftoy::Mcp::Dispatcher dispatcher;
+    Ftoy::Mcp::DispatchResult result;
     std::thread caller([&]
     {
-        result = dispatcher.submit(Mcp::Command(Mcp::Command::Type::Status), std::chrono::seconds(2),
+        result = dispatcher.submit(Ftoy::Mcp::Command(Ftoy::Mcp::Command::Type::Status), std::chrono::seconds(2),
             [&] { return !policy.accepts(accepted); });
     });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
@@ -248,10 +248,10 @@ TEST(McpServiceTest, DisableRejectsQueuedRequestBeforeExecution)
     policy.setEnabled(false);
     policy.setEnabled(true);
     bool executed = false;
-    dispatcher.drain([&](Mcp::Command)
+    dispatcher.drain([&](Ftoy::Mcp::Command)
     {
         executed = true;
-        return Mcp::DispatchResult{};
+        return Ftoy::Mcp::DispatchResult{};
     });
     caller.join();
     EXPECT_TRUE(queued);
@@ -261,57 +261,57 @@ TEST(McpServiceTest, DisableRejectsQueuedRequestBeforeExecution)
 
 TEST(McpServiceTest, EncodesAnImageLargerThanTheFormer64MiBLimit)
 {
-    Render::CapturedImage image;
+    Ftoy::Render::CapturedImage image;
     image.width = 4096;
     image.height = 4097;
     image.pixels.resize(static_cast<std::size_t>(image.width) * image.height * 4, 255);
     std::string encoded, error;
-    EXPECT_TRUE(Mcp::encodeBufferImage(image, encoded, error)) << error;
+    EXPECT_TRUE(Ftoy::Mcp::encodeBufferImage(image, encoded, error)) << error;
     EXPECT_FALSE(encoded.empty());
 }
 
 TEST(McpServiceTest, ValidatesControlPassesArguments)
 {
-    auto command = Mcp::Command(Mcp::Command::Type::ControlPasses);
+    auto command = Ftoy::Mcp::Command(Ftoy::Mcp::Command::Type::ControlPasses);
     std::string error;
-    EXPECT_TRUE(Mcp::parseControlPassesArguments(Mcp::protocol::Json::object(), command, error));
-    EXPECT_EQ(command.passAction, Mcp::Command::PassAction::List);
-    EXPECT_TRUE(Mcp::parseControlPassesArguments({{"action", "add"}, {"pass", "cubeA"}}, command, error));
-    EXPECT_EQ(command.passAction, Mcp::Command::PassAction::Add);
+    EXPECT_TRUE(Ftoy::Mcp::parseControlPassesArguments(mcp::protocol::Json::object(), command, error));
+    EXPECT_EQ(command.passAction, Ftoy::Mcp::Command::PassAction::List);
+    EXPECT_TRUE(Ftoy::Mcp::parseControlPassesArguments({{"action", "add"}, {"pass", "cubeA"}}, command, error));
+    EXPECT_EQ(command.passAction, Ftoy::Mcp::Command::PassAction::Add);
     EXPECT_EQ(command.pass, "cubeA");
-    EXPECT_TRUE(Mcp::parseControlPassesArguments({{"action", "add"}, {"pass", "sound"}}, command, error));
+    EXPECT_TRUE(Ftoy::Mcp::parseControlPassesArguments({{"action", "add"}, {"pass", "sound"}}, command, error));
     EXPECT_EQ(command.pass, "sound");
-    for (const auto& args : std::vector<Mcp::protocol::Json> {
+    for (const auto& args : std::vector<mcp::protocol::Json> {
              nullptr, {{"action", nullptr}}, {{"action", "List"}}, {{"action", "list"}, {"pass", "image"}},
              {{"pass", "image"}}, {{"action", "add"}}, {{"action", "remove"}, {"pass", nullptr}},
              {{"action", "remove"}, {"pass", "CubeA"}}, {{"extra", 1}},
              {{"action", "add"}, {"pass", "common"}, {"extra", 1}} })
-        EXPECT_FALSE(Mcp::parseControlPassesArguments(args, command, error)) << args;
+        EXPECT_FALSE(Ftoy::Mcp::parseControlPassesArguments(args, command, error)) << args;
 }
 
 TEST(McpServiceTest, ValidatesControlChannelArguments)
 {
-    auto command = Mcp::Command(Mcp::Command::Type::ControlChannel);
+    auto command = Ftoy::Mcp::Command(Ftoy::Mcp::Command::Type::ControlChannel);
     std::string error;
-    EXPECT_TRUE(Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0}}, command, error));
-    EXPECT_EQ(command.channelAction, Mcp::Command::ChannelAction::Get);
-    EXPECT_TRUE(Mcp::parseControlChannelArguments({{"pass", "cubeA"}, {"channel", 3}, {"action", "set"},
+    EXPECT_TRUE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0}}, command, error));
+    EXPECT_EQ(command.channelAction, Ftoy::Mcp::Command::ChannelAction::Get);
+    EXPECT_TRUE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "cubeA"}, {"channel", 3}, {"action", "set"},
         {"source", {{"type", "buffer"}, {"buffer", "A"}}},
         {"sampler", {{"repeat", false}, {"filter", "nearest"}, {"anisotropy", 16}}}}, command, error));
-    EXPECT_TRUE(Mcp::parseControlChannelArguments({{"pass", "sound"}, {"channel", 3}, {"action", "set"},
+    EXPECT_TRUE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "sound"}, {"channel", 3}, {"action", "set"},
         {"source", {{"type", "keyboard"}}}}, command, error));
-    EXPECT_FALSE(Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0}, {"action", "set"},
+    EXPECT_FALSE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0}, {"action", "set"},
         {"source", {{"type", "sound"}}}}, command, error));
-    for (const auto& args : std::vector<Mcp::protocol::Json> {
+    for (const auto& args : std::vector<mcp::protocol::Json> {
         nullptr, {{"pass", "common"}, {"channel", 0}}, {{"pass", "image"}, {"channel", true}},
         {{"pass", "image"}, {"channel", 1.5}}, {{"pass", "image"}, {"channel", 4}},
         {{"pass", "image"}, {"channel", 0}, {"action", "set"}},
-        {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"sampler", Mcp::protocol::Json::object()}},
+        {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"sampler", mcp::protocol::Json::object()}},
         {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"sampler", {{"flipY", false}}}},
         {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"sampler", {{"anisotropy", true}}}},
         {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"source", {{"type", "buffer"}, {"buffer", "a"}}}},
         {{"pass", "image"}, {"channel", 0}, {"source", {{"type", "none"}}}},
         {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"source", {{"type", "texture2d"},
             {"asset", {{"id", "a"}, {"path", "b"}}}}}} })
-        EXPECT_FALSE(Mcp::parseControlChannelArguments(args, command, error)) << args;
+        EXPECT_FALSE(Ftoy::Mcp::parseControlChannelArguments(args, command, error)) << args;
 }

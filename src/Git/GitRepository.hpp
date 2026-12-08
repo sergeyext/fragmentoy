@@ -4,7 +4,7 @@
 #include <string>
 
 
-namespace Git
+namespace Ftoy::Git
 {
 
 enum class BaselineStatus

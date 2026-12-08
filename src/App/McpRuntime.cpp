@@ -6,7 +6,7 @@
 #include "McpRuntime.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 McpRuntime::McpRuntime(const int port, std::string token, const bool appImageEnabled) :
     port(port), token(std::move(token)), appImageEnabled(appImageEnabled)
@@ -93,4 +93,4 @@ Mcp::Dispatcher* McpRuntime::getDispatcher() const
 {
     return generation ? &generation->dispatcher : nullptr;
 }
-} // namespace App
+} // namespace Ftoy::App

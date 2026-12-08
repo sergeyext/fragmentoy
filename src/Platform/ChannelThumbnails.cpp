@@ -9,7 +9,7 @@
 #include "ChannelThumbnails.hpp"
 
 
-namespace Platform
+namespace Ftoy::Platform
 {
 
 ChannelThumbnails::~ChannelThumbnails()
@@ -98,4 +98,4 @@ unsigned ChannelThumbnails::getTexture(const std::size_t index) const
     return textures[index];
 }
 
-} // namespace Platform
+} // namespace Ftoy::Platform

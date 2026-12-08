@@ -3,7 +3,7 @@
 #include <cstddef>
 
 
-namespace Audio
+namespace Ftoy::Audio
 {
 static constexpr int sampleRate = 44100;
 static constexpr int channelCount = 2;
@@ -18,4 +18,4 @@ static constexpr std::size_t blockBytes = framesPerBlock * channelCount * sizeof
 static_assert(framesPerBlock % textureWidth == 0);
 static_assert(targetQueuedFrames <= queueCapacityFrames);
 static_assert(framesPerBlock <= queueCapacityFrames);
-} // namespace Audio
+} // namespace Ftoy::Audio

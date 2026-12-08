@@ -15,7 +15,7 @@
 #include "Workspace.hpp"
 
 
-namespace Ui
+namespace Ftoy::Ui
 {
 using Project::SourceId;
 using Project::sourceIndex;
@@ -412,4 +412,4 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     ImGui::EndChild();
 }
 
-} // namespace Ui
+} // namespace Ftoy::Ui

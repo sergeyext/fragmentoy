@@ -7,10 +7,10 @@
 #include "Project.hpp"
 
 
-namespace Project
+namespace Ftoy::Project
 {
 Project loadProject(const std::filesystem::path& path, std::vector<std::string>& warnings);
 std::string serializeProjectSnapshot(const Project& project);
 void saveProject(const std::filesystem::path& path, const Project& project);
 
-} // namespace Project
+} // namespace Ftoy::Project

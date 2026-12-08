@@ -12,7 +12,7 @@
 #include "GitGutter.hpp"
 
 
-namespace App
+namespace Ftoy::App
 {
 
 static void remapMarkers(std::vector<Git::LineChange>& markers, const std::string_view before,

@@ -4,7 +4,7 @@
 #include <cstdint>
 
 
-namespace Mcp
+namespace Ftoy::Mcp
 {
 class OptionalTool
 {

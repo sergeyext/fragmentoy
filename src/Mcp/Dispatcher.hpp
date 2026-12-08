@@ -14,7 +14,7 @@
 #include "App/ProjectOperations.hpp"
 #include "Render/ImageRenderer.hpp"
 
-namespace Mcp
+namespace Ftoy::Mcp
 {
 struct Command
 {
@@ -94,4 +94,4 @@ private:
     std::size_t capacity;
     bool stopping = false;
 };
-} // namespace Mcp
+} // namespace Ftoy::Mcp

@@ -13,7 +13,7 @@
 #include "Render/ShaderDiagnostic.hpp"
 
 
-namespace Render
+namespace Ftoy::Render
 {
 
 enum class CaptureTarget { Image, BufferA, BufferB, BufferC, BufferD };
@@ -121,4 +121,4 @@ private:
     bool resetPending = false, imageDirty = true;
 };
 
-} // namespace Render
+} // namespace Ftoy::Render

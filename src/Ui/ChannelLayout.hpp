@@ -1,6 +1,6 @@
 #pragma once
 
-namespace Ui
+namespace Ftoy::Ui
 {
 struct ChannelLayout
 {
@@ -11,4 +11,4 @@ struct ChannelLayout
 
 ChannelLayout channelLayout(float width, float horizontalSpacing, float verticalSpacing, float textHeight);
 
-} // namespace Ui
+} // namespace Ftoy::Ui

@@ -7,7 +7,7 @@
 #include "Project/Project.hpp"
 
 
-namespace Render
+namespace Ftoy::Render
 {
 using ShaderSource = Project::SourceId;
 
@@ -25,4 +25,4 @@ void appendShaderDiagnostics(
     const std::string& common,
     const std::string& pass,
     std::vector<ShaderDiagnostic>& diagnostics);
-} // namespace Render
+} // namespace Ftoy::Render
