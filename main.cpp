@@ -1,9 +1,10 @@
-#include <charconv>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <stdexcept>
-#include <string_view>
+#include <string>
+
+#include <cxxopts.hpp>
 
 #include "App/Application.hpp"
 
@@ -12,30 +13,23 @@ int main(int argc, char* argv[])
 {
     try
     {
-        bool enabled = false;
-        int port = 8765;
-        const char* projectPath = nullptr;
-        for (int i = 1; i < argc; ++i)
-        {
-            const std::string_view argument(argv[i]);
-            if (argument == "--mcp")
-                enabled = true;
-            else if (argument == "--mcp-port")
-            {
-                if (++i == argc)
-                    throw std::invalid_argument("--mcp-port requires a port number");
-                const std::string_view value(argv[i]);
-                const auto parsed = std::from_chars(value.data(), value.data() + value.size(), port);
-                if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || port < 1 || port > 65535)
-                    throw std::invalid_argument("Invalid MCP port");
-            }
-            else if (argument.starts_with("--") || projectPath != nullptr)
-                throw std::invalid_argument("Unknown or repeated argument: " + std::string(argument));
-            else
-                projectPath = argv[i];
-        }
-        const char* token = std::getenv("FRAGMENTOY_MCP_TOKEN");
-        Ftoy::App::runApplication(projectPath, enabled, port, token == nullptr ? "" : token);
+        auto options = cxxopts::Options("fragmentoy");
+        options.add_options()
+            ("mcp", "Enable the MCP server")
+            ("mcp-port", "MCP server port", cxxopts::value<int>()->default_value("8765"))
+            ("project", "Project path", cxxopts::value<std::string>());
+        options.parse_positional({"project"});
+        const auto arguments = options.parse(argc, argv);
+        if (!arguments.unmatched().empty())
+            throw std::invalid_argument("Unknown or repeated argument: " + arguments.unmatched().front());
+        const auto port = arguments["mcp-port"].as<int>();
+        if (port < 1 || port > 65535)
+            throw std::invalid_argument("Invalid MCP port");
+        const auto projectPath = arguments.count("project") != 0
+            ? arguments["project"].as<std::string>() : std::string();
+        const auto* token = std::getenv("FRAGMENTOY_MCP_TOKEN");
+        Ftoy::App::runApplication(arguments.count("project") != 0 ? projectPath.c_str() : nullptr,
+            arguments["mcp"].as<bool>(), port, token == nullptr ? "" : token);
     }
     catch (const std::exception& error)
     {

@@ -218,6 +218,7 @@ endif()
 
 add_executable(fragmentoy main.cpp)
 target_link_libraries(fragmentoy PRIVATE fragmentoy_application)
+target_include_directories(fragmentoy PRIVATE third_party/cxxopts)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
     target_compile_options(fragmentoy PRIVATE -Wall -Wextra -Werror -pedantic)
