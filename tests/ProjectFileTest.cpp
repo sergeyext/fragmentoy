@@ -318,6 +318,7 @@ TEST_F(ProjectFileTest, CubePassRoundTripsAndRejectsInvalidReferences)
     project.cubeA.emplace();
     project.cubeA->source = "cube shader";
     project.cubeA->channels[0].source = Ftoy::Project::ChannelSource::CubeA;
+    project.cubeA->channels[0].sampler.anisotropy = 16;
     project.image.channels[1].source = Ftoy::Project::ChannelSource::CubeA;
     project.image.channels[1].sampler.anisotropy = 8;
     project.buffers[0].emplace();

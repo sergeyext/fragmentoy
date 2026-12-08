@@ -907,12 +907,14 @@ TEST_F(ImageRendererTest, CubeFeedbackPreservesHistoryAndTransactionalCompiles)
     project.cubeA.emplace();
     project.cubeA->channels[0].cubeA = true;
     project.cubeA->channels[0].filter = ImageChannel::Filter::Mipmap;
+    project.cubeA->channels[0].anisotropy = 16;
     project.cubeA->source = R"(
 void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) {
     c = vec4(textureLod(iChannel0, -d, 2.0).r + 0.125, 0, 0, 1);
 })";
     project.image.channels[0].cubeA = true;
     project.image.channels[0].filter = ImageChannel::Filter::Mipmap;
+    project.image.channels[0].anisotropy = 8;
     project.image.source = "void mainImage(out vec4 c,in vec2 p){c=textureLod(iChannel0,vec3(1,0,0),2.0);}";
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     EXPECT_NEAR(pixel(renderer)[0], 32, 1);
@@ -1082,7 +1084,7 @@ TEST_F(ImageRendererTest, CubeBindingsHaveIndependentSamplerState)
     }
     project.image.channels[0].filter = ImageChannel::Filter::Nearest;
     project.image.channels[1].filter = ImageChannel::Filter::Mipmap;
-    project.image.channels[1].anisotropy = 8;
+    project.image.channels[1].anisotropy = 64; // Exercise hardware clamping even when the limit is 16.
     auto& staticCube = project.image.channels[2];
     staticCube.kind = Ftoy::Render::StaticMediaKind::Cubemap;
     staticCube.width = staticCube.height = 1;
@@ -1114,8 +1116,10 @@ TEST_F(ImageRendererTest, CubeBindingsHaveIndependentSamplerState)
     {
         GLfloat maximum = 0, value = 0;
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maximum);
+        glGetSamplerParameterfv(samplers[0], GL_TEXTURE_MAX_ANISOTROPY, &value);
+        EXPECT_FLOAT_EQ(value, 1.0f);
         glGetSamplerParameterfv(samplers[1], GL_TEXTURE_MAX_ANISOTROPY, &value);
-        EXPECT_FLOAT_EQ(value, std::min(maximum, 8.0f));
+        EXPECT_FLOAT_EQ(value, std::min(maximum, 64.0f));
     }
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }

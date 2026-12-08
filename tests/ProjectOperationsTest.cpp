@@ -533,7 +533,9 @@ TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
     project.cubeA.emplace();
     project.cubeA->source = "unsaved cube";
     project.cubeA->channels[0].source = Ftoy::Project::ChannelSource::CubeA;
+    project.cubeA->channels[0].sampler.anisotropy = 16;
     project.image.channels[2].source = Ftoy::Project::ChannelSource::CubeA;
+    project.image.channels[2].sampler.anisotropy = 8;
     project.getSourceFile(Ftoy::Project::SourceId::CubeA) = "custom/cube-a.glsl";
     json = mcp::protocol::Json::parse(Ftoy::Project::serializeProjectSnapshot(project));
     EXPECT_EQ(json["version"], 2);
@@ -541,7 +543,17 @@ TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
     EXPECT_EQ(json["passes"]["cubeA"]["sourceFile"], "custom/cube-a.glsl");
     EXPECT_EQ(json["passes"]["cubeA"]["channels"].size(), 4u);
     EXPECT_EQ(json["passes"]["cubeA"]["channels"][0]["type"], "cubeA");
+    EXPECT_EQ(json["passes"]["cubeA"]["channels"][0]["sampler"]["anisotropy"], 16);
     EXPECT_EQ(json["passes"]["image"]["channels"][2]["type"], "cubeA");
+    EXPECT_EQ(json["passes"]["image"]["channels"][2]["sampler"]["anisotropy"], 8);
+}
+
+TEST(ProjectOperationsTest, CubeSamplerApplicabilityMatchesChannelPickerControls)
+{
+    const auto applicable = Ftoy::App::samplerApplicability(Ftoy::Project::ChannelSource::CubeA);
+    EXPECT_TRUE(applicable.filter);
+    EXPECT_FALSE(applicable.repeat);
+    EXPECT_TRUE(applicable.anisotropy);
 }
 
 TEST(ProjectOperationsTest, SnapshotShowsPlannedAndSavedSourcePaths)

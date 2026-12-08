@@ -61,8 +61,8 @@ TEST(McpServiceTest, ValidatesCaptureArguments)
     EXPECT_EQ(command.target, Ftoy::Render::CaptureTarget::BufferD);
     EXPECT_EQ(command.scale, 1.0);
     EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "cubeA"}}, command, error));
-    EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "sound"}}, command, error));
     EXPECT_NE(error.find("Cube A"), std::string::npos);
+    EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "sound"}}, command, error));
     for (const auto& arguments : std::vector<mcp::protocol::Json> {
              mcp::protocol::Json::object(), {{"buffer", "unknown"}}, {{"buffer", "image"}, {"extra", 1}},
              {{"buffer", "image"}, {"scale", 0}}, {{"buffer", "image"}, {"scale", -1}},
