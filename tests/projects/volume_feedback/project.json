@@ -1,0 +1,11 @@
+{
+ "format":"fragmentoy", "version":3, "passes":{
+  "bufferA":{"sourceFile":"a.glsl","channels":[{"type":"volumeA"},null,null,null]},
+  "bufferB":{"sourceFile":"b.glsl","channels":[{"type":"buffer","buffer":"A"},{"type":"volumeA"},null,null]},
+  "bufferC":{"sourceFile":"c.glsl","channels":[{"type":"buffer","buffer":"B"},{"type":"volumeA"},null,null]},
+  "bufferD":{"sourceFile":"d.glsl","channels":[{"type":"buffer","buffer":"C"},{"type":"volumeA"},null,null]},
+  "cubeA":{"sourceFile":"cube.glsl","channels":[{"type":"buffer","buffer":"D"},{"type":"volumeA"},null,null]},
+  "volumeA":{"sourceFile":"volume.glsl","channels":[{"type":"volumeA"},{"type":"buffer","buffer":"D"},{"type":"cubeA"},null]},
+  "image":{"sourceFile":"image.glsl","channels":[{"type":"volumeA"},{"type":"buffer","buffer":"A"},{"type":"buffer","buffer":"D"},{"type":"cubeA"}]}
+ }
+}

@@ -171,11 +171,75 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
         }
         if (const auto compiled = lifecycle.beginFrame(); compiled && !*compiled)
             throw std::runtime_error("Shader compilation failed: " + diagnostic);
+        const auto now = i * configuration.delta;
+        const auto* action = static_cast<std::size_t>(i) < configuration.frameActions.size() ?
+            &configuration.frameActions[i] : nullptr;
+        if (action != nullptr)
+        {
+            if (action->edit)
+                action->edit(session);
+            if (action->reload)
+            {
+                if (session.getPath().empty())
+                    throw std::runtime_error("Cannot reload a project without a path");
+                session.open(session.getPath());
+                lifecycle.resetForProject(now);
+                if (const auto compiled = lifecycle.beginFrame(); compiled && !*compiled)
+                    throw std::runtime_error("Shader compilation failed: " + diagnostic);
+            }
+            if (action->compile)
+            {
+                const auto compiled = lifecycle.compile();
+                if (compiled == action->expectCompileFailure)
+                    throw std::runtime_error("Unexpected shader compilation result: " + diagnostic);
+                if (!compiled)
+                    diagnostic.clear();
+            }
+            if (action->width < 0 || action->height < 0 || (action->width == 0) != (action->height == 0))
+                throw std::invalid_argument("Automated viewport dimensions must both be positive or both omitted");
+            if (action->width > 0)
+            {
+                input.width = action->width;
+                input.height = action->height;
+            }
+            if (action->restart)
+            {
+                playback.restart(now);
+                lifecycle.resetSound();
+                renderer->restart();
+            }
+            if (action->togglePause)
+            {
+                playback.togglePause(now);
+                lifecycle.setPaused(playback.getPaused());
+            }
+            if (action->resumeOneFrame)
+            {
+                if (!playback.getPaused())
+                    throw std::invalid_argument("Automated single-frame resume requires paused playback");
+                playback.togglePause(now);
+                lifecycle.setPaused(false);
+            }
+        }
         desktop.requireNoGraphicsError();
-        if (!lifecycle.render(input, i * configuration.delta, keyboard, configuration.date))
+        const auto advanced = lifecycle.render(input, now, keyboard, configuration.date);
+        if (action != nullptr && action->resumeOneFrame)
+        {
+            playback.togglePause(now);
+            lifecycle.setPaused(true);
+        }
+        if (!advanced && !playback.getPaused())
             throw std::runtime_error("Shader frame could not be completed");
         if (!diagnostic.empty())
             throw std::runtime_error("Sound playback failed: " + diagnostic);
+        if (configuration.frameImages != nullptr)
+        {
+            auto image = Render::CapturedImage {};
+            auto error = std::string {};
+            if (!renderer->capture(Render::CaptureTarget::Image, 1.0, image, error))
+                throw std::runtime_error("Image capture failed: " + error);
+            configuration.frameImages->emplace_back(std::move(image));
+        }
         if (configuration.audioSamples && configuration.audioFramesPerFrame > 0)
         {
             const auto requestedFrames = i == configuration.audioUnderrunAtFrame ? configuration.audioUnderrunFrames :

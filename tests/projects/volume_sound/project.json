@@ -1,0 +1,7 @@
+{
+ "format":"fragmentoy", "version":3, "passes":{
+  "volumeA":{"sourceFile":"volume.glsl","channels":[null,null,null,null]},
+  "sound":{"sourceFile":"sound.glsl","channels":[{"type":"volumeA"},null,null,null]},
+  "image":{"sourceFile":"image.glsl","channels":[null,null,null,null]}
+ }
+}

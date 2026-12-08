@@ -128,3 +128,138 @@ TEST_F(ProjectTest, PlaybackUniformsUseFirstFrameConventionAndFixedDelta)
         EXPECT_TRUE(integration::compareProjectImage(run, actual, timingReference(frames - 1, run.delta), 1));
     }
 }
+
+static integration::Image volumeAnalyticReference()
+{
+    integration::Image expected {8, 1, {}};
+    for (int i = 0; i < expected.width; ++i)
+        expected.pixels.insert(expected.pixels.end(), {255, 0, 0, 255});
+    return expected;
+}
+
+static integration::Image volumeFeedbackReference(const int frames)
+{
+    double low = 0.0, high = 0.0;
+    double a = 0.0, d = 0.0, cube = 0.0;
+    for (int frame = 0; frame < frames; ++frame)
+    {
+        a = low + 1.0 / 32.0;
+        d = a + 1.5 * low + 3.0 / 32.0;
+        cube = d + low;
+        const auto nextLow = (high + d + cube) / 8.0 + 1.0 / 64.0;
+        const auto nextHigh = (low + d + cube) / 8.0 + 2.0 / 64.0;
+        low = nextLow;
+        high = nextHigh;
+    }
+    integration::Image expected {5, 1, {}};
+    for (const auto value : {low, high, a, d, cube})
+        expected.pixels.insert(expected.pixels.end(), {component(value), 0, 0, 255});
+    return expected;
+}
+
+TEST_F(ProjectTest, GeneratedVolumeAnalyticValuesAndSampling)
+{
+    auto run = Ftoy::App::AutomatedRun {};
+    run.width = 8;
+    run.height = 1;
+    for (const auto frames : {1, 3})
+    {
+        run.frames = frames;
+        const auto actual = integration::runProject("volume_analytic/project.json", run);
+        EXPECT_TRUE(integration::compareProjectImage(run, actual, volumeAnalyticReference(), 0));
+    }
+}
+
+TEST_F(ProjectTest, GeneratedVolumeFeedbackAndPassOrder)
+{
+    auto run = Ftoy::App::AutomatedRun {};
+    run.width = 5;
+    run.height = 1;
+    for (const auto frames : {1, 2, 3, 4})
+    {
+        run.frames = frames;
+        const auto actual = integration::runProject("volume_feedback/project.json", run);
+        // Cube A uses half precision; permit one RGBA8 step for its rounding.
+        EXPECT_TRUE(integration::compareProjectImage(run, actual, volumeFeedbackReference(frames), 1));
+    }
+}
+
+TEST_F(ProjectTest, GeneratedVolumeLifecyclePreservesOrResetsHistory)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-volume-integration-lifecycle";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    auto images = std::vector<integration::Image> {};
+    auto originalSource = std::string {};
+    auto run = Ftoy::App::AutomatedRun {};
+    run.width = 5;
+    run.height = 1;
+    run.frames = 8;
+    run.frameImages = &images;
+    run.frameActions.resize(run.frames);
+    run.frameActions[1].togglePause = true;
+    run.frameActions[2].resumeOneFrame = true;
+    run.frameActions[3].edit = [&](Ftoy::App::ProjectSession& session)
+    {
+        auto& volume = session.getProject().volumeA;
+        ASSERT_TRUE(volume);
+        originalSource = volume->source;
+        volume->source += "\ninvalid syntax";
+    };
+    run.frameActions[3].compile = true;
+    run.frameActions[3].expectCompileFailure = true;
+    run.frameActions[3].resumeOneFrame = true;
+    run.frameActions[4].edit = [&](Ftoy::App::ProjectSession& session)
+    {
+        auto& volume = session.getProject().volumeA;
+        ASSERT_TRUE(volume);
+        volume->source = originalSource;
+    };
+    run.frameActions[4].compile = true;
+    run.frameActions[4].restart = true;
+    run.frameActions[4].resumeOneFrame = true;
+    run.frameActions[5].width = 6;
+    run.frameActions[5].height = 1;
+    run.frameActions[5].resumeOneFrame = true;
+    run.frameActions[6].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        const auto saved = session.getProject();
+        ASSERT_TRUE(saved.volumeA);
+        session.removePass("volumeA");
+        Ftoy::App::addPass(session.getProject(), "volumeA", "", "", "", saved.volumeA->source);
+        session.getProject() = saved;
+    };
+    run.frameActions[6].compile = true;
+    run.frameActions[6].resumeOneFrame = true;
+    run.frameActions[7].edit = [&](Ftoy::App::ProjectSession& session)
+    {
+        session.save(directory / "copy.json");
+    };
+    run.frameActions[7].reload = true;
+    static_cast<void>(integration::runProject("volume_feedback/project.json", run));
+    ASSERT_EQ(images.size(), 8u);
+    const auto check = [&](const std::size_t index, const int frameCount, const int width)
+    {
+        auto expected = volumeFeedbackReference(frameCount);
+        if (width == 6)
+        {
+            expected.width = 6;
+            const auto last = std::array<unsigned char, 4> {expected.pixels[16], expected.pixels[17],
+                expected.pixels[18], expected.pixels[19]};
+            expected.pixels.insert(expected.pixels.end(), last.begin(), last.end());
+        }
+        auto config = run;
+        config.width = width;
+        config.frames = frameCount;
+        EXPECT_TRUE(integration::compareProjectImage(config, images[index], expected, 1)) << "frame " << index;
+    };
+    check(0, 1, 5);
+    check(1, 1, 5);
+    check(2, 2, 5);
+    check(3, 3, 5);
+    check(4, 1, 5);
+    check(5, 2, 6);
+    check(6, 1, 6);
+    check(7, 1, 6);
+    std::filesystem::remove_all(directory);
+}

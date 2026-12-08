@@ -1,16 +1,32 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "App/Playback.hpp"
+#include "App/ProjectSession.hpp"
 #include "Render/ImageRenderer.hpp"
 
 
 namespace Ftoy::App
 {
 void runApplication(const char* projectPath, bool mcpEnabled, int mcpPort, const std::string& mcpToken);
+
+struct AutomatedFrame
+{
+    std::function<void(ProjectSession&)> edit;
+    bool compile = false;
+    bool expectCompileFailure = false;
+    bool togglePause = false;
+    // Temporarily resume a paused run for one frame; the desktop has no separate step command.
+    bool resumeOneFrame = false;
+    bool restart = false;
+    bool reload = false;
+    int width = 0;
+    int height = 0;
+};
 
 struct AutomatedRun
 {
@@ -28,6 +44,8 @@ struct AutomatedRun
     std::vector<float>* audioSamples = nullptr;
     int replaceProjectAtFrame = -1;
     std::filesystem::path replacementProjectPath;
+    std::vector<AutomatedFrame> frameActions;
+    std::vector<Render::CapturedImage>* frameImages = nullptr;
 };
 
 Render::CapturedImage runAutomated(const AutomatedRun& configuration);

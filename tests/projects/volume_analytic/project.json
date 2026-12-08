@@ -1,0 +1,60 @@
+{
+  "format": "fragmentoy",
+  "version": 3,
+  "passes": {
+    "common": {
+      "sourceFile": "common.glsl"
+    },
+    "volumeA": {
+      "sourceFile": "volume.glsl",
+      "channels": [
+        {
+          "type": "volume",
+          "asset": {
+            "path": "static.bin"
+          },
+          "sampler": {
+            "filter": "nearest",
+            "wrap": "clamp"
+          }
+        },
+        null,
+        null,
+        null
+      ]
+    },
+    "image": {
+      "sourceFile": "image.glsl",
+      "channels": [
+        {
+          "type": "volumeA",
+          "sampler": {
+            "filter": "nearest",
+            "wrap": "repeat"
+          }
+        },
+        {
+          "type": "volumeA",
+          "sampler": {
+            "filter": "nearest",
+            "wrap": "clamp"
+          }
+        },
+        {
+          "type": "volumeA",
+          "sampler": {
+            "filter": "linear",
+            "wrap": "clamp"
+          }
+        },
+        {
+          "type": "volumeA",
+          "sampler": {
+            "filter": "mipmap",
+            "wrap": "clamp"
+          }
+        }
+      ]
+    }
+  }
+}

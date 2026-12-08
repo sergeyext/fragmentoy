@@ -105,3 +105,16 @@ TEST(SoundProjectTest, UnderrunSilenceAdvancesAbsoluteSampleIndex)
             static_cast<float>(sample) / Ftoy::Audio::sampleRate * 4.0f;
     }));
 }
+
+TEST(SoundProjectTest, GeneratedVolumeIsAvailableToSoundInCurrentFrame)
+{
+    auto samples = std::vector<float> {};
+    auto run = Ftoy::App::AutomatedRun {};
+    run.width = 4;
+    run.height = 2;
+    run.frames = 40;
+    run.audioFramesPerFrame = 1;
+    run.audioSamples = &samples;
+    static_cast<void>(integration::runProject("volume_sound/project.json", run));
+    EXPECT_TRUE(checkPcm(samples, [](const std::size_t, const int) { return 0.375f; }));
+}
