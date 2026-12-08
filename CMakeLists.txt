@@ -168,6 +168,7 @@ target_link_libraries(fragmentoy_git PRIVATE libgit2package)
 
 set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRenderer.cpp)
 add_library(fragmentoy_application STATIC
+    src/audio/AudioOutput.cpp
     src/app/Application.cpp
     src/app/ApplicationSettings.cpp
     src/app/GitGutter.cpp
@@ -231,6 +232,11 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_audio_tests src/audio/AudioOutput.cpp tests/AudioOutputTest.cpp)
+    target_include_directories(fragmentoy_audio_tests PRIVATE src)
+    target_link_libraries(fragmentoy_audio_tests PRIVATE miniaudio GTest::gtest_main)
+    add_test(NAME fragmentoy_audio_tests COMMAND fragmentoy_audio_tests)
+
     add_executable(fragmentoy_project_integration_tests tests/ProjectIntegration.cpp tests/ProjectIntegrationTest.cpp
         tests/AnalyticalProjectTest.cpp tests/TextureProjectTest.cpp)
     target_compile_definitions(fragmentoy_project_integration_tests PRIVATE
