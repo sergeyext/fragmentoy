@@ -109,7 +109,7 @@ class Workspace
 {
 public:
     Workspace(Project::Project& authoredProject, ImFont* editorFont, std::string bufferSource, std::string cubeSource,
-        std::string soundSource,
+        std::string soundSource, std::string volumeSource,
         std::function<void(Project::SourceId, const std::string&)> onSourceEdit);
     void resetEditors();
     void syncEditor(Project::SourceId id);
@@ -127,6 +127,7 @@ private:
     std::string defaultBufferSource;
     std::string defaultCubeSource;
     std::string defaultSoundSource;
+    std::string defaultVolumeSource;
     std::function<void(Project::SourceId, const std::string&)> onSourceEdit;
     ImFont* codeFont;
     std::array<TextEditor, Project::sourceCount> editors;

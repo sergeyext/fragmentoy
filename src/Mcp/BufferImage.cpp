@@ -26,6 +26,11 @@ bool parseBufferImageArguments(const mcp::protocol::Json& arguments, Command& co
         error = "Cube A image capture is not supported";
         return false;
     }
+    if (name == "volumeA")
+    {
+        error = "Volume A image capture is not supported";
+        return false;
+    }
     auto index = std::size_t{0};
     while (index < names.size() && name != names[index])
         ++index;

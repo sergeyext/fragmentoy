@@ -207,6 +207,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     GitGutter gitGutter;
     Ui::Workspace workspace(session.getProject(), desktop.getCodeFont(), loadDefaultBufferSource(FRAGMENTOY_RESOURCES),
         loadDefaultCubeSource(FRAGMENTOY_RESOURCES), loadDefaultSoundSource(FRAGMENTOY_RESOURCES),
+        loadDefaultVolumeSource(FRAGMENTOY_RESOURCES),
         [&](const Project::SourceId id, const std::string& text)
         {
             gitGutter.sourceEdited(id, text, GitGutter::Clock::now());

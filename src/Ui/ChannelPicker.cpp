@@ -110,7 +110,8 @@ static void drawChannelSourceTabs(
     const auto source = channel.source;
 
     const bool misc = source == Project::ChannelSource::None || source == Project::ChannelSource::Keyboard ||
-                      source == Project::ChannelSource::Buffer || source == Project::ChannelSource::CubeA;
+                      source == Project::ChannelSource::Buffer || source == Project::ChannelSource::CubeA ||
+                      source == Project::ChannelSource::VolumeA;
     if (ImGui::BeginTabItem("Misc", nullptr, selectOnOpen(misc)))
     {
         if (ImGui::BeginChild("source list", ImVec2(0.0f, 0.0f)))
@@ -149,6 +150,21 @@ static void drawChannelSourceTabs(
             }
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s frame", (Project::bufferIndex(consumer) >= 0 || consumer == Project::SourceId::CubeA) ? "Previous" : "Current");
+            ImGui::EndDisabled();
+            ImGui::BeginDisabled(!project.volumeA);
+            if (ImGui::Selectable("Volume A", source == Project::ChannelSource::VolumeA))
+            {
+                channel.source = Project::ChannelSource::VolumeA;
+                channel.assetId.clear();
+                channel.assetPath.clear();
+                channel.buffer = -1;
+                compilePending = true;
+                ImGui::CloseCurrentPopup();
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Volume A\n128 x 128 x 128, 1 ch, Float32, linear\n%s frame",
+                    (Project::bufferIndex(consumer) >= 0 || consumer == Project::SourceId::CubeA ||
+                     consumer == Project::SourceId::VolumeA) ? "Previous" : "Current");
             ImGui::EndDisabled();
             if (ImGui::Selectable("Keyboard", source == Project::ChannelSource::Keyboard))
             {
@@ -226,7 +242,8 @@ void drawChannelCards(
         ImGui::PushID(i);
         ImGui::BeginGroup();
         auto channel = channels[i];
-        const auto texture = channel.source == Project::ChannelSource::CubeA ? 0 : frame.channelPreview(channel);
+        const auto texture = channel.source == Project::ChannelSource::CubeA ||
+            channel.source == Project::ChannelSource::VolumeA ? 0 : frame.channelPreview(channel);
         const auto start = ImGui::GetCursorScreenPos();
         const ImVec2 end(start.x + size.x, start.y + size.y);
         if (ImGui::InvisibleButton("channel", size))
@@ -275,10 +292,25 @@ void drawChannelCards(
             draw->AddLine(lowerRight, bottom, color);
             draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), "Cubemap A");
         }
+        else if (channel.source == Project::ChannelSource::VolumeA)
+        {
+            const auto center = ImVec2((start.x + end.x) * 0.5f, (start.y + end.y) * 0.5f);
+            const auto radius = std::min(size.x, size.y) * 0.19f;
+            const auto color = IM_COL32(160, 195, 230, 255);
+            draw->AddRect(ImVec2(center.x - radius, center.y - radius),
+                ImVec2(center.x + radius, center.y + radius), color);
+            draw->AddLine(ImVec2(center.x - radius, center.y), ImVec2(center.x + radius, center.y), color);
+            draw->AddLine(ImVec2(center.x, center.y - radius), ImVec2(center.x, center.y + radius), color);
+            draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), "Volume A");
+        }
         draw->AddRect(start, end, IM_COL32(88, 103, 122, 255), 4.0f);
         if (channel.source == Project::ChannelSource::CubeA && ImGui::IsItemHovered())
             ImGui::SetTooltip("Cubemap A\n1024 x 1024, 4 ch, Float16, linear\n%s frame",
                 (Project::bufferIndex(consumer) >= 0 || consumer == Project::SourceId::CubeA) ? "Previous" : "Current");
+        if (channel.source == Project::ChannelSource::VolumeA && ImGui::IsItemHovered())
+            ImGui::SetTooltip("Volume A\n128 x 128 x 128, 1 ch, Float32, linear\n%s frame",
+                (Project::bufferIndex(consumer) >= 0 || consumer == Project::SourceId::CubeA ||
+                 consumer == Project::SourceId::VolumeA) ? "Previous" : "Current");
         ImGui::Text("iChannel%d", i);
         if (beginChannelSettingsPopup())
         {

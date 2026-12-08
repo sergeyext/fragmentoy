@@ -62,6 +62,8 @@ TEST(McpServiceTest, ValidatesCaptureArguments)
     EXPECT_EQ(command.scale, 1.0);
     EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "cubeA"}}, command, error));
     EXPECT_NE(error.find("Cube A"), std::string::npos);
+    EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "volumeA"}}, command, error));
+    EXPECT_NE(error.find("Volume A"), std::string::npos);
     EXPECT_FALSE(Ftoy::Mcp::parseBufferImageArguments({{"buffer", "sound"}}, command, error));
     for (const auto& arguments : std::vector<mcp::protocol::Json> {
              mcp::protocol::Json::object(), {{"buffer", "unknown"}}, {{"buffer", "image"}, {"extra", 1}},
@@ -314,4 +316,21 @@ TEST(McpServiceTest, ValidatesControlChannelArguments)
         {{"pass", "image"}, {"channel", 0}, {"action", "set"}, {"source", {{"type", "texture2d"},
             {"asset", {{"id", "a"}, {"path", "b"}}}}}} })
         EXPECT_FALSE(Ftoy::Mcp::parseControlChannelArguments(args, command, error)) << args;
+}
+
+TEST(McpServiceTest, GeneratedVolumeChannelArguments)
+{
+    auto command = Ftoy::Mcp::Command(Ftoy::Mcp::Command::Type::ControlChannel);
+    auto error = std::string {};
+    EXPECT_TRUE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "volumeA"}, {"channel", 0},
+        {"action", "set"}, {"source", {{"type", "volumeA"}}},
+        {"sampler", {{"filter", "mipmap"}, {"repeat", false}, {"anisotropy", 16}}}}, command, error));
+    ASSERT_TRUE(command.channelPatch.source);
+    EXPECT_EQ(command.channelPatch.source->type, Ftoy::Project::ChannelSource::VolumeA);
+    EXPECT_FALSE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0},
+        {"action", "set"}, {"source", {{"type", "volumeA"}, {"buffer", "A"}}}}, command, error));
+    EXPECT_FALSE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0},
+        {"action", "set"}, {"source", {{"type", "volumeA"}, {"asset", {{"id", "x"}}}}}}, command, error));
+    EXPECT_FALSE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0},
+        {"action", "set"}, {"sampler", {{"flipY", true}}}}, command, error));
 }

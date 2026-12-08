@@ -36,8 +36,8 @@ bool parseControlChannelArguments(const protocol::Json& args, Command& command, 
         (args.contains("action") && !args["action"].is_string()))
         return invalid("Expected render pass, channel integer 0 through 3 and optional action");
     command.pass = args["pass"].get<std::string>();
-    constexpr std::array<std::string_view, 7> names {
-        "image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"};
+    constexpr std::array<std::string_view, 8> names {
+        "image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "volumeA", "sound"};
     if (std::ranges::find(names, command.pass) == names.end()) return invalid("Unknown render pass");
     command.channel = args["channel"].get<int>();
     const auto action = args.value("action", std::string("get"));
@@ -62,6 +62,7 @@ bool parseControlChannelArguments(const protocol::Json& args, Command& command, 
         if (type == "none") value.type = Project::ChannelSource::None;
         else if (type == "keyboard") value.type = Project::ChannelSource::Keyboard;
         else if (type == "cubeA") value.type = Project::ChannelSource::CubeA;
+        else if (type == "volumeA") value.type = Project::ChannelSource::VolumeA;
         else if (type == "buffer") value.type = Project::ChannelSource::Buffer;
         else if (type == "texture2d") value.type = Project::ChannelSource::Texture2D;
         else if (type == "cubemap") value.type = Project::ChannelSource::Cubemap;
@@ -226,7 +227,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     setShader.name = "set_shader_code";
     setShader.description = "Replace the source of an existing shader pass";
     setShader.input_schema = {{"type", "object"}, {"properties", {{"pass", {{"type", "string"},
-        {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"}}}},
+        {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "volumeA", "sound"}}}},
         {"code", {{"type", "string"}}}}}, {"required", {"pass", "code"}}, {"additionalProperties", false}};
     protocol::ToolDefinition controlPasses;
     controlPasses.name = "control_passes";
@@ -234,7 +235,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     controlPasses.input_schema = {{"type", "object"}, {"properties", {
         {"action", {{"type", "string"}, {"enum", {"list", "add", "remove"}}, {"default", "list"}}},
         {"pass", {{"type", "string"},
-            {"enum", {"image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"}}}}}},
+            {"enum", {"image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "volumeA", "sound"}}}}}},
         {"additionalProperties", false}};
     protocol::ToolDefinition controlChannel;
     controlChannel.name = "control_channel";
@@ -244,7 +245,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
         {"oneOf", {{{"required", {"id"}}}, {{"required", {"path"}}}}}, {"additionalProperties", false}};
     const protocol::Json sourceSchema = {{"oneOf", {
         {{"type", "object"}, {"properties", {{"type", {{"type", "string"},
-            {"enum", {"none", "keyboard", "cubeA"}}}}}}, {"required", {"type"}}, {"additionalProperties", false}},
+            {"enum", {"none", "keyboard", "cubeA", "volumeA"}}}}}}, {"required", {"type"}}, {"additionalProperties", false}},
         {{"type", "object"}, {"properties", {{"type", {{"const", "buffer"}}},
             {"buffer", {{"type", "string"}, {"enum", {"A", "B", "C", "D"}}}}}},
             {"required", {"type", "buffer"}}, {"additionalProperties", false}},
@@ -259,7 +260,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
         {"additionalProperties", false}};
     controlChannel.input_schema = {{"type", "object"}, {"properties", {
         {"pass", {{"type", "string"},
-            {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"}}}},
+            {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "volumeA", "sound"}}}},
         {"channel", {{"type", "integer"}, {"minimum", 0}, {"maximum", 3}}},
         {"action", {{"type", "string"}, {"enum", {"get", "set", "remove"}}, {"default", "get"}}},
         {"source", sourceSchema}, {"sampler", samplerSchema}}},

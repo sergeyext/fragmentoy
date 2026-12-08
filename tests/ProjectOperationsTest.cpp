@@ -1000,3 +1000,46 @@ TEST(ProjectOperationsTest, GeneratedVolumeSaveAsReloadAndCollision)
     EXPECT_THROW(session.save(dir / "other.json"), std::runtime_error);
     fs::remove_all(dir);
 }
+
+TEST(ProjectOperationsTest, GeneratedVolumeChannelsUseSharedAtomicOperations)
+{
+    auto session = Ftoy::App::ProjectSession(FRAGMENTOY_RESOURCES);
+    auto& project = session.getProject();
+    auto patch = Ftoy::App::ChannelPatch {};
+    patch.source = Ftoy::App::ChannelSourceValue {Ftoy::Project::ChannelSource::VolumeA, {}, {}, -1};
+    EXPECT_THROW(session.updateChannel("image", 0, patch), std::runtime_error);
+    Ftoy::App::addPass(project, "volumeA", "", "", "", Ftoy::App::loadDefaultVolumeSource(FRAGMENTOY_RESOURCES));
+    Ftoy::App::addPass(project, "cubeA", "", "");
+    Ftoy::App::addPass(project, "bufferA", "", "");
+    Ftoy::App::addPass(project, "sound", "", "", "");
+    EXPECT_EQ(Ftoy::App::listPasses(project),
+        (std::vector<std::string> {"bufferA", "cubeA", "volumeA", "sound", "image"}));
+    patch.repeat = false;
+    patch.filter = Ftoy::Project::ProjectSampler::Filter::Mipmap;
+    patch.anisotropy = 16;
+    for (const auto* name : {"bufferA", "cubeA", "volumeA", "sound", "image"})
+        EXPECT_TRUE(session.updateChannel(name, 0, patch));
+    const auto before = project;
+    patch.anisotropy = 17;
+    EXPECT_THROW(session.updateChannel("volumeA", 0, patch), std::runtime_error);
+    EXPECT_EQ(project, before);
+    patch.anisotropy = 1;
+    patch.source->assetId = "illegal";
+    EXPECT_THROW(session.updateChannel("volumeA", 0, patch), std::runtime_error);
+    EXPECT_EQ(project, before);
+    EXPECT_EQ(Ftoy::App::setShaderSource(project, "volumeA", "edited"), Ftoy::Project::SourceId::VolumeA);
+    const auto snapshot = mcp::protocol::Json::parse(Ftoy::Project::serializeProjectSnapshot(project));
+    EXPECT_EQ(snapshot["passes"]["volumeA"]["source"], "edited");
+    EXPECT_EQ(snapshot["passes"]["volumeA"]["sourceFile"], "volume-a.glsl");
+    EXPECT_EQ(snapshot["passes"]["volumeA"]["channels"].size(), 4);
+    EXPECT_EQ(snapshot["passes"]["volumeA"]["channels"][0]["type"], "volumeA");
+    EXPECT_FALSE(snapshot["passes"]["volumeA"]["channels"][0].contains("asset"));
+    session.removePass("volumeA");
+    for (const auto* name : {"bufferA", "cubeA", "sound", "image"})
+    {
+        const auto& channel = Ftoy::App::getChannel(project, name, 0);
+        EXPECT_EQ(channel.source, Ftoy::Project::ChannelSource::None);
+        EXPECT_FALSE(channel.sampler.repeat);
+        EXPECT_EQ(channel.sampler.anisotropy, 16);
+    }
+}

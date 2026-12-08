@@ -9,6 +9,7 @@ Fragmentoy is an independent project and is not affiliated with Shadertoy.
 The following areas define the direction of the project, including features still under development:
 
 - **Git-friendly projects.** Shader sources are stored in separate, plain-text GLSL files, while project settings are stored in JSON. This makes projects easy to version, diff, review, and edit with external tools.
+- **Shader passes.** Image, Common, Buffer A–D, generated Cube A and generated Volume A, and procedural Sound can be combined in a project.
 - **Shader debugging.** Beyond compilation diagnostics, the goal is to make it easier to inspect intermediate shader values and understand what happens at individual pixels.
 - **GPU debugging and profiling.** Enable shader developers to use established GPU debugging and profiling tools, such as RenderDoc and NVIDIA Nsight Graphics, with Shadertoy-compatible projects.
 - **MCP integration.** A local Model Context Protocol (MCP) server allows compatible agents to interact with the editor, manage projects, edit shader code, and retrieve compilation diagnostics. See [MCP documentation](doc/MCP.md) for setup and available tools.

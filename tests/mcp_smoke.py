@@ -228,9 +228,57 @@ def main():
         call("control_passes", {"action": "remove", "pass": "common"})
         result = call("compile")["structuredContent"]
         assert not result["success"] and any(item["source"] == "sound" for item in result["diagnostics"])
+        # Exercise the generated volume through the same commands while Sound is enabled.
+        call("set_shader_code", {"pass": "sound", "code": "bad sound"})
+        result = call("control_passes", {"action": "add", "pass": "volumeA"})["structuredContent"]
+        assert result["passes"] == ["volumeA", "sound", "image"]
+        call("control_passes", {"action": "add", "pass": "volumeA"}, error=True)
+        volume = call("get_project")["structuredContent"]["project"]["passes"]["volumeA"]
+        assert volume["sourceFile"] == "volume-a.glsl" and volume["channels"] == [None] * 4
+        assert volume["source"] == (root / "resources/default_project/volume-a.glsl").read_text()
+        for name in ("bufferA", "cubeA"):
+            call("control_passes", {"action": "add", "pass": name})
+        assert call("control_passes")["structuredContent"]["passes"] == [
+            "bufferA", "cubeA", "volumeA", "sound", "image"]
+        for name in ("bufferA", "cubeA", "volumeA", "sound", "image"):
+            result = call("control_channel", {"pass": name, "channel": 0, "action": "set",
+                "source": {"type": "volumeA"}, "sampler": {"repeat": False, "filter": "mipmap",
+                "anisotropy": 16}})["structuredContent"]
+            assert result["source"] == {"type": "volumeA"}
+            assert result["sampler"] == {"repeat": False, "filter": "mipmap", "anisotropy": 16}
+        volume_asset = next(iter(catalog["volumes"]))
+        texture_asset = next(iter(catalog["textures"]))
+        cube_asset = next(iter(catalog["cubemaps"]))
+        for source in ({"type": "none"}, {"type": "keyboard"}, {"type": "buffer", "buffer": "A"},
+                       {"type": "cubeA"}, {"type": "volumeA"},
+                       {"type": "texture2d", "asset": {"id": texture_asset}},
+                       {"type": "cubemap", "asset": {"id": cube_asset}},
+                       {"type": "volume", "asset": {"id": volume_asset}}):
+            result = call("control_channel", {"pass": "volumeA", "channel": 1, "action": "set",
+                          "source": source})["structuredContent"]
+            assert result["source"] == source
+        snapshot = call("get_project")["structuredContent"]
+        for source in ({"type": "volumeA", "buffer": "A"},
+                       {"type": "volumeA", "asset": {"id": "x"}}):
+            call("control_channel", {"pass": "volumeA", "channel": 1, "action": "set", "source": source}, error=True)
+        call("control_channel", {"pass": "volumeA", "channel": 0, "action": "set",
+             "sampler": {"flipY": True}}, error=True)
+        assert call("get_project")["structuredContent"] == snapshot
+        call("get_buffer_image", {"buffer": "volumeA"}, error=True)
+        call("set_shader_code", {"pass": "volumeA", "code": "bad volume"})
+        diagnostic = call("compile")["structuredContent"]
+        assert not diagnostic["success"] and any(item["source"] == "volumeA" for item in diagnostic["diagnostics"])
+        call("control_passes", {"action": "remove", "pass": "volumeA"})
+        for name in ("bufferA", "cubeA", "sound", "image"):
+            state = call("control_channel", {"pass": name, "channel": 0})["structuredContent"]
+            assert state["source"] == {"type": "none"}
+        call("control_channel", {"pass": "image", "channel": 0, "action": "set",
+             "source": {"type": "volumeA"}}, error=True)
+        for name in ("bufferA", "cubeA"):
+            call("control_passes", {"action": "remove", "pass": name})
         call("control_passes", {"action": "remove", "pass": "sound"})
         assert tools["set_shader_code"]["inputSchema"]["properties"]["pass"]["enum"] == [
-            "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"]
+            "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "volumeA", "sound"]
         schema = tools["get_buffer_image"]["inputSchema"]
         assert schema["required"] == ["buffer"] and schema["additionalProperties"] is False
         assert schema["properties"]["buffer"]["enum"] == ["image", "bufferA", "bufferB", "bufferC", "bufferD"]

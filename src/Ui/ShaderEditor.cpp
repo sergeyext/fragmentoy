@@ -21,10 +21,10 @@ using Project::SourceId;
 using Project::sourceIndex;
 
 Workspace::Workspace(Project::Project& authoredProject, ImFont* editorFont, std::string bufferSource,
-    std::string cubeSource, std::string soundSource,
+    std::string cubeSource, std::string soundSource, std::string volumeSource,
     std::function<void(SourceId, const std::string&)> onSourceEdit)
     : project(authoredProject), defaultBufferSource(std::move(bufferSource)), defaultCubeSource(std::move(cubeSource)),
-      defaultSoundSource(std::move(soundSource)),
+      defaultSoundSource(std::move(soundSource)), defaultVolumeSource(std::move(volumeSource)),
       onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
 {
     assert(codeFont != nullptr);
@@ -75,7 +75,7 @@ void Workspace::syncEditor(const SourceId id)
 
 void Workspace::addPass(const std::string_view pass)
 {
-    App::addPass(project, pass, defaultBufferSource, defaultCubeSource, defaultSoundSource);
+    App::addPass(project, pass, defaultBufferSource, defaultCubeSource, defaultSoundSource, defaultVolumeSource);
     syncEditor(*Project::sourceIdForName(pass));
 }
 
@@ -141,6 +141,13 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 requestedTab = SourceId::CubeA;
                 compilePending = true;
             }
+            if (!project.volumeA && ImGui::MenuItem("Volume A"))
+            {
+                sourceChanged = true;
+                addPass("volumeA");
+                requestedTab = SourceId::VolumeA;
+                compilePending = true;
+            }
             if (!project.sound && ImGui::MenuItem("Sound"))
             {
                 sourceChanged = true;
@@ -150,11 +157,27 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             }
             ImGui::EndPopup();
         }
-        const auto imageLabel = tabLabel("Image", SourceId::Image);
-        if (ImGui::BeginTabItem(imageLabel.c_str(), nullptr, requestedTab == SourceId::Image ? ImGuiTabItemFlags_SetSelected : 0))
+        if (project.common)
         {
-            selected = SourceId::Image;
-            ImGui::EndTabItem();
+            bool openTab = true;
+            const auto commonLabel = tabLabel("Common", SourceId::Common);
+            if (ImGui::BeginTabItem(commonLabel.c_str(), &openTab,
+                                    requestedTab == SourceId::Common ? ImGuiTabItemFlags_SetSelected : 0))
+            {
+                selected = SourceId::Common;
+                ImGui::EndTabItem();
+            }
+            if (!openTab)
+            {
+                sourceChanged = true;
+                frame.removePass("common");
+                if (selected == SourceId::Common)
+                {
+                    selected = SourceId::Image;
+                    requestedTab = SourceId::Image;
+                }
+                compilePending = true;
+            }
         }
         for (int i = 0; i < 4; ++i)
         {
@@ -203,21 +226,21 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 compilePending = true;
             }
         }
-        if (project.common)
+        if (project.volumeA)
         {
             bool openTab = true;
-            const auto commonLabel = tabLabel("Common", SourceId::Common);
-            if (ImGui::BeginTabItem(commonLabel.c_str(), &openTab,
-                                    requestedTab == SourceId::Common ? ImGuiTabItemFlags_SetSelected : 0))
+            const auto label = tabLabel("Volume A", SourceId::VolumeA);
+            if (ImGui::BeginTabItem(label.c_str(), &openTab,
+                requestedTab == SourceId::VolumeA ? ImGuiTabItemFlags_SetSelected : 0))
             {
-                selected = SourceId::Common;
+                selected = SourceId::VolumeA;
                 ImGui::EndTabItem();
             }
             if (!openTab)
             {
                 sourceChanged = true;
-                frame.removePass("common");
-                if (selected == SourceId::Common)
+                frame.removePass("volumeA");
+                if (selected == SourceId::VolumeA)
                 {
                     selected = SourceId::Image;
                     requestedTab = SourceId::Image;
@@ -246,6 +269,12 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 }
                 compilePending = true;
             }
+        }
+        const auto imageLabel = tabLabel("Image", SourceId::Image);
+        if (ImGui::BeginTabItem(imageLabel.c_str(), nullptr, requestedTab == SourceId::Image ? ImGuiTabItemFlags_SetSelected : 0))
+        {
+            selected = SourceId::Image;
+            ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
         if (requestedTab == selected)
