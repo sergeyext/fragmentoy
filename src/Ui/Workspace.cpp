@@ -61,6 +61,42 @@ WorkspaceShortcuts getWorkspaceShortcuts()
         ImGui::IsKeyPressed(ImGuiKey_Escape, false)};
 }
 
+static bool themeButton(const bool lightTheme)
+{
+    const auto size = ImGui::GetFrameHeight();
+    const auto pressed = ImGui::Button("##theme", {size, size});
+    ImGui::SetItemTooltip("Toggle dark / light theme");
+    const auto min = ImGui::GetItemRectMin();
+    const auto max = ImGui::GetItemRectMax();
+    const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+    const auto unit = size / 24.0f;
+    const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+    auto* draw = ImGui::GetWindowDrawList();
+    assert(draw != nullptr);
+    if (lightTheme)
+    {
+        constexpr auto pi = 3.14159265359f;
+        draw->PathArcTo(center, 7.0f * unit, pi * 0.5f, pi * 1.5f, 16);
+        draw->PathBezierCubicCurveTo({center.x - 2.0f * unit, center.y - 4.0f * unit},
+            {center.x - 2.0f * unit, center.y + 4.0f * unit}, {center.x, center.y + 7.0f * unit});
+        draw->PathFillConcave(color);
+    }
+    else
+    {
+        draw->AddCircleFilled(center, 4.0f * unit, color);
+        constexpr auto pi = 3.14159265359f;
+        for (auto i = 0; i < 8; ++i)
+        {
+            const auto angle = static_cast<float>(i) * pi / 4.0f;
+            const auto x = std::cos(angle);
+            const auto y = std::sin(angle);
+            draw->AddLine({center.x + x * 6.0f * unit, center.y + y * 6.0f * unit},
+                {center.x + x * 8.0f * unit, center.y + y * 8.0f * unit}, color, 1.5f * unit);
+        }
+    }
+    return pressed;
+}
+
 void Workspace::drawFrame(WorkspaceFrame& frame)
 {
     auto& pendingAction = frame.actions.pendingAction;
@@ -254,6 +290,18 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         const auto origin = ImGui::GetCursorScreenPos();
         ImGui::GetWindowDrawList()->AddLine(origin, {origin.x + available.x, origin.y},
             ImGui::GetColorU32(ImGuiCol_Separator));
+        if (themeButton(lightTheme))
+        {
+            lightTheme = !lightTheme;
+            if (lightTheme)
+                ImGui::StyleColorsLight();
+            else
+                ImGui::StyleColorsDark();
+            const auto& palette = lightTheme ? TextEditor::GetLightPalette() : TextEditor::GetDarkPalette();
+            for (auto& editor : editors)
+                editor.SetPalette(palette);
+        }
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
         ImGui::AlignTextToFramePadding();
         if (frame.mcpStatus == McpStatus::Disabled)
             ImGui::TextDisabled("MCP: Disabled");

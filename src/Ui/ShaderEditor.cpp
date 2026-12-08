@@ -314,7 +314,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     }
     if (ImGui::CollapsingHeader("Shader Inputs"))
     {
-        auto palette = TextEditor::GetDarkPalette();
+        auto palette = lightTheme ? TextEditor::GetLightPalette() : TextEditor::GetDarkPalette();
         palette[static_cast<std::size_t>(TextEditor::Color::background)] =
             ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_ChildBg));
         shaderInputs.SetPalette(palette);

@@ -133,6 +133,7 @@ private:
     std::array<TextEditor, Project::sourceCount> editors;
     TextEditor shaderInputs;
     bool shaderInputsFoldInitialized = false;
+    bool lightTheme = false;
     Project::SourceId selected = Project::SourceId::Image;
     std::optional<Project::SourceId> requestedTab;
     float previewFraction = 0.5f;
