@@ -55,7 +55,7 @@ target_include_directories(mcp_core BEFORE INTERFACE "$<BUILD_INTERFACE:${CMAKE_
 target_include_directories(mcp_protocol BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/include")
 target_include_directories(mcp_server BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/include")
 if(BUILD_TESTING)
-    add_executable(fragmentoy_sound_schedule_tests tests/SoundScheduleTest.cpp src/app/SoundSchedule.cpp)
+    add_executable(fragmentoy_sound_schedule_tests tests/SoundScheduleTest.cpp src/App/SoundSchedule.cpp)
     target_include_directories(fragmentoy_sound_schedule_tests PRIVATE src)
     target_link_libraries(fragmentoy_sound_schedule_tests PRIVATE GTest::gtest_main)
     add_test(NAME fragmentoy_sound_schedule_tests COMMAND fragmentoy_sound_schedule_tests)
@@ -157,46 +157,46 @@ add_library(stb STATIC third_party/stb/stb.cpp)
 target_include_directories(stb PUBLIC third_party/stb)
 
 add_library(fragmentoy_project STATIC
-    src/project/AtomicFile.cpp
-    src/project/AtomicFile.hpp
-    src/project/Project.hpp
-    src/project/ProjectFile.cpp
-    src/project/ProjectFile.hpp
-    src/project/ProjectPaths.cpp
-    src/project/ProjectPaths.hpp)
+    src/Project/AtomicFile.cpp
+    src/Project/AtomicFile.hpp
+    src/Project/Project.hpp
+    src/Project/ProjectFile.cpp
+    src/Project/ProjectFile.hpp
+    src/Project/ProjectPaths.cpp
+    src/Project/ProjectPaths.hpp)
 target_include_directories(fragmentoy_project PUBLIC src)
 target_link_libraries(fragmentoy_project PRIVATE nlohmann_json::nlohmann_json)
 
-add_library(fragmentoy_git STATIC src/git/GitRepository.cpp src/git/GitRepository.hpp src/git/LineDiff.cpp src/git/LineDiff.hpp)
+add_library(fragmentoy_git STATIC src/Git/GitRepository.cpp src/Git/GitRepository.hpp src/Git/LineDiff.cpp src/Git/LineDiff.hpp)
 target_include_directories(fragmentoy_git PUBLIC src)
 target_link_libraries(fragmentoy_git PRIVATE libgit2package)
 
-set(fragmentoy_render_sources src/assets/ChannelAssets.cpp src/render/ImageRenderer.cpp)
+set(fragmentoy_render_sources src/Assets/ChannelAssets.cpp src/Render/ImageRenderer.cpp)
 add_library(fragmentoy_application STATIC
-    src/audio/AudioOutput.cpp
-    src/app/Application.cpp
-    src/app/ApplicationSettings.cpp
-    src/app/GitGutter.cpp
-    src/app/McpRuntime.cpp
-    src/app/ProjectOperations.cpp
-    src/app/SoundPlayback.cpp
-    src/app/SoundSchedule.cpp
-    src/mcp/Dispatcher.cpp
-    src/mcp/OptionalTool.cpp
-    src/mcp/BufferImage.cpp
-    src/mcp/Service.cpp
-    src/app/Playback.cpp
-    src/app/ProjectSession.cpp
-    src/platform/ChannelThumbnails.cpp
-    src/platform/Desktop.cpp
-    src/platform/FramebufferCapture.cpp
-    src/ui/ChannelDrag.cpp
-    src/ui/ChannelLayout.cpp
-    src/ui/ChannelPicker.cpp
-    src/ui/GutterGeometry.cpp
-    src/ui/PlaybackToolbar.cpp
-    src/ui/ShaderEditor.cpp
-    src/ui/Workspace.cpp
+    src/Audio/AudioOutput.cpp
+    src/App/Application.cpp
+    src/App/ApplicationSettings.cpp
+    src/App/GitGutter.cpp
+    src/App/McpRuntime.cpp
+    src/App/ProjectOperations.cpp
+    src/App/SoundPlayback.cpp
+    src/App/SoundSchedule.cpp
+    src/Mcp/Dispatcher.cpp
+    src/Mcp/OptionalTool.cpp
+    src/Mcp/BufferImage.cpp
+    src/Mcp/Service.cpp
+    src/App/Playback.cpp
+    src/App/ProjectSession.cpp
+    src/Platform/ChannelThumbnails.cpp
+    src/Platform/Desktop.cpp
+    src/Platform/FramebufferCapture.cpp
+    src/Ui/ChannelDrag.cpp
+    src/Ui/ChannelLayout.cpp
+    src/Ui/ChannelPicker.cpp
+    src/Ui/GutterGeometry.cpp
+    src/Ui/PlaybackToolbar.cpp
+    src/Ui/ShaderEditor.cpp
+    src/Ui/Workspace.cpp
     ${fragmentoy_render_sources})
 target_compile_definitions(fragmentoy_application PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
 target_link_libraries(fragmentoy_application PUBLIC fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
@@ -239,7 +239,7 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(fragmentoy_audio_tests src/audio/AudioOutput.cpp tests/AudioOutputTest.cpp)
+    add_executable(fragmentoy_audio_tests src/Audio/AudioOutput.cpp tests/AudioOutputTest.cpp)
     target_include_directories(fragmentoy_audio_tests PRIVATE src)
     target_link_libraries(fragmentoy_audio_tests PRIVATE miniaudio GTest::gtest_main)
     add_test(NAME fragmentoy_audio_tests COMMAND fragmentoy_audio_tests)
@@ -259,38 +259,38 @@ if(BUILD_TESTING)
     add_test(NAME fragmentoy_application_tests COMMAND fragmentoy_application_tests)
 
     add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp tests/LineDiffTest.cpp
-        tests/GitGutterTest.cpp src/app/GitGutter.cpp)
+        tests/GitGutterTest.cpp src/App/GitGutter.cpp)
     target_link_libraries(fragmentoy_git_tests PRIVATE fragmentoy_git libgit2package GTest::gtest_main)
     if(SANITIZE)
         target_compile_options(fragmentoy_git_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
     endif()
     add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
 
-    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp tests/McpRuntimeTest.cpp src/app/McpRuntime.cpp src/mcp/OptionalTool.cpp src/mcp/Service.cpp src/mcp/Dispatcher.cpp src/mcp/BufferImage.cpp)
+    add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp tests/McpRuntimeTest.cpp src/App/McpRuntime.cpp src/Mcp/OptionalTool.cpp src/Mcp/Service.cpp src/Mcp/Dispatcher.cpp src/Mcp/BufferImage.cpp)
     target_include_directories(fragmentoy_mcp_tests PRIVATE src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cxxmcp/third_party/httplib")
     target_link_libraries(fragmentoy_mcp_tests PRIVATE stb cxxmcp::server GTest::gtest_main)
     add_test(NAME fragmentoy_mcp_tests COMMAND fragmentoy_mcp_tests)
     set_tests_properties(fragmentoy_mcp_tests PROPERTIES TIMEOUT 15)
 
-    add_executable(fragmentoy_keyboard_tests tests/KeyboardTest.cpp tests/PlaybackInputTest.cpp src/app/Playback.cpp)
+    add_executable(fragmentoy_keyboard_tests tests/KeyboardTest.cpp tests/PlaybackInputTest.cpp src/App/Playback.cpp)
     target_include_directories(fragmentoy_keyboard_tests PRIVATE src)
     target_link_libraries(fragmentoy_keyboard_tests PRIVATE glfw GTest::gtest_main)
     add_test(NAME fragmentoy_keyboard_tests COMMAND fragmentoy_keyboard_tests)
 
-    add_executable(fragmentoy_editor_tests tests/ShaderEditorLayoutTest.cpp tests/ChannelLayoutTest.cpp src/ui/ChannelDrag.cpp src/ui/ChannelLayout.cpp src/ui/GutterGeometry.cpp)
+    add_executable(fragmentoy_editor_tests tests/ShaderEditorLayoutTest.cpp tests/ChannelLayoutTest.cpp src/Ui/ChannelDrag.cpp src/Ui/ChannelLayout.cpp src/Ui/GutterGeometry.cpp)
     target_include_directories(fragmentoy_editor_tests PRIVATE src)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)
 
-    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/app/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ProjectOperationsTest.cpp src/app/ProjectOperations.cpp src/app/ProjectSession.cpp src/assets/ChannelAssets.cpp)
+    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/App/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp src/Assets/ChannelAssets.cpp)
     target_include_directories(fragmentoy_project_tests PRIVATE src)
     target_compile_definitions(fragmentoy_project_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(fragmentoy_project_tests PRIVATE stb cxxmcp::server nlohmann_json::nlohmann_json)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)
 
-    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/platform/FramebufferCapture.cpp
-        src/app/SoundPlayback.cpp src/app/SoundSchedule.cpp src/audio/AudioOutput.cpp ${fragmentoy_render_sources})
+    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/Platform/FramebufferCapture.cpp
+        src/App/SoundPlayback.cpp src/App/SoundSchedule.cpp src/Audio/AudioOutput.cpp ${fragmentoy_render_sources})
     target_include_directories(fragmentoy_gpu_tests PRIVATE src)
     target_compile_definitions(fragmentoy_gpu_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(fragmentoy_gpu_tests PRIVATE glfw libglew_static stb miniaudio GTest::gtest_main nlohmann_json::nlohmann_json)

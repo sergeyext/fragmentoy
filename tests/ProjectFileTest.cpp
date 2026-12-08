@@ -8,7 +8,7 @@
 
 #include <gtest/gtest.h>
 
-#include "project/ProjectFile.hpp"
+#include "Project/ProjectFile.hpp"
 
 
 namespace fs = std::filesystem;
@@ -48,39 +48,39 @@ protected:
 
 TEST_F(ProjectFileTest, RoundTripAllPassesSourcesAndSamplerSettings)
 {
-    project::Project project;
+    Project::Project project;
     project.common = "";
     project.image.source = "invalid GLSL remains editable\n";
     for (int i = 0; i < 4; ++i)
     {
         project.buffers[i].emplace();
         project.buffers[i]->source = "buffer " + std::to_string(i) + "\n";
-        project.buffers[i]->channels[i].source = project::ChannelSource::Buffer;
+        project.buffers[i]->channels[i].source = Project::ChannelSource::Buffer;
         project.buffers[i]->channels[i].buffer = (i + 1) % 4;
     }
-    project.buffers[0]->channels[1].sampler.filter = project::ProjectSampler::Filter::Nearest;
+    project.buffers[0]->channels[1].sampler.filter = Project::ProjectSampler::Filter::Nearest;
     project.buffers[0]->channels[1].sampler.repeat = false;
     auto& image = project.image.channels;
-    image[0].source = project::ChannelSource::Texture2D;
+    image[0].source = Project::ChannelSource::Texture2D;
     image[0].assetId = "catalog-texture-0123";
-    image[0].sampler.filter = project::ProjectSampler::Filter::Nearest;
+    image[0].sampler.filter = Project::ProjectSampler::Filter::Nearest;
     image[0].sampler.repeat = false;
     image[0].flipY = false;
     image[0].sampler.anisotropy = 16;
-    image[1].source = project::ChannelSource::Cubemap;
+    image[1].source = Project::ChannelSource::Cubemap;
     image[1].assetPath =
         reinterpret_cast<const char*>(u8"../assets/\u0442\u0435\u043a\u0441\u0442\u0443\u0440\u0430.png");
-    image[1].sampler.filter = project::ProjectSampler::Filter::Mipmap;
+    image[1].sampler.filter = Project::ProjectSampler::Filter::Mipmap;
     image[1].sampler.anisotropy = 4;
-    image[2].source = project::ChannelSource::Buffer;
+    image[2].source = Project::ChannelSource::Buffer;
     image[2].buffer = 3;
-    image[3].source = project::ChannelSource::Texture2D;
+    image[3].source = Project::ChannelSource::Texture2D;
     image[3].assetPath = reinterpret_cast<const char*>(u8"textures/\u7eb9\u7406.png");
 
     const auto path = directory / "roundtrip.json";
-    ASSERT_NO_THROW(project::saveProject(path, project));
+    ASSERT_NO_THROW(Project::saveProject(path, project));
     std::vector<std::string> warnings;
-    const auto loaded = project::loadProject(path, warnings);
+    const auto loaded = Project::loadProject(path, warnings);
     EXPECT_EQ(loaded, project);
     EXPECT_TRUE(warnings.empty());
 
@@ -89,25 +89,25 @@ TEST_F(ProjectFileTest, RoundTripAllPassesSourcesAndSamplerSettings)
     replacement.common.reset();
     replacement.buffers[1].reset();
     replacement.buffers[0]->channels[0] = {};
-    ASSERT_NO_THROW(project::saveProject(path, replacement));
+    ASSERT_NO_THROW(Project::saveProject(path, replacement));
     warnings.clear();
-    EXPECT_EQ(project::loadProject(path, warnings), replacement);
+    EXPECT_EQ(Project::loadProject(path, warnings), replacement);
 }
 
 TEST_F(ProjectFileTest, KeyboardAndVolumeRoundTripWithWarnings)
 {
-    project::Project project;
+    Project::Project project;
     project.image.source = "unfinished shader";
-    project.image.channels[0].source = project::ChannelSource::Keyboard;
-    project.image.channels[1].source = project::ChannelSource::Volume;
+    project.image.channels[0].source = Project::ChannelSource::Keyboard;
+    project.image.channels[1].source = Project::ChannelSource::Volume;
     project.image.channels[1].assetId = "volume-stable-id";
-    project.image.channels[1].sampler.filter = project::ProjectSampler::Filter::Mipmap;
+    project.image.channels[1].sampler.filter = Project::ProjectSampler::Filter::Mipmap;
     project.image.channels[1].sampler.repeat = false;
     project.image.channels[1].flipY = false;
     const auto path = directory / "inputs.json";
-    ASSERT_NO_THROW(project::saveProject(path, project));
+    ASSERT_NO_THROW(Project::saveProject(path, project));
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(path, warnings), project);
+    EXPECT_EQ(Project::loadProject(path, warnings), project);
     ASSERT_EQ(warnings.size(), 1u);
     EXPECT_NE(warnings[0].find("flipY"), std::string::npos);
 }
@@ -120,13 +120,13 @@ TEST_F(ProjectFileTest, ReadsDefaultsAndRejectsInvalidDocuments)
     write(directory / "image.glsl", "x");
     write(path, valid);
     std::vector<std::string> warnings;
-    EXPECT_NO_THROW(project::loadProject(path, warnings));
+    EXPECT_NO_THROW(Project::loadProject(path, warnings));
     write(path,
           R"({"format":"fragmentoy","version":3,)"
           R"("passes":{"image":{"sourceFile":"image.glsl","channels":[{"type":"texture2d",)"
           R"("asset":{"path":"../foo.png"}},null,null,null]}}})");
-    const auto defaults = project::loadProject(path, warnings);
-    EXPECT_EQ(defaults.image.channels[0].sampler.filter, project::ProjectSampler::Filter::Linear);
+    const auto defaults = Project::loadProject(path, warnings);
+    EXPECT_EQ(defaults.image.channels[0].sampler.filter, Project::ProjectSampler::Filter::Linear);
     EXPECT_TRUE(defaults.image.channels[0].sampler.repeat);
     EXPECT_TRUE(defaults.image.channels[0].flipY);
     EXPECT_EQ(defaults.image.channels[0].sampler.anisotropy, 1);
@@ -160,7 +160,7 @@ TEST_F(ProjectFileTest, ReadsDefaultsAndRejectsInvalidDocuments)
         SCOPED_TRACE(contents);
         write(path, contents);
         warnings.clear();
-        EXPECT_ANY_THROW(project::loadProject(path, warnings));
+        EXPECT_ANY_THROW(Project::loadProject(path, warnings));
     }
 }
 
@@ -175,44 +175,44 @@ TEST_F(ProjectFileTest, MigratesOrientationAndValidatesAnisotropy)
     };
     std::vector<std::string> warnings;
     write(path, document(R"({"type":"texture2d","asset":{"id":"texture"},"sampler":{"flipY":false}})"));
-    const auto legacy = project::loadProject(path, warnings);
+    const auto legacy = Project::loadProject(path, warnings);
     EXPECT_FALSE(legacy.image.channels[0].flipY);
     EXPECT_EQ(legacy.image.channels[0].sampler.anisotropy, 1);
     write(path, document(R"({"type":"none","sampler":{"flipY":false,"anisotropy":16}})"));
-    const auto migrated = project::loadProject(path, warnings);
+    const auto migrated = Project::loadProject(path, warnings);
     EXPECT_FALSE(migrated.image.channels[0].flipY);
     EXPECT_EQ(migrated.image.channels[0].sampler.anisotropy, 16);
-    const auto snapshot = project::serializeProjectSnapshot(migrated);
+    const auto snapshot = Project::serializeProjectSnapshot(migrated);
     EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("anisotropy"\s*:\s*16)")));
     EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("flipY"\s*:\s*false)")));
     EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("sourceFile"\s*:\s*"image.glsl")")));
     EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("source"\s*:\s*"x")")));
     EXPECT_TRUE(std::regex_search(snapshot, std::regex(R"("version"\s*:\s*2)")));
-    project::saveProject(path, migrated);
+    Project::saveProject(path, migrated);
     const auto saved = read(path);
     EXPECT_NE(saved.find("\"anisotropy\": 16"), std::string::npos);
     EXPECT_NE(saved.find("\"flipY\": false"), std::string::npos);
-    EXPECT_EQ(project::loadProject(path, warnings), migrated);
+    EXPECT_EQ(Project::loadProject(path, warnings), migrated);
     write(path, document(R"({"type":"none","flipY":false,"sampler":{"flipY":false,"anisotropy":7}})"));
-    const auto matching = project::loadProject(path, warnings);
+    const auto matching = Project::loadProject(path, warnings);
     EXPECT_FALSE(matching.image.channels[0].flipY);
     EXPECT_EQ(matching.image.channels[0].sampler.anisotropy, 7);
     for (const auto& value : { "0", "17", "-1", "true", "1.5", "null", "\"2\"", "18446744073709551616" })
     {
         SCOPED_TRACE(value);
         write(path, document(std::string(R"({"type":"none","sampler":{"anisotropy":)") + value + "}}"));
-        EXPECT_ANY_THROW(project::loadProject(path, warnings));
+        EXPECT_ANY_THROW(Project::loadProject(path, warnings));
     }
     write(path, document(R"({"type":"none","flipY":true,"sampler":{"flipY":false}})"));
-    EXPECT_ANY_THROW(project::loadProject(path, warnings));
+    EXPECT_ANY_THROW(Project::loadProject(path, warnings));
     auto invalidProject = migrated;
     invalidProject.image.channels[0].sampler.anisotropy = 17;
-    EXPECT_ANY_THROW(project::saveProject(path, invalidProject));
+    EXPECT_ANY_THROW(Project::saveProject(path, invalidProject));
 }
 
 TEST_F(ProjectFileTest, MetadataRoundTripsInVersionThree)
 {
-    project::Project project;
+    Project::Project project;
     project.image.source = "unfinished GLSL";
     project.metadata.title =
         reinterpret_cast<const char*>(u8"\u041e\u0433\u043d\u0438 \u0433\u043e\u0440\u043e\u0434\u0430");
@@ -221,10 +221,10 @@ TEST_F(ProjectFileTest, MetadataRoundTripsInVersionThree)
         u8"\u041f\u0435\u0440\u0432\u0430\u044f \u0441\u0442\u0440\u043e\u043a\u0430\nSecond line");
     project.metadata.createdDate = "2024-02-29";
     const auto path = directory / "metadata.json";
-    ASSERT_NO_THROW(project::saveProject(path, project));
+    ASSERT_NO_THROW(Project::saveProject(path, project));
     EXPECT_TRUE(std::regex_search(read(path), std::regex(R"("version"\s*:\s*3\b)")));
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(path, warnings), project);
+    EXPECT_EQ(Project::loadProject(path, warnings), project);
     EXPECT_TRUE(warnings.empty());
 }
 
@@ -236,12 +236,12 @@ TEST_F(ProjectFileTest, RejectsOldVersionsAndLoadsOptionalMetadata)
     {
         write(path, "{\"format\":\"fragmentoy\",\"version\":" + std::to_string(version) +
                         R"(,"passes":{"image":{"source":"x","channels":[null,null,null,null]}}})");
-        EXPECT_THROW(project::loadProject(path, warnings), std::runtime_error);
+        EXPECT_THROW(Project::loadProject(path, warnings), std::runtime_error);
     }
     write(directory / "image.glsl", "x");
     write(path, R"({"format":"fragmentoy","version":3,"metadata":{"title":"Title"},)"
                 R"("passes":{"image":{"sourceFile":"image.glsl","channels":[null,null,null,null]}}})");
-    const auto loaded = project::loadProject(path, warnings);
+    const auto loaded = Project::loadProject(path, warnings);
     EXPECT_EQ(loaded.metadata.title, "Title");
     EXPECT_TRUE(loaded.metadata.author.empty());
 }
@@ -269,16 +269,16 @@ TEST_F(ProjectFileTest, RejectsInvalidMetadataOnLoadAndSave)
                   R"(,"passes":{"image":{"sourceFile":"image.glsl","channels":[null,null,null,null]}}})");
         write(directory / "image.glsl", "x");
         std::vector<std::string> warnings;
-        EXPECT_ANY_THROW(project::loadProject(path, warnings));
+        EXPECT_ANY_THROW(Project::loadProject(path, warnings));
     }
     write(path, "original bytes");
-    project::Project project;
+    Project::Project project;
     project.metadata.createdDate = "2023-02-29";
-    EXPECT_ANY_THROW(project::saveProject(path, project));
+    EXPECT_ANY_THROW(Project::saveProject(path, project));
     EXPECT_EQ(read(path), "original bytes");
     project.metadata.createdDate.clear();
     project.metadata.title = "first\nsecond";
-    EXPECT_ANY_THROW(project::saveProject(path, project));
+    EXPECT_ANY_THROW(Project::saveProject(path, project));
     EXPECT_EQ(read(path), "original bytes");
 }
 
@@ -286,64 +286,64 @@ TEST_F(ProjectFileTest, FailedSavePreservesExistingDestination)
 {
     const auto path = directory / "existing.json";
     write(path, "original bytes");
-    project::Project invalid;
+    Project::Project invalid;
     invalid.image.source = "shader";
-    invalid.image.channels[0].source = project::ChannelSource::Texture2D;
+    invalid.image.channels[0].source = Project::ChannelSource::Texture2D;
     invalid.image.channels[0].assetPath = "/tmp/absolute.png";
-    EXPECT_ANY_THROW(project::saveProject(path, invalid));
+    EXPECT_ANY_THROW(Project::saveProject(path, invalid));
     EXPECT_EQ(read(path), "original bytes");
 }
 
 TEST_F(ProjectFileTest, StoresSourcesInSeparateFiles)
 {
-    project::Project project;
+    Project::Project project;
     project.image.source = "image source\n";
     project.common = "common source\n";
     project.buffers[0].emplace();
     project.buffers[0]->source = "buffer source\n";
     const auto path = directory / "project.json";
-    ASSERT_NO_THROW(project::saveProject(path, project));
+    ASSERT_NO_THROW(Project::saveProject(path, project));
     EXPECT_EQ(read(directory / "image.glsl"), "image source\n");
     EXPECT_EQ(read(directory / "common.glsl"), "common source\n");
     EXPECT_EQ(read(directory / "buffer-a.glsl"), "buffer source\n");
     EXPECT_EQ(read(path).find("image source"), std::string::npos);
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(path, warnings), project);
+    EXPECT_EQ(Project::loadProject(path, warnings), project);
 }
 
 TEST_F(ProjectFileTest, CubePassRoundTripsAndRejectsInvalidReferences)
 {
-    project::Project project;
+    Project::Project project;
     project.image.source = "image";
     project.cubeA.emplace();
     project.cubeA->source = "cube shader";
-    project.cubeA->channels[0].source = project::ChannelSource::CubeA;
-    project.image.channels[1].source = project::ChannelSource::CubeA;
+    project.cubeA->channels[0].source = Project::ChannelSource::CubeA;
+    project.image.channels[1].source = Project::ChannelSource::CubeA;
     project.image.channels[1].sampler.anisotropy = 8;
     project.buffers[0].emplace();
-    project.buffers[0]->channels[1].source = project::ChannelSource::CubeA;
-    project.cubeA->channels[1].source = project::ChannelSource::Buffer;
+    project.buffers[0]->channels[1].source = Project::ChannelSource::CubeA;
+    project.cubeA->channels[1].source = Project::ChannelSource::Buffer;
     project.cubeA->channels[1].buffer = 0;
-    project.cubeA->channels[2].source = project::ChannelSource::Cubemap;
+    project.cubeA->channels[2].source = Project::ChannelSource::Cubemap;
     project.cubeA->channels[2].assetId = "static-cube";
-    project.cubeA->channels[3].source = project::ChannelSource::Keyboard;
+    project.cubeA->channels[3].source = Project::ChannelSource::Keyboard;
     const auto path = directory / "cube.json";
-    ASSERT_NO_THROW(project::saveProject(path, project));
+    ASSERT_NO_THROW(Project::saveProject(path, project));
     EXPECT_EQ(read(directory / "cube-a.glsl"), "cube shader");
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(path, warnings), project);
+    EXPECT_EQ(Project::loadProject(path, warnings), project);
     auto invalid = project;
     invalid.cubeA.reset();
-    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    EXPECT_THROW(Project::saveProject(path, invalid), std::runtime_error);
     invalid = project;
     invalid.image.channels[1].buffer = 0;
-    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    EXPECT_THROW(Project::saveProject(path, invalid), std::runtime_error);
     invalid = project;
     invalid.image.channels[1].assetId = "not-an-asset";
-    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    EXPECT_THROW(Project::saveProject(path, invalid), std::runtime_error);
     invalid = project;
-    invalid.getSourceFile(project::SourceId::CubeA) = invalid.getSourceFile(project::SourceId::Image);
-    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    invalid.getSourceFile(Project::SourceId::CubeA) = invalid.getSourceFile(Project::SourceId::Image);
+    EXPECT_THROW(Project::saveProject(path, invalid), std::runtime_error);
 
     const auto document = [](const std::string& channel)
     {
@@ -354,67 +354,67 @@ TEST_F(ProjectFileTest, CubePassRoundTripsAndRejectsInvalidReferences)
                                  R"({"type":"cubeA","asset":{"id":"x"}})" })
     {
         write(path, document(channel));
-        EXPECT_THROW(project::loadProject(path, warnings), std::runtime_error);
+        EXPECT_THROW(Project::loadProject(path, warnings), std::runtime_error);
     }
 }
 
 TEST_F(ProjectFileTest, SoundPassRoundTripsAndValidatesSourceAndReferences)
 {
-    auto project = project::Project {};
-    EXPECT_EQ(project.getSourceFile(project::SourceId::Sound), "sound.glsl");
+    auto project = Project::Project {};
+    EXPECT_EQ(project.getSourceFile(Project::SourceId::Sound), "sound.glsl");
     project.sound.emplace();
     project.sound->source = "sound shader";
     project.cubeA.emplace();
     project.buffers[0].emplace();
-    project.sound->channels[0].source = project::ChannelSource::Keyboard;
-    project.sound->channels[1].source = project::ChannelSource::CubeA;
-    project.sound->channels[2].source = project::ChannelSource::Buffer;
+    project.sound->channels[0].source = Project::ChannelSource::Keyboard;
+    project.sound->channels[1].source = Project::ChannelSource::CubeA;
+    project.sound->channels[2].source = Project::ChannelSource::Buffer;
     project.sound->channels[2].buffer = 0;
-    project.sound->channels[3].source = project::ChannelSource::Texture2D;
+    project.sound->channels[3].source = Project::ChannelSource::Texture2D;
     project.sound->channels[3].assetId = "texture";
     const auto path = directory / "sound.json";
-    ASSERT_NO_THROW(project::saveProject(path, project));
+    ASSERT_NO_THROW(Project::saveProject(path, project));
     EXPECT_EQ(read(directory / "sound.glsl"), "sound shader");
     auto warnings = std::vector<std::string> {};
-    EXPECT_EQ(project::loadProject(path, warnings), project);
+    EXPECT_EQ(Project::loadProject(path, warnings), project);
     auto invalid = project;
-    invalid.getSourceFile(project::SourceId::Sound) = invalid.getSourceFile(project::SourceId::Image);
-    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
-    invalid.getSourceFile(project::SourceId::Sound) = "";
-    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    invalid.getSourceFile(Project::SourceId::Sound) = invalid.getSourceFile(Project::SourceId::Image);
+    EXPECT_THROW(Project::saveProject(path, invalid), std::runtime_error);
+    invalid.getSourceFile(Project::SourceId::Sound) = "";
+    EXPECT_THROW(Project::saveProject(path, invalid), std::runtime_error);
     invalid = project;
     invalid.cubeA.reset();
-    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    EXPECT_THROW(Project::saveProject(path, invalid), std::runtime_error);
     fs::remove(directory / "sound.glsl");
-    EXPECT_THROW(project::loadProject(path, warnings), std::runtime_error);
+    EXPECT_THROW(Project::loadProject(path, warnings), std::runtime_error);
 }
 
 TEST_F(ProjectFileTest, PreservesCustomSourcePathsAndReportsMissingSource)
 {
-    project::Project project;
+    Project::Project project;
     project.image.source = "custom source";
-    project.getSourceFile(project::SourceId::Image) = "shaders/custom.glsl";
+    project.getSourceFile(Project::SourceId::Image) = "shaders/custom.glsl";
     const auto path = directory / "project.json";
-    ASSERT_NO_THROW(project::saveProject(path, project));
+    ASSERT_NO_THROW(Project::saveProject(path, project));
     EXPECT_EQ(read(directory / "shaders/custom.glsl"), "custom source");
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(path, warnings), project);
+    EXPECT_EQ(Project::loadProject(path, warnings), project);
     fs::remove(directory / "shaders/custom.glsl");
-    EXPECT_THROW(project::loadProject(path, warnings), std::runtime_error);
+    EXPECT_THROW(Project::loadProject(path, warnings), std::runtime_error);
 }
 
 TEST_F(ProjectFileTest, SaveAsCopiesCustomSourcesToNewDirectory)
 {
-    project::Project project;
+    Project::Project project;
     project.image.source = "original";
-    project.getSourceFile(project::SourceId::Image) = "shaders/image.glsl";
+    project.getSourceFile(Project::SourceId::Image) = "shaders/image.glsl";
     const auto original = directory / "original";
     const auto copy = directory / "copy";
     fs::create_directory(original);
     fs::create_directory(copy);
-    project::saveProject(original / "project.json", project);
+    Project::saveProject(original / "project.json", project);
     project.image.source = "modified";
-    project::saveProject(copy / "project.json", project);
+    Project::saveProject(copy / "project.json", project);
     EXPECT_EQ(read(original / "shaders/image.glsl"), "original");
     EXPECT_EQ(read(copy / "shaders/image.glsl"), "modified");
 }

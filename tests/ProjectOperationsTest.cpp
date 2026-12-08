@@ -5,10 +5,10 @@
 #include <string>
 #include <gtest/gtest.h>
 #include <cxxmcp/protocol/tool.hpp>
-#include "app/ProjectOperations.hpp"
-#include "project/ProjectPaths.hpp"
-#include "app/ProjectSession.hpp"
-#include "project/ProjectFile.hpp"
+#include "App/ProjectOperations.hpp"
+#include "Project/ProjectPaths.hpp"
+#include "App/ProjectSession.hpp"
+#include "Project/ProjectFile.hpp"
 
 namespace fs = std::filesystem;
 
@@ -25,17 +25,17 @@ TEST(ProjectOperationsTest, UntitledTemplateFirstSaveAndNewAfterOpen)
     const auto shaderContent = std::string("fixture source\n");
     { std::ofstream(manifest) << manifestContent; }
     { std::ofstream(shader) << shaderContent; }
-    app::ProjectSession session(dir / "resources");
+    App::ProjectSession session(dir / "resources");
     EXPECT_EQ(session.getProject().image.source, shaderContent);
     EXPECT_TRUE(session.getPath().empty());
     EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
     EXPECT_FALSE(session.isDirty());
-    EXPECT_THROW(app::saveProject(session, dir / "missing" / "project.json"), std::exception);
+    EXPECT_THROW(App::saveProject(session, dir / "missing" / "project.json"), std::exception);
     EXPECT_TRUE(session.getPath().empty());
     EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
     EXPECT_FALSE(session.isDirty());
     const auto path = dir / "project.json";
-    app::saveProject(session, path);
+    App::saveProject(session, path);
     EXPECT_EQ(session.getPath(), path);
     EXPECT_FALSE(session.getProject().metadata.createdDate.empty());
     EXPECT_FALSE(session.isDirty());
@@ -46,7 +46,7 @@ TEST(ProjectOperationsTest, UntitledTemplateFirstSaveAndNewAfterOpen)
     std::ifstream templateShader(shader);
     EXPECT_EQ(std::string(std::istreambuf_iterator<char>(templateManifest), {}), manifestContent);
     EXPECT_EQ(std::string(std::istreambuf_iterator<char>(templateShader), {}), shaderContent);
-    app::openProject(session, path, false);
+    App::openProject(session, path, false);
     EXPECT_EQ(session.getPath(), path);
     session.create();
     EXPECT_EQ(session.getProject().image.source, shaderContent);
@@ -61,21 +61,21 @@ TEST(ProjectOperationsTest, DefaultBufferSourceIsLoadedFromResource)
     const auto dir = fs::temp_directory_path() / "fragmentoy-buffer-resource-test";
     fs::remove_all(dir);
     fs::create_directories(dir / "default_project");
-    EXPECT_THROW(app::loadDefaultBufferSource(dir), std::runtime_error);
+    EXPECT_THROW(App::loadDefaultBufferSource(dir), std::runtime_error);
     { std::ofstream(dir / "default_project" / "default_buffer.glsl") << "first source\n"; }
-    EXPECT_EQ(app::loadDefaultBufferSource(dir), "first source\n");
+    EXPECT_EQ(App::loadDefaultBufferSource(dir), "first source\n");
     { std::ofstream(dir / "default_project" / "default_buffer.glsl") << "changed source\n"; }
-    EXPECT_EQ(app::loadDefaultBufferSource(dir), "changed source\n");
+    EXPECT_EQ(App::loadDefaultBufferSource(dir), "changed source\n");
     fs::remove_all(dir);
 }
 
 TEST(ProjectOperationsTest, DefaultSoundSourceIsLoadedWithoutEnablingThePass)
 {
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     EXPECT_FALSE(session.getProject().sound);
-    const auto source = app::loadDefaultSoundSource(FRAGMENTOY_RESOURCES);
+    const auto source = App::loadDefaultSoundSource(FRAGMENTOY_RESOURCES);
     EXPECT_NE(source.find("mainSound"), std::string::npos);
-    EXPECT_THROW(app::loadDefaultSoundSource(fs::temp_directory_path() / "missing-sound-resources"),
+    EXPECT_THROW(App::loadDefaultSoundSource(fs::temp_directory_path() / "missing-sound-resources"),
         std::runtime_error);
 }
 
@@ -87,7 +87,7 @@ TEST(ProjectOperationsTest, NewLoadsTemplateAndFailurePreservesSession)
     fs::copy(fs::path(FRAGMENTOY_RESOURCES) / "default_project", dir / "resources" / "default_project",
              fs::copy_options::recursive);
     const auto templateDir = dir / "resources" / "default_project";
-    app::ProjectSession session(dir / "resources");
+    App::ProjectSession session(dir / "resources");
     EXPECT_TRUE(session.getPath().empty());
     EXPECT_FALSE(session.isDirty());
     EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
@@ -114,7 +114,7 @@ TEST(ProjectOperationsTest, NewLoadsTemplateAndFailurePreservesSession)
     EXPECT_EQ(session.getPath(), savedPath);
     EXPECT_TRUE(session.isDirty());
     // Explicit startup projects do not depend on the bundled template.
-    EXPECT_NO_THROW(app::ProjectSession(dir / "resources", savedPath));
+    EXPECT_NO_THROW(App::ProjectSession(dir / "resources", savedPath));
     fs::remove_all(dir);
 }
 
@@ -129,7 +129,7 @@ TEST(ProjectOperationsTest, TemplateRejectsRelativeAssetsWithoutReplacingSession
         std::ofstream(manifest) << R"({"format":"fragmentoy","version":3,"passes":{"image":)"
                                   R"({"sourceFile":"image.glsl","channels":[null,null,null,null]}}})";
     }
-    app::ProjectSession session(dir);
+    App::ProjectSession session(dir);
     session.getProject().image.source = "unsaved";
     {
         std::ofstream(manifest) << R"({"format":"fragmentoy","version":3,"passes":{"image":)"
@@ -149,15 +149,15 @@ TEST(ProjectOperationsTest, SaveOpenAndRejectDirtyWithoutLosingState)
     fs::remove_all(dir);
     fs::create_directories(dir);
     const auto file = dir / "test.fragmentoy.json";
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     session.getProject().image.source = "original";
-    app::saveProject(session, file);
+    App::saveProject(session, file);
     session.getProject().image.source = "edited";
-    EXPECT_THROW(app::openProject(session, file, false), std::runtime_error);
+    EXPECT_THROW(App::openProject(session, file, false), std::runtime_error);
     EXPECT_EQ(session.getProject().image.source, "edited");
     EXPECT_EQ(session.getPath(), file);
     EXPECT_TRUE(session.isDirty());
-    app::openProject(session, file, true);
+    App::openProject(session, file, true);
     EXPECT_EQ(session.getProject().image.source, "original");
     EXPECT_FALSE(session.isDirty());
     fs::remove_all(dir);
@@ -168,14 +168,14 @@ TEST(ProjectOperationsTest, FailedOperationsPreserveSession)
     const auto dir = fs::temp_directory_path() / "fragmentoy-operations-fail";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     session.getProject().image.source = "keep";
-    EXPECT_THROW(app::saveProject(session, {}), std::runtime_error);
-    EXPECT_THROW(app::saveProject(session, "relative.json"), std::runtime_error);
-    EXPECT_THROW(app::openProject(session, dir / "missing", true), std::exception);
+    EXPECT_THROW(App::saveProject(session, {}), std::runtime_error);
+    EXPECT_THROW(App::saveProject(session, "relative.json"), std::runtime_error);
+    EXPECT_THROW(App::openProject(session, dir / "missing", true), std::exception);
     { std::ofstream(dir / "bad") << "not json"; }
-    EXPECT_THROW(app::openProject(session, dir / "bad", true), std::exception);
-    EXPECT_THROW(app::saveProject(session, dir / "missing" / "file"), std::exception);
+    EXPECT_THROW(App::openProject(session, dir / "bad", true), std::exception);
+    EXPECT_THROW(App::saveProject(session, dir / "missing" / "file"), std::exception);
     EXPECT_EQ(session.getProject().image.source, "keep");
     EXPECT_TRUE(session.getPath().empty());
     EXPECT_TRUE(session.isDirty());
@@ -187,30 +187,30 @@ TEST(ProjectOperationsTest, ReloadUsesDiskAndPreservesDirtyStateOnFailure)
     const auto dir = fs::temp_directory_path() / "fragmentoy-reload-test";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
-    EXPECT_THROW(app::reloadProject(session, false), std::runtime_error);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
+    EXPECT_THROW(App::reloadProject(session, false), std::runtime_error);
     session.getProject().image.source = "saved";
     session.save(dir / "project.json");
     { std::ofstream(dir / "image.glsl") << "external"; }
-    app::reloadProject(session, false);
+    App::reloadProject(session, false);
     EXPECT_EQ(session.getProject().image.source, "external");
     EXPECT_FALSE(session.isDirty());
     session.getProject().image.source = "unsaved";
     { std::ofstream(dir / "image.glsl") << "new external"; }
-    EXPECT_THROW(app::reloadProject(session, false), std::runtime_error);
+    EXPECT_THROW(App::reloadProject(session, false), std::runtime_error);
     EXPECT_EQ(session.getProject().image.source, "unsaved");
     EXPECT_TRUE(session.isDirty());
     fs::remove(dir / "image.glsl");
-    EXPECT_THROW(app::reloadProject(session, true), std::runtime_error);
+    EXPECT_THROW(App::reloadProject(session, true), std::runtime_error);
     EXPECT_EQ(session.getProject().image.source, "unsaved");
     EXPECT_EQ(session.getPath(), dir / "project.json");
     EXPECT_TRUE(session.isDirty());
     { std::ofstream(dir / "image.glsl") << "new external"; }
-    app::reloadProject(session, true);
+    App::reloadProject(session, true);
     EXPECT_EQ(session.getProject().image.source, "new external");
     EXPECT_FALSE(session.isDirty());
     { std::ofstream(dir / "project.json") << "invalid"; }
-    EXPECT_THROW(app::reloadProject(session, false), std::runtime_error);
+    EXPECT_THROW(App::reloadProject(session, false), std::runtime_error);
     EXPECT_EQ(session.getProject().image.source, "new external");
     EXPECT_FALSE(session.isDirty());
     fs::remove_all(dir);
@@ -219,14 +219,14 @@ TEST(ProjectOperationsTest, ReloadUsesDiskAndPreservesDirtyStateOnFailure)
 TEST(ProjectOperationsTest, SaveKeyboardChannelWithSdkLinked)
 {
     // Exercise JSON code from both dependencies in the same executable.
-    const mcp::protocol::Json sdkValue = {{"nested", {{"enabled", true}}}};
+    const Mcp::protocol::Json sdkValue = {{"nested", {{"enabled", true}}}};
     EXPECT_TRUE(sdkValue["nested"]["enabled"].get<bool>());
     const auto path = fs::temp_directory_path() / "fragmentoy-keyboard-json-test.json";
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
-    session.getProject().image.channels[0].source = project::ChannelSource::Keyboard;
-    EXPECT_NO_THROW(app::saveProject(session, path));
-    app::openProject(session, path, false);
-    EXPECT_EQ(session.getProject().image.channels[0].source, project::ChannelSource::Keyboard);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
+    session.getProject().image.channels[0].source = Project::ChannelSource::Keyboard;
+    EXPECT_NO_THROW(App::saveProject(session, path));
+    App::openProject(session, path, false);
+    EXPECT_EQ(session.getProject().image.channels[0].source, Project::ChannelSource::Keyboard);
     fs::remove(path);
 }
 
@@ -236,20 +236,20 @@ TEST(ProjectOperationsTest, SaveAsKeepsRelativeAssetTarget)
     fs::remove_all(dir);
     fs::create_directories(dir / "new");
     { std::ofstream image(dir / "pixel.ppm", std::ios::binary); image << "P6\n1 1\n255\n"; image.write("\x12\x34\x56", 3); }
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& channel = session.getProject().image.channels[0];
-    channel.source = project::ChannelSource::Texture2D;
+    channel.source = Project::ChannelSource::Texture2D;
     channel.assetPath = "pixel.ppm";
     session.getProject().sound.emplace().channels[0] = channel;
-    app::saveProject(session, dir / "original.json");
-    app::openProject(session, dir / "original.json", false);
-    app::saveProject(session, dir / "new" / "copy.json");
+    App::saveProject(session, dir / "original.json");
+    App::openProject(session, dir / "original.json", false);
+    App::saveProject(session, dir / "new" / "copy.json");
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "../pixel.ppm");
     ASSERT_TRUE(session.getProject().sound);
     EXPECT_EQ(session.getProject().sound->channels[0].assetPath, "../pixel.ppm");
     ASSERT_TRUE(session.prepareRenderProject().sound);
     EXPECT_EQ(session.prepareRenderProject().sound->channels[0].width, 1);
-    app::openProject(session, dir / "new" / "copy.json", false);
+    App::openProject(session, dir / "new" / "copy.json", false);
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "../pixel.ppm");
     fs::remove_all(dir);
 }
@@ -259,7 +259,7 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
     const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-isolation";
     fs::remove_all(dir);
     fs::create_directories(dir / "custom");
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& project = session.getProject();
     project.image.source = "original image";
     project.common = "original common";
@@ -267,8 +267,8 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
     project.cubeA->source = "original cube";
     project.sound.emplace();
     project.sound->source = "original sound";
-    project.getSourceFile(project::SourceId::Image) = "custom/../custom/image.glsl";
-    project.getSourceFile(project::SourceId::Common) = "custom/common.glsl";
+    project.getSourceFile(Project::SourceId::Image) = "custom/../custom/image.glsl";
+    project.getSourceFile(Project::SourceId::Common) = "custom/common.glsl";
     for (std::size_t i = 0; i < project.buffers.size(); ++i)
     {
         project.buffers[i].emplace();
@@ -284,7 +284,7 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
     const auto manifestBytes = readBytes(original);
-    std::array<std::string, project::sourceCount> sourceBytes;
+    std::array<std::string, Project::sourceCount> sourceBytes;
     for (std::size_t i = 0; i < sourceBytes.size(); ++i)
         sourceBytes[i] = readBytes(dir / before.sourceFiles[i]);
     session.getProject().image.source = "copy image";
@@ -292,8 +292,8 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
     session.getProject().common = "copy common";
     session.save(copy);
     std::vector<std::string> warnings;
-    const auto loadedOriginal = project::loadProject(original, warnings);
-    const auto loadedCopy = project::loadProject(copy, warnings);
+    const auto loadedOriginal = Project::loadProject(original, warnings);
+    const auto loadedCopy = Project::loadProject(copy, warnings);
     EXPECT_EQ(loadedOriginal, before);
     EXPECT_EQ(loadedCopy.image.source, "copy image");
     ASSERT_TRUE(loadedCopy.common);
@@ -309,9 +309,9 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
     session.save(dir / "another" / "third.json");
     session.getProject().image.source = "third image";
     session.save(dir / "another" / "third.json");
-    EXPECT_EQ(project::loadProject(copy, warnings).image.source, "copy image");
-    EXPECT_EQ(project::loadProject(original, warnings), before);
-    EXPECT_EQ(project::loadProject(dir / "another" / "third.json", warnings).image.source, "third image");
+    EXPECT_EQ(Project::loadProject(copy, warnings).image.source, "copy image");
+    EXPECT_EQ(Project::loadProject(original, warnings), before);
+    EXPECT_EQ(Project::loadProject(dir / "another" / "third.json", warnings).image.source, "third image");
     EXPECT_EQ(readBytes(original), manifestBytes);
     for (std::size_t i = 0; i < sourceBytes.size(); ++i)
         EXPECT_EQ(readBytes(dir / before.sourceFiles[i]), sourceBytes[i]);
@@ -323,7 +323,7 @@ TEST(ProjectOperationsTest, SaveAsCollisionIsRejectedBeforeWriting)
     const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-collision";
     fs::remove_all(dir);
     fs::create_directories(dir / "copy.json.sources");
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     session.getProject().image.source = "original";
     session.save(dir / "original.json");
     session.getProject().image.source = "edited";
@@ -343,7 +343,7 @@ TEST(ProjectOperationsTest, SaveAsRejectsExistingSoundSource)
     const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-sound-collision";
     fs::remove_all(dir);
     fs::create_directories(dir / "copy.json.sources");
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     session.getProject().sound.emplace().source = "sound";
     session.save(dir / "original.json");
     { std::ofstream(dir / "copy.json.sources" / "sound.glsl") << "unrelated"; }
@@ -356,32 +356,32 @@ TEST(ProjectOperationsTest, SaveAsRejectsExistingSoundSource)
 
 TEST(ProjectOperationsTest, RemovingPassesClearsSoundReferences)
 {
-    auto project = project::Project {};
+    auto project = Project::Project {};
     project.sound.emplace();
     project.buffers[0].emplace();
     project.cubeA.emplace();
-    project.sound->channels[0].source = project::ChannelSource::Buffer;
+    project.sound->channels[0].source = Project::ChannelSource::Buffer;
     project.sound->channels[0].buffer = 0;
-    project.sound->channels[1].source = project::ChannelSource::CubeA;
-    app::removeBuffer(project, 0);
-    app::removeCubeA(project);
-    EXPECT_EQ(project.sound->channels[0].source, project::ChannelSource::None);
-    EXPECT_EQ(project.sound->channels[1].source, project::ChannelSource::None);
+    project.sound->channels[1].source = Project::ChannelSource::CubeA;
+    App::removeBuffer(project, 0);
+    App::removeCubeA(project);
+    EXPECT_EQ(project.sound->channels[0].source, Project::ChannelSource::None);
+    EXPECT_EQ(project.sound->channels[1].source, Project::ChannelSource::None);
 }
 
 TEST(ProjectOperationsTest, SoundPassCommandsUseDefaultAndExistingChannels)
 {
-    auto project = project::Project {};
-    app::addPass(project, "sound", "buffer", "cube", "sound default");
+    auto project = Project::Project {};
+    App::addPass(project, "sound", "buffer", "cube", "sound default");
     ASSERT_TRUE(project.sound);
     EXPECT_EQ(project.sound->source, "sound default");
-    EXPECT_EQ(app::setShaderSource(project, "sound", "edited"), project::SourceId::Sound);
-    EXPECT_EQ(app::getChannel(project, "sound", 3).source, project::ChannelSource::None);
-    EXPECT_EQ(app::listPasses(project), (std::vector<std::string> { "sound", "image" }));
-    EXPECT_THROW(app::addPass(project, "sound", "", "", ""), std::runtime_error);
-    app::removePass(project, "sound");
+    EXPECT_EQ(App::setShaderSource(project, "sound", "edited"), Project::SourceId::Sound);
+    EXPECT_EQ(App::getChannel(project, "sound", 3).source, Project::ChannelSource::None);
+    EXPECT_EQ(App::listPasses(project), (std::vector<std::string> { "sound", "image" }));
+    EXPECT_THROW(App::addPass(project, "sound", "", "", ""), std::runtime_error);
+    App::removePass(project, "sound");
     EXPECT_FALSE(project.sound);
-    EXPECT_THROW(app::getChannel(project, "sound", 0), std::runtime_error);
+    EXPECT_THROW(App::getChannel(project, "sound", 0), std::runtime_error);
 }
 
 TEST(ProjectOperationsTest, SaveAsRejectsConflictingDirectoryAndSaveAcceptsPathAlias)
@@ -389,7 +389,7 @@ TEST(ProjectOperationsTest, SaveAsRejectsConflictingDirectoryAndSaveAcceptsPathA
     const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-parent";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     session.save(dir / "original.json");
     session.getProject().image.source = "updated";
     EXPECT_NO_THROW(session.save(dir / "." / "original.json"));
@@ -399,7 +399,7 @@ TEST(ProjectOperationsTest, SaveAsRejectsConflictingDirectoryAndSaveAcceptsPathA
     EXPECT_TRUE(session.isDirty());
     EXPECT_FALSE(fs::exists(dir / "copy.json"));
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(dir / "original.json", warnings).image.source, "updated");
+    EXPECT_EQ(Project::loadProject(dir / "original.json", warnings).image.source, "updated");
     fs::remove_all(dir);
 }
 
@@ -408,7 +408,7 @@ TEST(ProjectOperationsTest, SaveAsRejectsSymlinkedSourceDirectory)
     const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-symlink";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     session.getProject().image.source = "original";
     session.save(dir / "original.json");
     std::error_code error;
@@ -422,7 +422,7 @@ TEST(ProjectOperationsTest, SaveAsRejectsSymlinkedSourceDirectory)
     EXPECT_THROW(session.save(dir / "copy.json"), std::runtime_error);
     EXPECT_TRUE(session.isDirty());
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(dir / "original.json", warnings).image.source, "original");
+    EXPECT_EQ(Project::loadProject(dir / "original.json", warnings).image.source, "original");
     fs::remove_all(dir);
 }
 
@@ -431,7 +431,7 @@ TEST(ProjectOperationsTest, SavingThroughManifestSymlinkUsesCurrentProjectDirect
     const auto dir = fs::temp_directory_path() / "fragmentoy-save-manifest-symlink";
     fs::remove_all(dir);
     fs::create_directories(dir / "alias");
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     session.save(dir / "original.json");
     { std::ofstream(dir / "alias" / "image.glsl") << "unrelated"; }
     std::error_code error;
@@ -448,7 +448,7 @@ TEST(ProjectOperationsTest, SavingThroughManifestSymlinkUsesCurrentProjectDirect
     std::ifstream file(dir / "alias" / "image.glsl");
     EXPECT_EQ(std::string(std::istreambuf_iterator<char>(file), {}), "unrelated");
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(dir / "original.json", warnings).image.source, "updated");
+    EXPECT_EQ(Project::loadProject(dir / "original.json", warnings).image.source, "updated");
     fs::remove_all(dir);
 }
 
@@ -458,60 +458,60 @@ TEST(ProjectOperationsTest, SaveWithoutPathAcceptsExistingRelativeSessionPath)
     fs::remove_all(dir);
     fs::create_directories(dir);
     const auto absolute = dir / "project.json";
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
-    app::saveProject(session, absolute);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::saveProject(session, absolute);
     const auto relative = fs::relative(absolute, fs::current_path());
     session.open(relative);
     session.getProject().image.source = "updated";
-    EXPECT_NO_THROW(app::saveProject(session));
+    EXPECT_NO_THROW(App::saveProject(session));
     EXPECT_EQ(session.getPath(), relative);
     EXPECT_FALSE(session.isDirty());
-    EXPECT_THROW(app::saveProject(session, relative), std::runtime_error);
+    EXPECT_THROW(App::saveProject(session, relative), std::runtime_error);
     fs::remove_all(dir);
 }
 
 TEST(ProjectOperationsTest, SetShaderSourceRequiresExistingPass)
 {
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& project = session.getProject();
-    app::setShaderSource(project, "image", "new image");
+    App::setShaderSource(project, "image", "new image");
     EXPECT_EQ(project.image.source, "new image");
-    EXPECT_THROW(app::setShaderSource(project, "common", "bad"), std::runtime_error);
-    EXPECT_THROW(app::setShaderSource(project, "bufferA", "bad"), std::runtime_error);
-    EXPECT_THROW(app::setShaderSource(project, "cubeA", "bad"), std::runtime_error);
-    EXPECT_THROW(app::setShaderSource(project, "unknown", "bad"), std::runtime_error);
+    EXPECT_THROW(App::setShaderSource(project, "common", "bad"), std::runtime_error);
+    EXPECT_THROW(App::setShaderSource(project, "bufferA", "bad"), std::runtime_error);
+    EXPECT_THROW(App::setShaderSource(project, "cubeA", "bad"), std::runtime_error);
+    EXPECT_THROW(App::setShaderSource(project, "unknown", "bad"), std::runtime_error);
     EXPECT_FALSE(project.common.has_value());
     EXPECT_FALSE(project.buffers[0].has_value());
     EXPECT_FALSE(project.cubeA);
     project.common = "common";
     project.buffers[0].emplace();
-    app::setShaderSource(project, "common", "new common");
-    app::setShaderSource(project, "bufferA", "new buffer");
+    App::setShaderSource(project, "common", "new common");
+    App::setShaderSource(project, "bufferA", "new buffer");
     EXPECT_EQ(*project.common, "new common");
     EXPECT_EQ(project.buffers[0]->source, "new buffer");
     project.cubeA.emplace();
-    EXPECT_EQ(app::setShaderSource(project, "cubeA", "new cube"), project::SourceId::CubeA);
+    EXPECT_EQ(App::setShaderSource(project, "cubeA", "new cube"), Project::SourceId::CubeA);
     EXPECT_EQ(project.cubeA->source, "new cube");
-    EXPECT_THROW(app::setShaderSource(project, "sound", "bad"), std::runtime_error);
+    EXPECT_THROW(App::setShaderSource(project, "sound", "bad"), std::runtime_error);
     EXPECT_TRUE(session.isDirty());
 }
 
 TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
 {
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& project = session.getProject();
     project.image.source = "unsaved shader";
     project.metadata.title = "unsaved title";
-    project.image.channels[1].source = project::ChannelSource::Keyboard;
-    project.getSourceFile(project::SourceId::Image) = "custom/image.glsl";
-    project.getSourceFile(project::SourceId::Common) = "custom/common.glsl";
-    project.getSourceFile(project::SourceId::BufferC) = "custom/buffer-c.glsl";
+    project.image.channels[1].source = Project::ChannelSource::Keyboard;
+    project.getSourceFile(Project::SourceId::Image) = "custom/image.glsl";
+    project.getSourceFile(Project::SourceId::Common) = "custom/common.glsl";
+    project.getSourceFile(Project::SourceId::BufferC) = "custom/buffer-c.glsl";
     project.common = "unsaved common";
     project.buffers[2].emplace();
     project.buffers[2]->source = "unsaved buffer";
     project.sound.emplace().source = "unsaved sound";
-    project.sound->channels[3].source = project::ChannelSource::Keyboard;
-    auto json = mcp::protocol::Json::parse(project::serializeProjectSnapshot(project));
+    project.sound->channels[3].source = Project::ChannelSource::Keyboard;
+    auto json = Mcp::protocol::Json::parse(Project::serializeProjectSnapshot(project));
     EXPECT_EQ(json["format"], "fragmentoy");
     EXPECT_EQ(json["version"], 2);
     EXPECT_EQ(json["metadata"]["title"], "unsaved title");
@@ -532,10 +532,10 @@ TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
     EXPECT_TRUE(session.isDirty());
     project.cubeA.emplace();
     project.cubeA->source = "unsaved cube";
-    project.cubeA->channels[0].source = project::ChannelSource::CubeA;
-    project.image.channels[2].source = project::ChannelSource::CubeA;
-    project.getSourceFile(project::SourceId::CubeA) = "custom/cube-a.glsl";
-    json = mcp::protocol::Json::parse(project::serializeProjectSnapshot(project));
+    project.cubeA->channels[0].source = Project::ChannelSource::CubeA;
+    project.image.channels[2].source = Project::ChannelSource::CubeA;
+    project.getSourceFile(Project::SourceId::CubeA) = "custom/cube-a.glsl";
+    json = Mcp::protocol::Json::parse(Project::serializeProjectSnapshot(project));
     EXPECT_EQ(json["version"], 2);
     EXPECT_EQ(json["passes"]["cubeA"]["source"], "unsaved cube");
     EXPECT_EQ(json["passes"]["cubeA"]["sourceFile"], "custom/cube-a.glsl");
@@ -549,10 +549,10 @@ TEST(ProjectOperationsTest, SnapshotShowsPlannedAndSavedSourcePaths)
     const auto dir = fs::temp_directory_path() / "fragmentoy-snapshot-paths";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
-    auto snapshot = [&] { return mcp::protocol::Json::parse(project::serializeProjectSnapshot(session.getProject())); };
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto snapshot = [&] { return Mcp::protocol::Json::parse(Project::serializeProjectSnapshot(session.getProject())); };
     EXPECT_EQ(snapshot()["passes"]["image"]["sourceFile"], "image.glsl");
-    session.getProject().getSourceFile(project::SourceId::Image) = "custom/source.glsl";
+    session.getProject().getSourceFile(Project::SourceId::Image) = "custom/source.glsl";
     session.save(dir / "original.json");
     EXPECT_EQ(snapshot()["passes"]["image"]["sourceFile"], "custom/source.glsl");
     session.save(dir / "copy.json");
@@ -567,15 +567,15 @@ TEST(ProjectOperationsTest, VolumeBindingsRoundTripAndRejectBrokenAssets)
     const auto dir = fs::temp_directory_path() / "fragmentoy-volume-session-test";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& project = session.getProject();
-    project.image.channels[0].source = project::ChannelSource::Volume;
+    project.image.channels[0].source = Project::ChannelSource::Volume;
     project.image.channels[0].assetId = "27012b4eadd0c3ce12498b867058e4f717ce79e10a99568cca461682d84a4b04";
-    project.image.channels[0].sampler.filter = project::ProjectSampler::Filter::Mipmap;
+    project.image.channels[0].sampler.filter = Project::ProjectSampler::Filter::Mipmap;
     project.image.channels[0].sampler.repeat = false;
     project.image.channels[0].sampler.anisotropy = 8;
     project.buffers[0].emplace();
-    project.buffers[0]->channels[1].source = project::ChannelSource::Volume;
+    project.buffers[0]->channels[1].source = Project::ChannelSource::Volume;
     project.buffers[0]->channels[1].assetId = "aea6b99da1d53055107966b59ac5444fc8bc7b3ce2d0bbb6a4a3cbae1d97f3aa";
     const auto path = dir / "project.json";
     session.save(path);
@@ -583,33 +583,33 @@ TEST(ProjectOperationsTest, VolumeBindingsRoundTripAndRejectBrokenAssets)
     session.open(path);
     EXPECT_EQ(session.getProject(), saved);
     const auto render = session.prepareRenderProject();
-    EXPECT_EQ(render.image.channels[0].kind, render::StaticMediaKind::Volume);
+    EXPECT_EQ(render.image.channels[0].kind, Render::StaticMediaKind::Volume);
     EXPECT_EQ(render.image.channels[0].depth, 32);
     EXPECT_EQ(render.image.channels[0].format.channels, 1);
-    EXPECT_EQ(render.image.channels[0].filter, render::ImageChannel::Filter::Mipmap);
+    EXPECT_EQ(render.image.channels[0].filter, Render::ImageChannel::Filter::Mipmap);
     EXPECT_FALSE(render.image.channels[0].repeat);
     EXPECT_EQ(render.image.channels[0].anisotropy, 8);
     ASSERT_TRUE(render.buffers[0]);
-    EXPECT_EQ(render.buffers[0]->channels[1].kind, render::StaticMediaKind::Volume);
+    EXPECT_EQ(render.buffers[0]->channels[1].kind, Render::StaticMediaKind::Volume);
     EXPECT_EQ(render.buffers[0]->channels[1].format.channels, 4);
     EXPECT_EQ(render.buffers[0]->channels[1].anisotropy, 1);
     auto broken = saved;
     broken.image.channels[0].assetId = "missing";
-    project::saveProject(dir / "missing.json", broken);
+    Project::saveProject(dir / "missing.json", broken);
     EXPECT_THROW(session.open(dir / "missing.json"), std::runtime_error);
     EXPECT_EQ(session.getProject(), saved);
     EXPECT_EQ(session.getPath(), path);
     broken.image.channels[0].assetId.clear();
     broken.image.channels[0].assetPath = "bad.bin";
     { std::ofstream(dir / "bad.bin", std::ios::binary) << "bad"; }
-    project::saveProject(dir / "bad.json", broken);
+    Project::saveProject(dir / "bad.json", broken);
     EXPECT_THROW(session.open(dir / "bad.json"), std::runtime_error);
     EXPECT_EQ(session.getProject(), saved);
     EXPECT_EQ(session.getPath(), path);
     fs::copy_file(fs::path(FRAGMENTOY_RESOURCES) / "volumes" /
         "27012b4eadd0c3ce12498b867058e4f717ce79e10a99568cca461682d84a4b04.bin", dir / "relative.bin");
     broken.image.channels[0].assetPath = "relative.bin";
-    project::saveProject(dir / "relative.json", broken);
+    Project::saveProject(dir / "relative.json", broken);
     session.open(dir / "relative.json");
     EXPECT_EQ(session.prepareRenderProject().image.channels[0].depth, 32);
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "relative.bin");
@@ -618,7 +618,7 @@ TEST(ProjectOperationsTest, VolumeBindingsRoundTripAndRejectBrokenAssets)
 
 TEST(ProjectOperationsTest, SamplerAndOrientationPreferencesParticipateInDirtyState)
 {
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& channel = session.getProject().image.channels[0];
     EXPECT_FALSE(session.isDirty());
     channel.sampler.anisotropy = 5;
@@ -639,15 +639,15 @@ TEST(ProjectOperationsTest, CubePassRebasesAssetsAndProducesDistinctRenderInputs
     fs::create_directories(dir / "copy");
     fs::copy_file(fs::path(FRAGMENTOY_RESOURCES) / "volumes" /
         "27012b4eadd0c3ce12498b867058e4f717ce79e10a99568cca461682d84a4b04.bin", dir / "original" / "volume.bin");
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& project = session.getProject();
     EXPECT_FALSE(session.isDirty());
     project.cubeA.emplace();
     project.cubeA->source = "cube shader";
-    project.cubeA->channels[0].source = project::ChannelSource::CubeA;
-    project.cubeA->channels[1].source = project::ChannelSource::Volume;
+    project.cubeA->channels[0].source = Project::ChannelSource::CubeA;
+    project.cubeA->channels[1].source = Project::ChannelSource::Volume;
     project.cubeA->channels[1].assetPath = "volume.bin";
-    project.image.channels[0].source = project::ChannelSource::CubeA;
+    project.image.channels[0].source = Project::ChannelSource::CubeA;
     project.image.channels[0].sampler.anisotropy = 8;
     EXPECT_TRUE(session.isDirty());
     session.save(dir / "original" / "project.json");
@@ -658,121 +658,121 @@ TEST(ProjectOperationsTest, CubePassRebasesAssetsAndProducesDistinctRenderInputs
     EXPECT_TRUE(render.image.channels[0].cubeA);
     EXPECT_EQ(render.image.channels[0].anisotropy, 8);
     EXPECT_TRUE(render.cubeA->channels[0].cubeA);
-    EXPECT_EQ(render.cubeA->channels[1].kind, render::StaticMediaKind::Volume);
+    EXPECT_EQ(render.cubeA->channels[1].kind, Render::StaticMediaKind::Volume);
     EXPECT_GT(render.cubeA->channels[1].depth, 1);
     session.save(dir / "copy" / "project.json");
-    EXPECT_EQ(session.getProject().getSourceFile(project::SourceId::CubeA), "project.json.sources/cube-a.glsl");
+    EXPECT_EQ(session.getProject().getSourceFile(Project::SourceId::CubeA), "project.json.sources/cube-a.glsl");
     EXPECT_EQ(session.getProject().cubeA->channels[1].assetPath, "../original/volume.bin");
     EXPECT_TRUE(fs::exists(dir / "copy" / "project.json.sources" / "cube-a.glsl"));
     session.open(dir / "copy" / "project.json");
     EXPECT_EQ(session.getProject().cubeA->source, "cube shader");
-    EXPECT_EQ(session.prepareRenderProject().cubeA->channels[1].kind, render::StaticMediaKind::Volume);
+    EXPECT_EQ(session.prepareRenderProject().cubeA->channels[1].kind, Render::StaticMediaKind::Volume);
     fs::remove_all(dir);
 }
 
 TEST(ProjectOperationsTest, RemovingPassesClearsReferencesAndRetainsSampler)
 {
-    project::Project project;
+    Project::Project project;
     project.buffers[0].emplace();
     project.cubeA.emplace();
-    project.image.channels[0].source = project::ChannelSource::CubeA;
+    project.image.channels[0].source = Project::ChannelSource::CubeA;
     project.image.channels[0].sampler.anisotropy = 8;
-    project.buffers[0]->channels[0].source = project::ChannelSource::CubeA;
-    project.cubeA->channels[0].source = project::ChannelSource::Buffer;
+    project.buffers[0]->channels[0].source = Project::ChannelSource::CubeA;
+    project.cubeA->channels[0].source = Project::ChannelSource::Buffer;
     project.cubeA->channels[0].buffer = 0;
     project.cubeA->channels[0].sampler.repeat = false;
-    app::removeBuffer(project, 0);
-    EXPECT_EQ(project.cubeA->channels[0].source, project::ChannelSource::None);
+    App::removeBuffer(project, 0);
+    EXPECT_EQ(project.cubeA->channels[0].source, Project::ChannelSource::None);
     EXPECT_FALSE(project.cubeA->channels[0].sampler.repeat);
     project.buffers[0].emplace();
-    project.buffers[0]->channels[0].source = project::ChannelSource::CubeA;
-    app::removeCubeA(project);
+    project.buffers[0]->channels[0].source = Project::ChannelSource::CubeA;
+    App::removeCubeA(project);
     EXPECT_FALSE(project.cubeA);
-    EXPECT_EQ(project.image.channels[0].source, project::ChannelSource::None);
+    EXPECT_EQ(project.image.channels[0].source, Project::ChannelSource::None);
     EXPECT_EQ(project.image.channels[0].sampler.anisotropy, 8);
-    EXPECT_EQ(project.buffers[0]->channels[0].source, project::ChannelSource::None);
+    EXPECT_EQ(project.buffers[0]->channels[0].source, Project::ChannelSource::None);
     const auto dir = fs::temp_directory_path() / "fragmentoy-removed-cube-test";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    project::saveProject(dir / "project.json", project);
+    Project::saveProject(dir / "project.json", project);
     std::vector<std::string> warnings;
-    EXPECT_EQ(project::loadProject(dir / "project.json", warnings), project);
+    EXPECT_EQ(Project::loadProject(dir / "project.json", warnings), project);
     fs::remove_all(dir);
 }
 
 TEST(ProjectOperationsTest, DefaultCubeSourceIsLoadedFromResource)
 {
-    const auto source = app::loadDefaultCubeSource(FRAGMENTOY_RESOURCES);
+    const auto source = App::loadDefaultCubeSource(FRAGMENTOY_RESOURCES);
     std::ifstream file(fs::path(FRAGMENTOY_RESOURCES) / "default_project" / "cube-a.glsl", std::ios::binary);
     ASSERT_TRUE(file);
     EXPECT_EQ(source, std::string(std::istreambuf_iterator<char>(file), {}));
     EXPECT_NE(source.find("mainCubemap"), std::string::npos);
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     EXPECT_FALSE(session.getProject().cubeA);
 }
 
 TEST(ProjectOperationsTest, SharedPassAndChannelOperationsAreAtomic)
 {
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
-    EXPECT_EQ(app::listPasses(session.getProject()), (std::vector<std::string>{"image"}));
-    app::addPass(session.getProject(), "bufferA", "buffer", "cube");
-    app::addPass(session.getProject(), "cubeA", "buffer", "cube");
-    EXPECT_EQ(app::listPasses(session.getProject()),
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
+    EXPECT_EQ(App::listPasses(session.getProject()), (std::vector<std::string>{"image"}));
+    App::addPass(session.getProject(), "bufferA", "buffer", "cube");
+    App::addPass(session.getProject(), "cubeA", "buffer", "cube");
+    EXPECT_EQ(App::listPasses(session.getProject()),
         (std::vector<std::string>{"bufferA", "cubeA", "image"}));
-    app::ChannelPatch patch;
-    patch.source = app::ChannelSourceValue{project::ChannelSource::Buffer, {}, {}, 0};
+    App::ChannelPatch patch;
+    patch.source = App::ChannelSourceValue{Project::ChannelSource::Buffer, {}, {}, 0};
     patch.repeat = false;
     patch.anisotropy = 8;
     EXPECT_TRUE(session.updateChannel("cubeA", 0, patch));
     EXPECT_FALSE(session.updateChannel("cubeA", 0, patch));
-    patch.source = app::ChannelSourceValue{project::ChannelSource::CubeA, {}, {}, -1};
+    patch.source = App::ChannelSourceValue{Project::ChannelSource::CubeA, {}, {}, -1};
     EXPECT_THROW(session.updateChannel("cubeA", 0, patch), std::runtime_error);
-    EXPECT_EQ(session.getProject().cubeA->channels[0].source, project::ChannelSource::Buffer);
-    app::removePass(session.getProject(), "bufferA");
-    EXPECT_EQ(session.getProject().cubeA->channels[0].source, project::ChannelSource::None);
+    EXPECT_EQ(session.getProject().cubeA->channels[0].source, Project::ChannelSource::Buffer);
+    App::removePass(session.getProject(), "bufferA");
+    EXPECT_EQ(session.getProject().cubeA->channels[0].source, Project::ChannelSource::None);
     EXPECT_EQ(session.getProject().cubeA->channels[0].sampler.anisotropy, 8);
 }
 
 TEST(ProjectOperationsTest, SharedOperationsValidateBeforeMutationAndPreservePreferences)
 {
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& project = session.getProject();
-    EXPECT_THROW(app::addPass(project, "image", "b", "c"), std::runtime_error);
-    EXPECT_THROW(app::removePass(project, "image"), std::runtime_error);
-    EXPECT_THROW(app::removePass(project, "cubeA"), std::runtime_error);
-    EXPECT_THROW(app::getChannel(project, "common", 0), std::runtime_error);
-    EXPECT_THROW(app::getChannel(project, "image", 4), std::runtime_error);
-    app::addPass(project, "bufferA", "buffer-default", "cube-default");
-    app::addPass(project, "bufferB", "buffer-default", "cube-default");
-    app::addPass(project, "cubeA", "buffer-default", "cube-default");
+    EXPECT_THROW(App::addPass(project, "image", "b", "c"), std::runtime_error);
+    EXPECT_THROW(App::removePass(project, "image"), std::runtime_error);
+    EXPECT_THROW(App::removePass(project, "cubeA"), std::runtime_error);
+    EXPECT_THROW(App::getChannel(project, "common", 0), std::runtime_error);
+    EXPECT_THROW(App::getChannel(project, "image", 4), std::runtime_error);
+    App::addPass(project, "bufferA", "buffer-default", "cube-default");
+    App::addPass(project, "bufferB", "buffer-default", "cube-default");
+    App::addPass(project, "cubeA", "buffer-default", "cube-default");
     EXPECT_EQ(project.buffers[0]->source, "buffer-default");
     EXPECT_EQ(project.cubeA->source, "cube-default");
-    EXPECT_THROW(app::addPass(project, "bufferA", "", ""), std::runtime_error);
-    app::ChannelPatch patch;
-    patch.source = app::ChannelSourceValue {project::ChannelSource::Buffer, {}, {}, 1};
-    patch.filter = project::ProjectSampler::Filter::Mipmap;
+    EXPECT_THROW(App::addPass(project, "bufferA", "", ""), std::runtime_error);
+    App::ChannelPatch patch;
+    patch.source = App::ChannelSourceValue {Project::ChannelSource::Buffer, {}, {}, 1};
+    patch.filter = Project::ProjectSampler::Filter::Mipmap;
     patch.repeat = false;
     patch.anisotropy = 16;
     EXPECT_TRUE(session.updateChannel("bufferA", 0, patch));
     const auto before = project;
     const auto count = session.getAssets().size();
-    patch.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, "bad-id", {}, -1};
+    patch.source = App::ChannelSourceValue {Project::ChannelSource::Texture2D, "bad-id", {}, -1};
     EXPECT_THROW(session.updateChannel("bufferA", 0, patch), std::runtime_error);
     EXPECT_EQ(project, before);
     EXPECT_EQ(session.getAssets().size(), count);
-    patch.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, {}, "missing.png", -1};
+    patch.source = App::ChannelSourceValue {Project::ChannelSource::Texture2D, {}, "missing.png", -1};
     EXPECT_THROW(session.updateChannel("bufferA", 0, patch), std::runtime_error);
     EXPECT_EQ(project, before);
-    patch.source = app::ChannelSourceValue {project::ChannelSource::CubeA, {}, {}, -1};
+    patch.source = App::ChannelSourceValue {Project::ChannelSource::CubeA, {}, {}, -1};
     EXPECT_THROW(session.updateChannel("bufferA", 0, patch), std::runtime_error);
     EXPECT_EQ(project, before);
-    app::ChannelPatch clear;
-    clear.source = app::ChannelSourceValue {};
+    App::ChannelPatch clear;
+    clear.source = App::ChannelSourceValue {};
     EXPECT_TRUE(session.updateChannel("bufferA", 0, clear));
     EXPECT_FALSE(session.updateChannel("bufferA", 0, clear));
     EXPECT_EQ(project.buffers[0]->channels[0].sampler.anisotropy, 16);
     EXPECT_FALSE(project.buffers[0]->channels[0].sampler.repeat);
-    app::ChannelPatch invalid;
+    App::ChannelPatch invalid;
     invalid.anisotropy = 17;
     EXPECT_THROW(session.updateChannel("bufferA", 0, invalid), std::runtime_error);
     EXPECT_THROW(session.updateChannel("bufferA", 0, {}), std::runtime_error);
@@ -785,21 +785,21 @@ TEST(ProjectOperationsTest, SharedOperationsValidateBeforeMutationAndPreservePre
 
 TEST(ProjectOperationsTest, SharedChannelAssetsAndPartialUpdates)
 {
-    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    App::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto& project = session.getProject();
-    app::addPass(project, "bufferA", "b", "c");
-    app::addPass(project, "cubeA", "b", "c");
-    for (const auto source : {project::ChannelSource::Texture2D, project::ChannelSource::Cubemap,
-                              project::ChannelSource::Volume})
+    App::addPass(project, "bufferA", "b", "c");
+    App::addPass(project, "cubeA", "b", "c");
+    for (const auto source : {Project::ChannelSource::Texture2D, Project::ChannelSource::Cubemap,
+                              Project::ChannelSource::Volume})
     {
-        const auto kind = source == project::ChannelSource::Texture2D ? render::StaticMediaKind::Texture2D :
-            source == project::ChannelSource::Cubemap ? render::StaticMediaKind::Cubemap : render::StaticMediaKind::Volume;
+        const auto kind = source == Project::ChannelSource::Texture2D ? Render::StaticMediaKind::Texture2D :
+            source == Project::ChannelSource::Cubemap ? Render::StaticMediaKind::Cubemap : Render::StaticMediaKind::Volume;
         const auto catalog = session.getCatalog();
         const auto asset = std::ranges::find_if(catalog, [kind](const auto& item) { return item.kind == kind; });
         ASSERT_NE(asset, catalog.end());
-        app::ChannelPatch patch;
-        patch.source = app::ChannelSourceValue {source, project::pathUtf8(asset->path.stem()), {}, -1};
-        patch.filter = project::ProjectSampler::Filter::Nearest;
+        App::ChannelPatch patch;
+        patch.source = App::ChannelSourceValue {source, Project::pathUtf8(asset->path.stem()), {}, -1};
+        patch.filter = Project::ProjectSampler::Filter::Nearest;
         patch.anisotropy = 4;
         EXPECT_TRUE(session.updateChannel("image", 0, patch));
         EXPECT_FALSE(session.updateChannel("image", 0, patch));
@@ -807,16 +807,16 @@ TEST(ProjectOperationsTest, SharedChannelAssetsAndPartialUpdates)
     }
     const auto before = project;
     const auto count = session.getAssets().size();
-    app::ChannelPatch invalid;
+    App::ChannelPatch invalid;
     const auto volume = std::ranges::find_if(session.getCatalog(), [](const auto& item)
-        { return item.kind == render::StaticMediaKind::Volume; });
+        { return item.kind == Render::StaticMediaKind::Volume; });
     ASSERT_NE(volume, session.getCatalog().end());
-    invalid.source = app::ChannelSourceValue {project::ChannelSource::Cubemap,
-        project::pathUtf8(volume->path.stem()), {}, -1};
+    invalid.source = App::ChannelSourceValue {Project::ChannelSource::Cubemap,
+        Project::pathUtf8(volume->path.stem()), {}, -1};
     EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
-    invalid.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, "id", "also.png", -1};
+    invalid.source = App::ChannelSourceValue {Project::ChannelSource::Texture2D, "id", "also.png", -1};
     EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
-    invalid.source = app::ChannelSourceValue {project::ChannelSource::Keyboard, "id", {}, -1};
+    invalid.source = App::ChannelSourceValue {Project::ChannelSource::Keyboard, "id", {}, -1};
     EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
     EXPECT_EQ(project, before);
     EXPECT_EQ(session.getAssets().size(), count);
@@ -825,29 +825,29 @@ TEST(ProjectOperationsTest, SharedChannelAssetsAndPartialUpdates)
     fs::create_directories(dir);
     session.save(dir / "project.json");
     const auto texture = std::ranges::find_if(session.getCatalog(), [](const auto& item)
-        { return item.kind == render::StaticMediaKind::Texture2D; });
+        { return item.kind == Render::StaticMediaKind::Texture2D; });
     ASSERT_NE(texture, session.getCatalog().end());
     fs::copy_file(texture->path, dir / "external.png");
-    app::ChannelPatch external;
-    external.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, {}, "external.png", -1};
+    App::ChannelPatch external;
+    external.source = App::ChannelSourceValue {Project::ChannelSource::Texture2D, {}, "external.png", -1};
     EXPECT_TRUE(session.updateChannel("image", 0, external));
     EXPECT_EQ(session.getAssets().size(), count + 1);
     EXPECT_FALSE(session.updateChannel("image", 0, external));
     const auto saved = project;
-    invalid.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, {}, "missing.png", -1};
+    invalid.source = App::ChannelSourceValue {Project::ChannelSource::Texture2D, {}, "missing.png", -1};
     EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
     EXPECT_EQ(project, saved);
     EXPECT_EQ(session.getAssets().size(), count + 1);
-    invalid.source = app::ChannelSourceValue {project::ChannelSource::Texture2D, {}, "/absolute.png", -1};
+    invalid.source = App::ChannelSourceValue {Project::ChannelSource::Texture2D, {}, "/absolute.png", -1};
     EXPECT_THROW(session.updateChannel("image", 0, invalid), std::runtime_error);
-    app::ChannelPatch keyboard;
-    keyboard.source = app::ChannelSourceValue {project::ChannelSource::Keyboard, {}, {}, -1};
+    App::ChannelPatch keyboard;
+    keyboard.source = App::ChannelSourceValue {Project::ChannelSource::Keyboard, {}, {}, -1};
     EXPECT_TRUE(session.updateChannel("image", 0, keyboard));
     EXPECT_EQ(project.image.channels[0].sampler.anisotropy, 4);
     keyboard.repeat = false;
     EXPECT_THROW(session.updateChannel("image", 0, keyboard), std::runtime_error);
-    app::ChannelPatch cube;
-    cube.source = app::ChannelSourceValue {project::ChannelSource::CubeA, {}, {}, -1};
+    App::ChannelPatch cube;
+    cube.source = App::ChannelSourceValue {Project::ChannelSource::CubeA, {}, {}, -1};
     EXPECT_TRUE(session.updateChannel("bufferA", 0, cube));
     EXPECT_TRUE(session.updateChannel("cubeA", 0, cube));
     fs::remove_all(dir);
@@ -855,33 +855,33 @@ TEST(ProjectOperationsTest, SharedChannelAssetsAndPartialUpdates)
 
 TEST(ProjectOperationsTest, SourceIdsResolveNamesSourcesAndFiles)
 {
-    project::Project project;
-    const std::array<const char*, project::sourceCount> names {
+    Project::Project project;
+    const std::array<const char*, Project::sourceCount> names {
         "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"
     };
-    const std::array<const char*, project::sourceCount> files {
+    const std::array<const char*, Project::sourceCount> files {
         "image.glsl", "buffer-a.glsl", "buffer-b.glsl", "buffer-c.glsl", "buffer-d.glsl",
         "common.glsl", "cube-a.glsl", "sound.glsl"
     };
-    for (std::size_t index = 0; index < project::sourceCount; ++index)
+    for (std::size_t index = 0; index < Project::sourceCount; ++index)
     {
-        const auto id = static_cast<project::SourceId>(index);
-        EXPECT_EQ(project::sourceIdForName(names[index]), id);
-        EXPECT_EQ(std::string_view(project::sourceName(id)), names[index]);
+        const auto id = static_cast<Project::SourceId>(index);
+        EXPECT_EQ(Project::sourceIdForName(names[index]), id);
+        EXPECT_EQ(std::string_view(Project::sourceName(id)), names[index]);
         EXPECT_EQ(project.getSourceFile(id), files[index]);
-        if (id != project::SourceId::Image)
+        if (id != Project::SourceId::Image)
         {
             EXPECT_EQ(project.getSource(id), nullptr);
-            app::addPass(project, names[index], "", "", "");
+            App::addPass(project, names[index], "", "", "");
         }
-        EXPECT_EQ(app::setShaderSource(project, names[index], names[index]), id);
+        EXPECT_EQ(App::setShaderSource(project, names[index], names[index]), id);
         const auto* source = std::as_const(project).getSource(id);
         ASSERT_NE(source, nullptr);
         EXPECT_EQ(*source, names[index]);
-        EXPECT_EQ(project.getPass(id) == nullptr, id == project::SourceId::Common);
+        EXPECT_EQ(project.getPass(id) == nullptr, id == Project::SourceId::Common);
     }
-    EXPECT_FALSE(project::sourceIdForName("unknown"));
-    EXPECT_EQ(project.getSource(project::SourceId::Count), nullptr);
+    EXPECT_FALSE(Project::sourceIdForName("unknown"));
+    EXPECT_EQ(project.getSource(Project::SourceId::Count), nullptr);
     EXPECT_EQ(project.image.source, "image");
     EXPECT_EQ(*project.common, "common");
     for (std::size_t i = 0; i < project.buffers.size(); ++i)
@@ -892,16 +892,16 @@ TEST(ProjectOperationsTest, SourceIdsResolveNamesSourcesAndFiles)
 
 TEST(ProjectOperationsTest, BufferSourceIdAndIndexRoundTrip)
 {
-    EXPECT_EQ(project::bufferSourceId(0), project::SourceId::BufferA);
-    EXPECT_EQ(project::bufferSourceId(1), project::SourceId::BufferB);
-    EXPECT_EQ(project::bufferSourceId(2), project::SourceId::BufferC);
-    EXPECT_EQ(project::bufferSourceId(3), project::SourceId::BufferD);
+    EXPECT_EQ(Project::bufferSourceId(0), Project::SourceId::BufferA);
+    EXPECT_EQ(Project::bufferSourceId(1), Project::SourceId::BufferB);
+    EXPECT_EQ(Project::bufferSourceId(2), Project::SourceId::BufferC);
+    EXPECT_EQ(Project::bufferSourceId(3), Project::SourceId::BufferD);
     for (int i = 0; i < 4; ++i)
-        EXPECT_EQ(project::bufferIndex(project::bufferSourceId(i)), i);
+        EXPECT_EQ(Project::bufferIndex(Project::bufferSourceId(i)), i);
 
-    EXPECT_EQ(project::bufferIndex(project::SourceId::Image), -1);
-    EXPECT_EQ(project::bufferIndex(project::SourceId::Common), -1);
-    EXPECT_EQ(project::bufferIndex(project::SourceId::CubeA), -1);
-    EXPECT_EQ(project::bufferIndex(project::SourceId::Sound), -1);
-    EXPECT_EQ(project::bufferIndex(project::SourceId::Count), -1);
+    EXPECT_EQ(Project::bufferIndex(Project::SourceId::Image), -1);
+    EXPECT_EQ(Project::bufferIndex(Project::SourceId::Common), -1);
+    EXPECT_EQ(Project::bufferIndex(Project::SourceId::CubeA), -1);
+    EXPECT_EQ(Project::bufferIndex(Project::SourceId::Sound), -1);
+    EXPECT_EQ(Project::bufferIndex(Project::SourceId::Count), -1);
 }

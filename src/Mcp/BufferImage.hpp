@@ -1,0 +1,14 @@
+#pragma once
+
+#include <string>
+
+#include <cxxmcp/protocol/tool.hpp>
+
+#include "Mcp/Dispatcher.hpp"
+
+
+namespace Mcp
+{
+bool parseBufferImageArguments(const protocol::Json& arguments, Command& command, std::string& error);
+bool encodeBufferImage(const Render::CapturedImage& image, std::string& encoded, std::string& error);
+}

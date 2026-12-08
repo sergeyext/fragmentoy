@@ -4,13 +4,13 @@
 
 #include <gtest/gtest.h>
 
-#include "audio/AudioConfig.hpp"
-#include "audio/AudioOutput.hpp"
+#include "Audio/AudioConfig.hpp"
+#include "Audio/AudioOutput.hpp"
 
 
 TEST(AudioOutputTest, StereoPartialReadsUnderrunAndPause)
 {
-    audio::AudioOutput output;
+    Audio::AudioOutput output;
     output.startDeterministic();
     const std::array samples { 0.1f, -0.1f, 0.2f, -0.2f, 0.3f, -0.3f };
     ASSERT_EQ(output.enqueue(0, samples), 3u);
@@ -34,7 +34,7 @@ TEST(AudioOutputTest, StereoPartialReadsUnderrunAndPause)
 
 TEST(AudioOutputTest, DiscardsStalePrefixAndRetainsFutureFrames)
 {
-    audio::AudioOutput output;
+    Audio::AudioOutput output;
     output.startDeterministic();
     std::array<float, 4> silence {};
     output.consumeDeterministic(silence);
@@ -55,7 +55,7 @@ TEST(AudioOutputTest, DiscardsStalePrefixAndRetainsFutureFrames)
 
 TEST(AudioOutputTest, CallbackRechecksIndicesAfterProducerDecision)
 {
-    audio::AudioOutput output;
+    Audio::AudioOutput output;
     output.startDeterministic();
     const auto producerCursor = output.getPlaybackCursor();
     std::array<float, 4> silence {};
@@ -69,7 +69,7 @@ TEST(AudioOutputTest, CallbackRechecksIndicesAfterProducerDecision)
 
 TEST(AudioOutputTest, DiscardsFullyExpiredBlocksAndAcceptsShortWrites)
 {
-    audio::AudioOutput output;
+    Audio::AudioOutput output;
     output.startDeterministic();
     const std::array old { 0.1f, -0.1f, 0.2f, -0.2f };
     ASSERT_EQ(output.enqueue(0, old), 2u);
@@ -84,27 +84,27 @@ TEST(AudioOutputTest, DiscardsFullyExpiredBlocksAndAcceptsShortWrites)
     EXPECT_EQ(late, std::vector<float>(8, 0.0f));
     EXPECT_EQ(output.getQueuedFrames(), 0u);
 
-    const auto full = std::vector<float>((audio::queueCapacityFrames + 2) * audio::channelCount, 0.5f);
-    EXPECT_EQ(output.enqueue(11, full), audio::queueCapacityFrames);
-    EXPECT_EQ(output.getQueuedFrames(), audio::queueCapacityFrames);
+    const auto full = std::vector<float>((Audio::queueCapacityFrames + 2) * Audio::channelCount, 0.5f);
+    EXPECT_EQ(output.enqueue(11, full), Audio::queueCapacityFrames);
+    EXPECT_EQ(output.getQueuedFrames(), Audio::queueCapacityFrames);
 }
 
 TEST(AudioOutputTest, FullQueueWraparoundAndRestart)
 {
-    audio::AudioOutput output;
+    Audio::AudioOutput output;
     output.startDeterministic();
-    const auto full = std::vector<float>(audio::queueCapacityFrames * audio::channelCount, 0.5f);
-    ASSERT_EQ(output.enqueue(0, full), audio::queueCapacityFrames);
-    EXPECT_EQ(output.enqueue(audio::queueCapacityFrames, std::span(full).first(2)), 0u);
-    auto consumed = std::vector<float>((audio::queueCapacityFrames - 2) * audio::channelCount);
+    const auto full = std::vector<float>(Audio::queueCapacityFrames * Audio::channelCount, 0.5f);
+    ASSERT_EQ(output.enqueue(0, full), Audio::queueCapacityFrames);
+    EXPECT_EQ(output.enqueue(Audio::queueCapacityFrames, std::span(full).first(2)), 0u);
+    auto consumed = std::vector<float>((Audio::queueCapacityFrames - 2) * Audio::channelCount);
     output.consumeDeterministic(consumed);
     EXPECT_EQ(consumed.front(), 0.5f);
     const std::array tail { 0.7f, -0.7f, 0.8f, -0.8f, 0.9f, -0.9f };
-    ASSERT_EQ(output.enqueue(audio::queueCapacityFrames, tail), 3u);
+    ASSERT_EQ(output.enqueue(Audio::queueCapacityFrames, tail), 3u);
     std::array<float, 10> wrapped {};
     output.consumeDeterministic(wrapped);
     EXPECT_EQ(wrapped, (std::array { 0.5f, 0.5f, 0.5f, 0.5f, 0.7f, -0.7f, 0.8f, -0.8f, 0.9f, -0.9f }));
-    ASSERT_EQ(output.enqueue(audio::queueCapacityFrames + 3, tail), 3u);
+    ASSERT_EQ(output.enqueue(Audio::queueCapacityFrames + 3, tail), 3u);
     ASSERT_TRUE(output.restart());
     EXPECT_EQ(output.getPlaybackCursor(), 0u);
     EXPECT_EQ(output.getQueuedFrames(), 0u);
@@ -116,7 +116,7 @@ TEST(AudioOutputTest, FullQueueWraparoundAndRestart)
 
 TEST(AudioOutputTest, RejectsInvalidInputAndSanitizesSamples)
 {
-    audio::AudioOutput output;
+    Audio::AudioOutput output;
     EXPECT_FALSE(output.resume());
     output.startDeterministic();
     const std::array samples { 2.0f, -2.0f, std::numeric_limits<float>::infinity(),

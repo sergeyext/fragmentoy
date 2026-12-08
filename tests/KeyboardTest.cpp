@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 
-#include "platform/Keyboard.hpp"
+#include "Platform/Keyboard.hpp"
 
 TEST(Keyboard, PressRepeatReleaseAndFocusLoss)
 {
-    platform::Keyboard keyboard;
+    Platform::Keyboard keyboard;
     keyboard.key(GLFW_KEY_A, GLFW_PRESS);
     EXPECT_EQ(keyboard.snapshot()[65], 255);
     EXPECT_EQ(keyboard.snapshot()[256 + 65], 255);
@@ -24,7 +24,7 @@ TEST(Keyboard, PressRepeatReleaseAndFocusLoss)
 
 TEST(Keyboard, ModifierRemainsHeldUntilBothKeysRelease)
 {
-    platform::Keyboard keyboard;
+    Platform::Keyboard keyboard;
     keyboard.key(GLFW_KEY_LEFT_SHIFT, GLFW_PRESS);
     keyboard.key(GLFW_KEY_RIGHT_SHIFT, GLFW_PRESS);
     keyboard.key(GLFW_KEY_LEFT_SHIFT, GLFW_RELEASE);
