@@ -219,6 +219,14 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_project_integration_tests tests/ProjectIntegration.cpp tests/ProjectIntegrationTest.cpp)
+    target_compile_definitions(fragmentoy_project_integration_tests PRIVATE
+        FRAGMENTOY_TEST_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/projects"
+        FRAGMENTOY_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+        FRAGMENTOY_TEST_ARTIFACTS="${CMAKE_CURRENT_BINARY_DIR}/test_artifacts")
+    target_link_libraries(fragmentoy_project_integration_tests PRIVATE fragmentoy_application stb GTest::gtest_main)
+    add_test(NAME fragmentoy_project_integration_tests COMMAND fragmentoy_project_integration_tests)
+
     add_executable(fragmentoy_application_tests tests/AutomatedApplicationTest.cpp)
     target_compile_definitions(fragmentoy_application_tests PRIVATE FRAGMENTOY_TEST_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/projects")
     target_link_libraries(fragmentoy_application_tests PRIVATE fragmentoy_application GTest::gtest_main)

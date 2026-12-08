@@ -59,6 +59,12 @@ ctest --test-dir build-sanitize -C Debug --output-on-failure
 
 GPU tests require a working desktop OpenGL context.
 
+The in-process project integration suite can be run separately with
+`ctest --test-dir build -C Debug -R '^fragmentoy_project_integration_tests$' --output-on-failure`.
+On image mismatch it writes `actual.png`, `expected.png`, and `diff.png` under
+`build/test_artifacts/`, in directories unique to the test. The diff amplifies component errors fourfold;
+alpha errors are visible in RGB, and non-overlapping pixels are magenta or cyan.
+
 ## Contributing
 
 Issues, pull requests, bug reports, feature suggestions, documentation improvements, and feedback are all welcome. We appreciate any help, whether you are a shader artist, a graphics programmer, or simply someone who enjoys experimenting with shaders.
