@@ -27,6 +27,12 @@ When assigning a milestone to multiple agents, name one owner for each shared fi
 
 Delegate rendering tasks to graphics-developer, application tasks to application-developer, and independent verification to qa-engineer. Spawn agents only when useful. The lead owns architecture, review and integration.
 
+## GitHub access
+
+Run `gh` commands that access GitHub outside the sandbox from the first attempt, using the available escalation
+mechanism. If elevated `gh` access is unavailable, use the authorized GitHub connector when it supports the required
+operation.
+
 ## GitHub issue execution
 
 When tasked with implementing or resolving one or more GitHub issues, load and follow
