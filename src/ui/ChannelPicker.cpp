@@ -158,7 +158,7 @@ static void drawChannelSourceTabs(
                 ImGui::CloseCurrentPopup();
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s frame", consumerBuffer >= 0 ? "Previous" : "Current");
+                ImGui::SetTooltip("%s frame", consumerBuffer >= 0 && consumerBuffer <= 4 ? "Previous" : "Current");
             ImGui::EndDisabled();
             if (ImGui::Selectable("Keyboard", source == project::ChannelSource::Keyboard))
             {
@@ -289,7 +289,7 @@ void drawChannelCards(
         draw->AddRect(start, end, IM_COL32(88, 103, 122, 255), 4.0f);
         if (channel.source == project::ChannelSource::CubeA && ImGui::IsItemHovered())
             ImGui::SetTooltip("Cubemap A\n1024 x 1024, 4 ch, Float16, linear\n%s frame",
-                consumerBuffer >= 0 ? "Previous" : "Current");
+                consumerBuffer >= 0 && consumerBuffer <= 4 ? "Previous" : "Current");
         ImGui::Text("iChannel%d", i);
         if (beginChannelSettingsPopup())
         {
@@ -340,7 +340,8 @@ void drawChannelCards(
                 if (channel.sampler.anisotropy != old.sampler.anisotropy)
                     patch.anisotropy = channel.sampler.anisotropy;
                 const auto pass = consumerBuffer < 0 ? std::string("image") : consumerBuffer == 4 ?
-                    std::string("cubeA") : std::string("buffer") + char('A' + consumerBuffer);
+                    std::string("cubeA") : consumerBuffer == 5 ? std::string("sound") :
+                    std::string("buffer") + char('A' + consumerBuffer);
                 if (patch.source || patch.repeat || patch.filter || patch.anisotropy)
                     frame.compilePending |= frame.updateChannel(pass, i, patch);
                 if (channel.flipY != channels[i].flipY)

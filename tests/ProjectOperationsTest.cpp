@@ -69,6 +69,16 @@ TEST(ProjectOperationsTest, DefaultBufferSourceIsLoadedFromResource)
     fs::remove_all(dir);
 }
 
+TEST(ProjectOperationsTest, DefaultSoundSourceIsLoadedWithoutEnablingThePass)
+{
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    EXPECT_FALSE(session.getProject().sound);
+    const auto source = app::loadDefaultSoundSource(FRAGMENTOY_RESOURCES);
+    EXPECT_NE(source.find("mainSound"), std::string::npos);
+    EXPECT_THROW(app::loadDefaultSoundSource(fs::temp_directory_path() / "missing-sound-resources"),
+        std::runtime_error);
+}
+
 TEST(ProjectOperationsTest, NewLoadsTemplateAndFailurePreservesSession)
 {
     const auto dir = fs::temp_directory_path() / "fragmentoy-template-test";
@@ -359,6 +369,21 @@ TEST(ProjectOperationsTest, RemovingPassesClearsSoundReferences)
     EXPECT_EQ(project.sound->channels[1].source, project::ChannelSource::None);
 }
 
+TEST(ProjectOperationsTest, SoundPassCommandsUseDefaultAndExistingChannels)
+{
+    auto project = project::Project {};
+    app::addPass(project, "sound", "buffer", "cube", "sound default");
+    ASSERT_TRUE(project.sound);
+    EXPECT_EQ(project.sound->source, "sound default");
+    EXPECT_EQ(app::setShaderSource(project, "sound", "edited"), 7);
+    EXPECT_EQ(app::getChannel(project, "sound", 3).source, project::ChannelSource::None);
+    EXPECT_EQ(app::listPasses(project), (std::vector<std::string> { "sound", "image" }));
+    EXPECT_THROW(app::addPass(project, "sound", "", "", ""), std::runtime_error);
+    app::removePass(project, "sound");
+    EXPECT_FALSE(project.sound);
+    EXPECT_THROW(app::getChannel(project, "sound", 0), std::runtime_error);
+}
+
 TEST(ProjectOperationsTest, SaveAsRejectsConflictingDirectoryAndSaveAcceptsPathAlias)
 {
     const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-parent";
@@ -467,6 +492,7 @@ TEST(ProjectOperationsTest, SetShaderSourceRequiresExistingPass)
     project.cubeA.emplace();
     EXPECT_EQ(app::setShaderSource(project, "cubeA", "new cube"), 6);
     EXPECT_EQ(project.cubeA->source, "new cube");
+    EXPECT_THROW(app::setShaderSource(project, "sound", "bad"), std::runtime_error);
     EXPECT_TRUE(session.isDirty());
 }
 
@@ -483,11 +509,16 @@ TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
     project.common = "unsaved common";
     project.buffers[2].emplace();
     project.buffers[2]->source = "unsaved buffer";
+    project.sound.emplace().source = "unsaved sound";
+    project.sound->channels[3].source = project::ChannelSource::Keyboard;
     auto json = mcp::protocol::Json::parse(project::serializeProjectSnapshot(project));
     EXPECT_EQ(json["format"], "fragmentoy");
     EXPECT_EQ(json["version"], 2);
     EXPECT_EQ(json["metadata"]["title"], "unsaved title");
     EXPECT_EQ(json["passes"]["image"]["source"], "unsaved shader");
+    EXPECT_EQ(json["passes"]["sound"]["source"], "unsaved sound");
+    EXPECT_EQ(json["passes"]["sound"]["sourceFile"], "sound.glsl");
+    EXPECT_EQ(json["passes"]["sound"]["channels"][3]["type"], "keyboard");
     EXPECT_EQ(json["passes"]["image"]["sourceFile"], "custom/image.glsl");
     EXPECT_EQ(json["passes"]["common"]["source"], "unsaved common");
     EXPECT_EQ(json["passes"]["common"]["sourceFile"], "custom/common.glsl");

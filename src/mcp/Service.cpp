@@ -33,7 +33,8 @@ bool parseControlChannelArguments(const protocol::Json& args, Command& command, 
         (args.contains("action") && !args["action"].is_string()))
         return invalid("Expected render pass, channel integer 0 through 3 and optional action");
     command.pass = args["pass"].get<std::string>();
-    constexpr std::array<std::string_view, 6> names {"image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"};
+    constexpr std::array<std::string_view, 7> names {
+        "image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"};
     if (std::ranges::find(names, command.pass) == names.end()) return invalid("Unknown render pass");
     command.channel = args["channel"].get<int>();
     const auto action = args.value("action", std::string("get"));
@@ -151,8 +152,8 @@ bool parseControlPassesArguments(const protocol::Json& arguments, Command& comma
     if (arguments.contains("pass"))
     {
         command.pass = arguments["pass"].get<std::string>();
-        constexpr std::array<std::string_view, 7> names {
-            "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"};
+        constexpr std::array<std::string_view, 8> names {
+            "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"};
         if (std::ranges::find(names, command.pass) == names.end())
         {
             error = "Unknown pass";
@@ -224,14 +225,15 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
     setShader.name = "set_shader_code";
     setShader.description = "Replace the source of an existing shader pass";
     setShader.input_schema = {{"type", "object"}, {"properties", {{"pass", {{"type", "string"},
-        {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA"}}}},
+        {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"}}}},
         {"code", {{"type", "string"}}}}}, {"required", {"pass", "code"}}, {"additionalProperties", false}};
     protocol::ToolDefinition controlPasses;
     controlPasses.name = "control_passes";
     controlPasses.description = "List, add or remove project passes";
     controlPasses.input_schema = {{"type", "object"}, {"properties", {
         {"action", {{"type", "string"}, {"enum", {"list", "add", "remove"}}, {"default", "list"}}},
-        {"pass", {{"type", "string"}, {"enum", {"image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"}}}}}},
+        {"pass", {{"type", "string"},
+            {"enum", {"image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"}}}}}},
         {"additionalProperties", false}};
     protocol::ToolDefinition controlChannel;
     controlChannel.name = "control_channel";
@@ -255,7 +257,8 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
         {"anisotropy", {{"type", "integer"}, {"minimum", 1}, {"maximum", 16}}}}},
         {"additionalProperties", false}};
     controlChannel.input_schema = {{"type", "object"}, {"properties", {
-        {"pass", {{"type", "string"}, {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"}}}},
+        {"pass", {{"type", "string"},
+            {"enum", {"image", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"}}}},
         {"channel", {{"type", "integer"}, {"minimum", 0}, {"maximum", 3}}},
         {"action", {{"type", "string"}, {"enum", {"get", "set", "remove"}}, {"default", "get"}}},
         {"source", sourceSchema}, {"sampler", samplerSchema}}},

@@ -21,28 +21,30 @@
 
 namespace app
 {
-std::string loadDefaultCubeSource(const std::filesystem::path& resources)
+static std::string loadDefaultSource(const std::filesystem::path& path, const std::string& name)
 {
-    const auto path = resources / "default_project" / "cube-a.glsl";
     auto file = std::ifstream(path, std::ios::binary);
     if (!file)
-        throw std::runtime_error("Cannot open default Cube A shader: " + path.string());
+        throw std::runtime_error("Cannot open default " + name + " shader: " + path.string());
     auto source = std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     if (file.bad())
-        throw std::runtime_error("Cannot read default Cube A shader: " + path.string());
+        throw std::runtime_error("Cannot read default " + name + " shader: " + path.string());
     return source;
+}
+
+std::string loadDefaultSoundSource(const std::filesystem::path& resources)
+{
+    return loadDefaultSource(resources / "default_project" / "sound.glsl", "Sound");
+}
+
+std::string loadDefaultCubeSource(const std::filesystem::path& resources)
+{
+    return loadDefaultSource(resources / "default_project" / "cube-a.glsl", "Cube A");
 }
 
 std::string loadDefaultBufferSource(const std::filesystem::path& resources)
 {
-    const auto path = resources / "default_project" / "default_buffer.glsl";
-    auto file = std::ifstream(path, std::ios::binary);
-    if (!file)
-        throw std::runtime_error("Cannot open default Buffer shader: " + path.string());
-    auto source = std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    if (file.bad())
-        throw std::runtime_error("Cannot read default Buffer shader: " + path.string());
-    return source;
+    return loadDefaultSource(resources / "default_project" / "default_buffer.glsl", "Buffer");
 }
 
 static std::string currentLocalDate()

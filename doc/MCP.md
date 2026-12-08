@@ -59,6 +59,8 @@ planned paths, not evidence that files exist.
 When enabled, `passes.cubeA` includes its inline source, `sourceFile` and four
 channels. Generated cubemap bindings use channel type `cubeA`, distinct from
 static `cubemap` assets. Cube A is omitted from the snapshot when absent.
+Optional `passes.sound` likewise includes its inline source, `sourceFile` and four channels.
+Sound is not a channel source or image capture target.
 
 ## Tools
 
@@ -67,12 +69,12 @@ static `cubemap` assets. Cube A is omitted from the snapshot when absent.
 - `save_project(path?)` writes the in-memory state to the current file, or to the supplied absolute path. An unnamed project requires a path. Save As uses independent shader files in `<destination manifest name>.sources/`, even in the same directory. It refuses an existing destination manifest or conflicting destination shader files.
 - `get_project()` returns the in-memory snapshot described above.
 - `control_passes(action="list", pass?)` lists, adds or removes passes without saving. The result is
-  `{"success":true,"passes":[...]}` in Common, Buffer A–D, Cube A, Image order, omitting absent passes.
-  `add` and `remove` require a `pass` (`common`, `bufferA`–`bufferD`, or `cubeA`); `list` forbids it.
+  `{"success":true,"passes":[...]}` in Common, Buffer A–D, Cube A, Sound, Image order, omitting absent passes.
+  `add` and `remove` require a `pass` (`common`, `bufferA`–`bufferD`, `cubeA`, or `sound`); `list` forbids it.
   Image is mandatory. New passes use the bundled defaults. Removing a producer clears its channel references
   while retaining sampler preferences; no shader files are written or deleted until an explicit save.
 - `control_channel(pass, channel, action="get", source?, sampler?)` reads, changes or clears one channel.
-  Pass is `image`, `bufferA`–`bufferD`, or `cubeA`, and channel is an integer from 0 to 3. `get` and
+  Pass is `image`, `bufferA`–`bufferD`, `cubeA`, or `sound`, and channel is an integer from 0 to 3. `get` and
   `remove` accept neither source nor sampler; `set` requires a source or at least one sampler field.
   Every success returns the current source and applicable sampler values. None and Keyboard return an empty sampler.
   Set validates the entire change before committing it; unspecified settings survive source changes and removal.
@@ -86,7 +88,7 @@ static `cubemap` assets. Cube A is omitted from the snapshot when absent.
   Keyboard and None allow none. Explicitly inapplicable fields are rejected. Values returned are authored
   preferences, even if hardware limits anisotropy. `flipY` remains a separate GUI orientation setting;
   neither `flipY` nor the disk-format `wrap` token is accepted by this tool.
-- `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, `cubeA`, or `bufferA` through `bufferD` pass. It does not create a pass, compile or save.
+- `set_shader_code(pass, code)` replaces the full source of an existing `image`, `common`, `cubeA`, `sound`, or `bufferA` through `bufferD` pass. It does not create a pass, compile or save.
 - `compile()` compiles the current in-memory source and returns `success`, `raw_diagnostic`, and mapped `diagnostics` with source, line, column and message. It does not reread files. A shader error is a successful tool response with `success: false`; authored source remains available and a failed edit compile retains the last working preview.
 - `fragmentoy_status()` is a read-only connectivity check.
 

@@ -34,7 +34,7 @@ struct SamplerApplicability
 SamplerApplicability samplerApplicability(project::ChannelSource source);
 std::vector<std::string> listPasses(const project::Project& project);
 void addPass(project::Project& project, std::string_view pass, const std::string& bufferSource,
-    const std::string& cubeSource);
+    const std::string& cubeSource, const std::string& soundSource = {});
 void removePass(project::Project& project, std::string_view pass);
 project::ProjectChannel& getChannel(project::Project& project, std::string_view pass, int index);
 project::ProjectChannel makeChannelCandidate(const project::Project& project,

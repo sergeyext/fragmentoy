@@ -245,7 +245,7 @@ if(BUILD_TESTING)
     add_test(NAME fragmentoy_audio_tests COMMAND fragmentoy_audio_tests)
 
     add_executable(fragmentoy_project_integration_tests tests/ProjectIntegration.cpp tests/ProjectIntegrationTest.cpp
-        tests/AnalyticalProjectTest.cpp tests/TextureProjectTest.cpp)
+        tests/AnalyticalProjectTest.cpp tests/TextureProjectTest.cpp tests/SoundProjectTest.cpp)
     target_compile_definitions(fragmentoy_project_integration_tests PRIVATE
         FRAGMENTOY_TEST_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/projects"
         FRAGMENTOY_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"

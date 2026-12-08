@@ -1,0 +1,11 @@
+{
+  "format": "fragmentoy",
+  "version": 3,
+  "passes": {
+    "image": {"sourceFile": "image.glsl", "channels": [null, null, null, null]},
+    "bufferA": {"sourceFile": "buffer-a.glsl", "channels": [null, null, null, null]},
+    "sound": {"sourceFile": "sound.glsl", "channels": [
+      {"type": "buffer", "buffer": "A"}, {"type": "keyboard"}, null, null
+    ]}
+  }
+}

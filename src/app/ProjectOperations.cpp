@@ -34,12 +34,13 @@ std::vector<std::string> listPasses(const project::Project& project)
     for (int i = 0; i < 4; ++i)
         if (project.buffers[i]) names.emplace_back(std::string("buffer") + char('A' + i));
     if (project.cubeA) names.emplace_back("cubeA");
+    if (project.sound) names.emplace_back("sound");
     names.emplace_back("image");
     return names;
 }
 
 void addPass(project::Project& project, const std::string_view pass, const std::string& bufferSource,
-    const std::string& cubeSource)
+    const std::string& cubeSource, const std::string& soundSource)
 {
     if (pass == "common")
     {
@@ -58,6 +59,12 @@ void addPass(project::Project& project, const std::string_view pass, const std::
     {
         if (project.cubeA) throw std::runtime_error("Cube A pass already exists");
         project.cubeA.emplace().source = cubeSource;
+        return;
+    }
+    if (pass == "sound")
+    {
+        if (project.sound) throw std::runtime_error("Sound pass already exists");
+        project.sound.emplace().source = soundSource;
         return;
     }
     throw std::runtime_error("Cannot add mandatory Image or unknown pass");
@@ -119,6 +126,12 @@ void removePass(project::Project& project, const std::string_view pass)
         removeCubeA(project);
         return;
     }
+    if (pass == "sound")
+    {
+        if (!project.sound) throw std::runtime_error("Sound pass does not exist");
+        project.sound.reset();
+        return;
+    }
     throw std::runtime_error("Cannot remove mandatory Image or unknown pass");
 }
 
@@ -127,6 +140,7 @@ project::ProjectChannel& getChannel(project::Project& project, const std::string
     if (index < 0 || index >= 4) throw std::runtime_error("Channel must be 0 through 3");
     if (pass == "image") return project.image.channels[index];
     if (pass == "cubeA" && project.cubeA) return project.cubeA->channels[index];
+    if (pass == "sound" && project.sound) return project.sound->channels[index];
     const int buffer = bufferIndex(pass);
     if (buffer >= 0 && project.buffers[buffer]) return project.buffers[buffer]->channels[index];
     throw std::runtime_error("Render pass does not exist");
@@ -195,6 +209,13 @@ int setShaderSource(project::Project& project, const std::string_view pass, std:
             throw std::runtime_error("Cube A pass does not exist");
         project.cubeA->source = std::move(code);
         return 6;
+    }
+    if (pass == "sound")
+    {
+        if (!project.sound)
+            throw std::runtime_error("Sound pass does not exist");
+        project.sound->source = std::move(code);
+        return 7;
     }
     if (pass.size() == 7 && pass.substr(0, 6) == "buffer" && pass[6] >= 'A' && pass[6] <= 'D')
     {

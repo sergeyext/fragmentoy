@@ -135,7 +135,7 @@ private:
 render::CapturedImage runAutomated(const AutomatedRun& configuration)
 {
     if (configuration.projectPath.empty() || configuration.width <= 0 || configuration.height <= 0 ||
-        configuration.frames <= 0 || configuration.audioFramesPerFrame < 0 ||
+        configuration.frames <= 0 || configuration.audioFramesPerFrame < 0 || configuration.audioUnderrunFrames < 0 ||
         (configuration.replaceProjectAtFrame >= 0 && configuration.replacementProjectPath.empty()) ||
         !std::isfinite(configuration.delta) || configuration.delta <= 0)
         throw std::invalid_argument("Automated run requires a project, positive viewport, frame count and timestep");
@@ -168,7 +168,9 @@ render::CapturedImage runAutomated(const AutomatedRun& configuration)
             throw std::runtime_error("Sound playback failed: " + diagnostic);
         if (configuration.audioSamples && configuration.audioFramesPerFrame > 0)
         {
-            auto samples = std::vector<float>(static_cast<std::size_t>(configuration.audioFramesPerFrame) *
+            const auto requestedFrames = i == configuration.audioUnderrunAtFrame ? configuration.audioUnderrunFrames :
+                configuration.audioFramesPerFrame;
+            auto samples = std::vector<float>(static_cast<std::size_t>(requestedFrames) *
                 audio::channelCount);
             if (lifecycle.consumeSound(samples))
                 configuration.audioSamples->insert(configuration.audioSamples->end(), samples.begin(), samples.end());
@@ -194,7 +196,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
     GitGutter gitGutter;
     ui::Workspace workspace(session.getProject(), desktop.getCodeFont(), loadDefaultBufferSource(FRAGMENTOY_RESOURCES),
-        loadDefaultCubeSource(FRAGMENTOY_RESOURCES),
+        loadDefaultCubeSource(FRAGMENTOY_RESOURCES), loadDefaultSoundSource(FRAGMENTOY_RESOURCES),
         [&](const int index, const std::string& text)
         {
             gitGutter.sourceEdited(static_cast<std::size_t>(index), text, GitGutter::Clock::now());

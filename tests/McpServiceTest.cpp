@@ -61,6 +61,7 @@ TEST(McpServiceTest, ValidatesCaptureArguments)
     EXPECT_EQ(command.target, render::CaptureTarget::BufferD);
     EXPECT_EQ(command.scale, 1.0);
     EXPECT_FALSE(mcp::parseBufferImageArguments({{"buffer", "cubeA"}}, command, error));
+    EXPECT_FALSE(mcp::parseBufferImageArguments({{"buffer", "sound"}}, command, error));
     EXPECT_NE(error.find("Cube A"), std::string::npos);
     for (const auto& arguments : std::vector<mcp::protocol::Json> {
              mcp::protocol::Json::object(), {{"buffer", "unknown"}}, {{"buffer", "image"}, {"extra", 1}},
@@ -278,6 +279,8 @@ TEST(McpServiceTest, ValidatesControlPassesArguments)
     EXPECT_TRUE(mcp::parseControlPassesArguments({{"action", "add"}, {"pass", "cubeA"}}, command, error));
     EXPECT_EQ(command.passAction, mcp::Command::PassAction::Add);
     EXPECT_EQ(command.pass, "cubeA");
+    EXPECT_TRUE(mcp::parseControlPassesArguments({{"action", "add"}, {"pass", "sound"}}, command, error));
+    EXPECT_EQ(command.pass, "sound");
     for (const auto& args : std::vector<mcp::protocol::Json> {
              nullptr, {{"action", nullptr}}, {{"action", "List"}}, {{"action", "list"}, {"pass", "image"}},
              {{"pass", "image"}}, {{"action", "add"}}, {{"action", "remove"}, {"pass", nullptr}},
@@ -295,6 +298,10 @@ TEST(McpServiceTest, ValidatesControlChannelArguments)
     EXPECT_TRUE(mcp::parseControlChannelArguments({{"pass", "cubeA"}, {"channel", 3}, {"action", "set"},
         {"source", {{"type", "buffer"}, {"buffer", "A"}}},
         {"sampler", {{"repeat", false}, {"filter", "nearest"}, {"anisotropy", 16}}}}, command, error));
+    EXPECT_TRUE(mcp::parseControlChannelArguments({{"pass", "sound"}, {"channel", 3}, {"action", "set"},
+        {"source", {{"type", "keyboard"}}}}, command, error));
+    EXPECT_FALSE(mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0}, {"action", "set"},
+        {"source", {{"type", "sound"}}}}, command, error));
     for (const auto& args : std::vector<mcp::protocol::Json> {
         nullptr, {{"pass", "common"}, {"channel", 0}}, {{"pass", "image"}, {"channel", true}},
         {{"pass", "image"}, {"channel", 1.5}}, {{"pass", "image"}, {"channel", 4}},

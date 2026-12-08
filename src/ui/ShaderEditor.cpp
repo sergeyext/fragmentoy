@@ -27,18 +27,20 @@ static render::ShaderSource shaderSourceForTab(const int tab)
     case 4: return render::ShaderSource::BufferD;
     case 5: return render::ShaderSource::Common;
     case 6: return render::ShaderSource::CubeA;
+    case 7: return render::ShaderSource::Sound;
     default: return render::ShaderSource::Image;
     }
 }
 
 Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std::string bufferSource,
-    std::string cubeSource,
+    std::string cubeSource, std::string soundSource,
     std::function<void(int, const std::string&)> onSourceEdit)
     : project(authoredProject), defaultBufferSource(std::move(bufferSource)), defaultCubeSource(std::move(cubeSource)),
+      defaultSoundSource(std::move(soundSource)),
       onSourceEdit(std::move(onSourceEdit)), codeFont(editorFont)
 {
     assert(codeFont != nullptr);
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
     {
         auto& editor = editors[i];
         auto keyMappings = editor.GetKeyMappings();
@@ -73,6 +75,11 @@ Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std:
                     project.cubeA->source = editors[i].GetText();
                     text = &project.cubeA->source;
                 }
+                else if (i == 7 && project.sound)
+                {
+                    project.sound->source = editors[i].GetText();
+                    text = &project.sound->source;
+                }
                 if (text != nullptr && this->onSourceEdit)
                 {
                     this->onSourceEdit(i, *text);
@@ -91,6 +98,7 @@ void Workspace::resetEditors()
         editors[i + 1].SetText(project.buffers[i] ? project.buffers[i]->source : "");
     editors[5].SetText(project.common ? *project.common : "");
     editors[6].SetText(project.cubeA ? project.cubeA->source : "");
+    editors[7].SetText(project.sound ? project.sound->source : "");
     selected = 0;
     requestedTab = 0;
     sourceChanged = false;
@@ -99,13 +107,15 @@ void Workspace::resetEditors()
 
 void Workspace::syncEditor(const int index)
 {
-    assert(index >= 0 && index < 7);
+    assert(index >= 0 && index < 8);
     if (index == 0)
         editors[index].SetText(project.image.source);
     else if (index == 5)
         editors[index].SetText(*project.common);
     else if (index == 6)
         editors[index].SetText(project.cubeA->source);
+    else if (index == 7)
+        editors[index].SetText(project.sound->source);
     else
         editors[index].SetText(project.buffers[index - 1]->source);
 }
@@ -114,6 +124,7 @@ static int passEditorIndex(const std::string_view pass)
 {
     if (pass == "common") return 5;
     if (pass == "cubeA") return 6;
+    if (pass == "sound") return 7;
     if (pass.size() == 7 && pass.substr(0, 6) == "buffer" && pass[6] >= 'A' && pass[6] <= 'D')
         return pass[6] - 'A' + 1;
     return 0;
@@ -121,7 +132,7 @@ static int passEditorIndex(const std::string_view pass)
 
 void Workspace::addPass(const std::string_view pass)
 {
-    app::addPass(project, pass, defaultBufferSource, defaultCubeSource);
+    app::addPass(project, pass, defaultBufferSource, defaultCubeSource, defaultSoundSource);
     syncEditor(passEditorIndex(pass));
 }
 
@@ -185,6 +196,13 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 app::addPass(project, "cubeA", defaultBufferSource, defaultCubeSource);
                 editors[6].SetText(project.cubeA->source);
                 requestedTab = 6;
+                compilePending = true;
+            }
+            if (!project.sound && ImGui::MenuItem("Sound"))
+            {
+                sourceChanged = true;
+                addPass("sound");
+                requestedTab = 7;
                 compilePending = true;
             }
             ImGui::EndPopup();
@@ -264,6 +282,28 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
                 compilePending = true;
             }
         }
+        if (project.sound)
+        {
+            bool openTab = true;
+            const auto label = tabLabel("Sound", 7);
+            if (ImGui::BeginTabItem(label.c_str(), &openTab,
+                requestedTab == 7 ? ImGuiTabItemFlags_SetSelected : 0))
+            {
+                selected = 7;
+                ImGui::EndTabItem();
+            }
+            if (!openTab)
+            {
+                sourceChanged = true;
+                frame.removePass("sound");
+                if (selected == 7)
+                {
+                    selected = 0;
+                    requestedTab = 0;
+                }
+                compilePending = true;
+            }
+        }
         ImGui::EndTabBar();
         if (requestedTab == selected)
             requestedTab = -1;
@@ -292,7 +332,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         if (item.source == source && item.line > 0 && item.line <= annotationRows.size())
             ++annotationRows[item.line - 1];
     const auto& sourceText = selected == 0 ? project.image.source : selected == 5 ? *project.common
-        : selected == 6 ? project.cubeA->source : project.buffers[selected - 1]->source;
+        : selected == 6 ? project.cubeA->source : selected == 7 ? project.sound->source
+        : project.buffers[selected - 1]->source;
     auto lineCount = git::logicalLineCount(sourceText);
     auto refreshedLineCount = false;
     editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});

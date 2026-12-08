@@ -53,7 +53,7 @@ enum class McpStatus
 struct WorkspaceFrame
 {
     const std::vector<assets::ChannelAsset>& assets;
-    const std::array<std::vector<git::LineChange>, 7>& gitMarkers;
+    const std::array<std::vector<git::LineChange>, 8>& gitMarkers;
     std::size_t catalogSize;
     std::string& diagnostic;
     std::vector<render::ShaderDiagnostic>& shaderDiagnostics;
@@ -105,6 +105,7 @@ class Workspace
 {
 public:
     Workspace(project::Project& authoredProject, ImFont* editorFont, std::string bufferSource, std::string cubeSource,
+        std::string soundSource,
         std::function<void(int, const std::string&)> onSourceEdit);
     void resetEditors();
     void syncEditor(int index);
@@ -121,9 +122,10 @@ private:
     project::Project& project;
     std::string defaultBufferSource;
     std::string defaultCubeSource;
+    std::string defaultSoundSource;
     std::function<void(int, const std::string&)> onSourceEdit;
     ImFont* codeFont;
-    std::array<TextEditor, 7> editors;
+    std::array<TextEditor, 8> editors;
     int selected = 0;
     int requestedTab = -1;
     float previewFraction = 0.5f;

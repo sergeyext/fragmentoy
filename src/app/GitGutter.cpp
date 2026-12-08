@@ -23,6 +23,8 @@ static std::optional<std::string_view> source(const project::Project& project, c
         return project.common ? std::optional<std::string_view>(*project.common) : std::nullopt;
     if (index == 6)
         return project.cubeA ? std::optional<std::string_view>(project.cubeA->source) : std::nullopt;
+    if (index == 7)
+        return project.sound ? std::optional<std::string_view>(project.sound->source) : std::nullopt;
     const auto& buffer = project.buffers[index - 1];
     return buffer ? std::optional<std::string_view>(buffer->source) : std::nullopt;
 }
@@ -161,7 +163,7 @@ void GitGutter::update(const std::filesystem::path& newProjectPath, const projec
     wasFocused = focused;
     if (refresh)
         nextPoll = now + std::chrono::seconds(1);
-    constexpr std::array<std::size_t, 7> pathIndex { 0, 2, 3, 4, 5, 1, 6 };
+    constexpr std::array<std::size_t, 8> pathIndex { 0, 2, 3, 4, 5, 1, 6, 7 };
     for (std::size_t i = 0; i < snapshots.size(); ++i)
     {
         auto& snapshot = snapshots[i];
@@ -254,7 +256,7 @@ void GitGutter::run(const std::stop_token stop)
         std::filesystem::path path;
         git::Baseline baseline;
     };
-    std::array<Cache, 7> cache;
+    std::array<Cache, 8> cache;
     while (!stop.stop_requested())
     {
         std::optional<Job> job;

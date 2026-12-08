@@ -207,8 +207,30 @@ def main():
             call("control_passes", {"action": "remove", "pass": name})
             call("control_passes", {"action": "remove", "pass": name}, error=True)
         assert call("control_passes")["structuredContent"]["passes"] == ["image"]
+        # Keep Common invalid while exercising Sound so no audio device is opened.
+        call("control_passes", {"action": "add", "pass": "common"})
+        call("set_shader_code", {"pass": "common", "code": "invalid GLSL"})
+        assert not call("compile")["structuredContent"]["success"]
+        result = call("control_passes", {"action": "add", "pass": "sound"})["structuredContent"]
+        assert result["passes"] == ["common", "sound", "image"]
+        state = call("get_project")["structuredContent"]["project"]["passes"]["sound"]
+        assert state["sourceFile"] == "sound.glsl" and state["channels"] == [None] * 4
+        assert state["source"] == (root / "resources/default_project/sound.glsl").read_text()
+        call("control_channel", {"pass": "sound", "channel": 2, "action": "set",
+                                 "source": {"type": "keyboard"}})
+        assert call("control_channel", {"pass": "sound", "channel": 2})["structuredContent"]["source"] == {
+            "type": "keyboard"}
+        call("control_channel", {"pass": "image", "channel": 0, "action": "set",
+                                 "source": {"type": "sound"}}, error=True)
+        call("get_buffer_image", {"buffer": "sound"}, error=True)
+        call("set_shader_code", {"pass": "sound", "code": "bad sound"})
+        assert call("get_project")["structuredContent"]["project"]["passes"]["sound"]["source"] == "bad sound"
+        call("control_passes", {"action": "remove", "pass": "common"})
+        result = call("compile")["structuredContent"]
+        assert not result["success"] and any(item["source"] == "sound" for item in result["diagnostics"])
+        call("control_passes", {"action": "remove", "pass": "sound"})
         assert tools["set_shader_code"]["inputSchema"]["properties"]["pass"]["enum"] == [
-            "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA"]
+            "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"]
         schema = tools["get_buffer_image"]["inputSchema"]
         assert schema["required"] == ["buffer"] and schema["additionalProperties"] is False
         assert schema["properties"]["buffer"]["enum"] == ["image", "bufferA", "bufferB", "bufferC", "bufferD"]

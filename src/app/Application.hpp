@@ -23,6 +23,8 @@ struct AutomatedRun
     PreviewInput input {};
     decltype(render::ImageFrame::keyboard) keyboard {};
     int audioFramesPerFrame = 0;
+    int audioUnderrunAtFrame = -1;
+    int audioUnderrunFrames = 0;
     std::vector<float>* audioSamples = nullptr;
     int replaceProjectAtFrame = -1;
     std::filesystem::path replacementProjectPath;
