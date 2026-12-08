@@ -12,7 +12,8 @@ SamplerApplicability samplerApplicability(const Project::ChannelSource source)
     {
     case Project::ChannelSource::Texture2D:
     case Project::ChannelSource::Buffer:
-    case Project::ChannelSource::Volume: return {true, true, true};
+    case Project::ChannelSource::Volume:
+    case Project::ChannelSource::VolumeA: return {true, true, true};
     case Project::ChannelSource::Cubemap:
     case Project::ChannelSource::CubeA: return {true, false, true};
     case Project::ChannelSource::None:
@@ -34,13 +35,14 @@ std::vector<std::string> listPasses(const Project::Project& project)
     for (int i = 0; i < 4; ++i)
         if (project.buffers[i]) names.emplace_back(std::string("buffer") + char('A' + i));
     if (project.cubeA) names.emplace_back("cubeA");
+    if (project.volumeA) names.emplace_back("volumeA");
     if (project.sound) names.emplace_back("sound");
     names.emplace_back("image");
     return names;
 }
 
 void addPass(Project::Project& project, const std::string_view pass, const std::string& bufferSource,
-    const std::string& cubeSource, const std::string& soundSource)
+    const std::string& cubeSource, const std::string& soundSource, const std::string& volumeSource)
 {
     if (pass == "common")
     {
@@ -59,6 +61,12 @@ void addPass(Project::Project& project, const std::string_view pass, const std::
     {
         if (project.cubeA) throw std::runtime_error("Cube A pass already exists");
         project.cubeA.emplace().source = cubeSource;
+        return;
+    }
+    if (pass == "volumeA")
+    {
+        if (project.volumeA) throw std::runtime_error("Volume A pass already exists");
+        project.volumeA.emplace().source = volumeSource;
         return;
     }
     if (pass == "sound")
@@ -87,6 +95,8 @@ static void clearReferences(Project::Project& project, const Project::ChannelSou
             clear(*pass);
     if (project.cubeA)
         clear(*project.cubeA);
+    if (project.volumeA)
+        clear(*project.volumeA);
     if (project.sound)
         clear(*project.sound);
 }
@@ -126,6 +136,13 @@ void removePass(Project::Project& project, const std::string_view pass)
         removeCubeA(project);
         return;
     }
+    if (pass == "volumeA")
+    {
+        if (!project.volumeA) throw std::runtime_error("Volume A pass does not exist");
+        project.volumeA.reset();
+        clearReferences(project, Project::ChannelSource::VolumeA, -1);
+        return;
+    }
     if (pass == "sound")
     {
         if (!project.sound) throw std::runtime_error("Sound pass does not exist");
@@ -140,6 +157,7 @@ Project::ProjectChannel& getChannel(Project::Project& project, const std::string
     if (index < 0 || index >= 4) throw std::runtime_error("Channel must be 0 through 3");
     if (pass == "image") return project.image.channels[index];
     if (pass == "cubeA" && project.cubeA) return project.cubeA->channels[index];
+    if (pass == "volumeA" && project.volumeA) return project.volumeA->channels[index];
     if (pass == "sound" && project.sound) return project.sound->channels[index];
     const int buffer = bufferIndex(pass);
     if (buffer >= 0 && project.buffers[buffer]) return project.buffers[buffer]->channels[index];
@@ -168,7 +186,9 @@ Project::ProjectChannel makeChannelCandidate(const Project::Project& project,
         else if (source.buffer != -1) throw std::runtime_error("Unexpected buffer index");
         if (source.type == Project::ChannelSource::CubeA && !project.cubeA)
             throw std::runtime_error("Cube A is not enabled");
-        if (source.type < Project::ChannelSource::None || source.type > Project::ChannelSource::CubeA)
+        if (source.type == Project::ChannelSource::VolumeA && !project.volumeA)
+            throw std::runtime_error("Volume A is not enabled");
+        if (source.type < Project::ChannelSource::None || source.type > Project::ChannelSource::VolumeA)
             throw std::runtime_error("Invalid channel source");
         candidate.source = source.type;
         candidate.assetId = source.assetId;

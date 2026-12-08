@@ -12,6 +12,7 @@ enum class ChannelSource : uint8_t
     Buffer = 3,
     Keyboard = 4,
     Volume = 5,
-    CubeA = 6
+    CubeA = 6,
+    VolumeA = 7
 };
 }

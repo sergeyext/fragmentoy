@@ -265,6 +265,8 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
     project.common = "original common";
     project.cubeA.emplace();
     project.cubeA->source = "original cube";
+    project.volumeA.emplace();
+    project.volumeA->source = "original volume";
     project.sound.emplace();
     project.sound->source = "original sound";
     project.getSourceFile(Ftoy::Project::SourceId::Image) = "custom/../custom/image.glsl";
@@ -869,11 +871,11 @@ TEST(ProjectOperationsTest, SourceIdsResolveNamesSourcesAndFiles)
 {
     Ftoy::Project::Project project;
     const std::array<const char*, Ftoy::Project::sourceCount> names {
-        "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"
+        "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound", "volumeA"
     };
     const std::array<const char*, Ftoy::Project::sourceCount> files {
         "image.glsl", "buffer-a.glsl", "buffer-b.glsl", "buffer-c.glsl", "buffer-d.glsl",
-        "common.glsl", "cube-a.glsl", "sound.glsl"
+        "common.glsl", "cube-a.glsl", "sound.glsl", "volume-a.glsl"
     };
     for (std::size_t index = 0; index < Ftoy::Project::sourceCount; ++index)
     {
@@ -916,4 +918,80 @@ TEST(ProjectOperationsTest, BufferSourceIdAndIndexRoundTrip)
     EXPECT_EQ(Ftoy::Project::bufferIndex(Ftoy::Project::SourceId::CubeA), -1);
     EXPECT_EQ(Ftoy::Project::bufferIndex(Ftoy::Project::SourceId::Sound), -1);
     EXPECT_EQ(Ftoy::Project::bufferIndex(Ftoy::Project::SourceId::Count), -1);
+}
+
+TEST(ProjectOperationsTest, GeneratedVolumeOperationsClearReferencesAndRetainSampler)
+{
+    auto project = Ftoy::Project::Project {};
+    Ftoy::App::addPass(project, "volumeA", "", "", "", "volume default");
+    EXPECT_EQ(project.volumeA->source, "volume default");
+    EXPECT_THROW(Ftoy::App::addPass(project, "volumeA", "", ""), std::runtime_error);
+    project.buffers[0].emplace();
+    project.cubeA.emplace();
+    project.sound.emplace();
+    project.volumeA->channels[0].source = Ftoy::Project::ChannelSource::Buffer;
+    project.volumeA->channels[0].buffer = 0;
+    Ftoy::App::removeBuffer(project, 0);
+    EXPECT_EQ(project.volumeA->channels[0].source, Ftoy::Project::ChannelSource::None);
+    project.buffers[0].emplace();
+    for (auto* pass : { &project.image, &*project.buffers[0], &*project.cubeA, &*project.sound })
+    {
+        pass->channels[0].source = Ftoy::Project::ChannelSource::VolumeA;
+        pass->channels[0].sampler.repeat = false;
+    }
+    Ftoy::App::removePass(project, "volumeA");
+    for (const auto* pass : { &project.image, &*project.buffers[0], &*project.cubeA, &*project.sound })
+    {
+        EXPECT_EQ(pass->channels[0].source, Ftoy::Project::ChannelSource::None);
+        EXPECT_FALSE(pass->channels[0].sampler.repeat);
+    }
+    EXPECT_THROW(Ftoy::App::removePass(project, "volumeA"), std::runtime_error);
+    const auto applicable = Ftoy::App::samplerApplicability(Ftoy::Project::ChannelSource::VolumeA);
+    EXPECT_TRUE(applicable.filter);
+    EXPECT_TRUE(applicable.repeat);
+    EXPECT_TRUE(applicable.anisotropy);
+    EXPECT_EQ(static_cast<int>(Ftoy::Project::SourceId::VolumeA), 8);
+    EXPECT_EQ(static_cast<int>(Ftoy::Project::ChannelSource::VolumeA), 7);
+}
+
+TEST(ProjectOperationsTest, GeneratedVolumeDefaultAndUnsupportedRenderAreExplicit)
+{
+    const auto source = Ftoy::App::loadDefaultVolumeSource(FRAGMENTOY_RESOURCES);
+    EXPECT_EQ(source, "void mainVolume(out vec4 fragColor, in vec3 fragCoord)\n{\n"
+                      "    fragColor = vec4(0.5, 0.0, 0.0, 0.0);\n}\n");
+    auto session = Ftoy::App::ProjectSession(FRAGMENTOY_RESOURCES);
+    EXPECT_FALSE(session.getProject().volumeA);
+    Ftoy::App::addPass(session.getProject(), "volumeA", "", "", "", source);
+    EXPECT_THROW(static_cast<void>(session.prepareRenderProject()), std::runtime_error);
+    const auto generation = session.getVolumeGeneration();
+    session.removePass("volumeA");
+    Ftoy::App::addPass(session.getProject(), "volumeA", "", "", "", source);
+    EXPECT_NE(session.getVolumeGeneration(), generation);
+}
+
+TEST(ProjectOperationsTest, GeneratedVolumeSaveAsReloadAndCollision)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-volume-save-as";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    auto session = Ftoy::App::ProjectSession(FRAGMENTOY_RESOURCES);
+    auto& project = session.getProject();
+    project.volumeA.emplace();
+    project.volumeA->source = "saved volume";
+    project.volumeA->channels[0].source = Ftoy::Project::ChannelSource::VolumeA;
+    const auto original = dir / "original.json";
+    const auto copy = dir / "copy.json";
+    session.save(original);
+    session.save(copy);
+    EXPECT_EQ(session.getProject().getSourceFile(Ftoy::Project::SourceId::VolumeA),
+              "copy.json.sources/volume-a.glsl");
+    session.getProject().volumeA->source = "unsaved";
+    Ftoy::App::reloadProject(session, true);
+    ASSERT_TRUE(session.getProject().volumeA);
+    EXPECT_EQ(session.getProject().volumeA->source, "saved volume");
+    EXPECT_EQ(session.getProject().volumeA->channels[0].source, Ftoy::Project::ChannelSource::VolumeA);
+    fs::create_directories(dir / "other.json.sources");
+    std::ofstream(dir / "other.json.sources" / "volume-a.glsl") << "protected";
+    EXPECT_THROW(session.save(dir / "other.json"), std::runtime_error);
+    fs::remove_all(dir);
 }

@@ -419,3 +419,62 @@ TEST_F(ProjectFileTest, SaveAsCopiesCustomSourcesToNewDirectory)
     EXPECT_EQ(read(original / "shaders/image.glsl"), "original");
     EXPECT_EQ(read(copy / "shaders/image.glsl"), "modified");
 }
+
+TEST_F(ProjectFileTest, LoadsGeneratedVolumeAndPreservesItInSnapshot)
+{
+    const auto path = directory / "volume.json";
+    write(directory / "image.glsl", "image");
+    write(directory / "volume-a.glsl", "volume");
+    write(path, R"({"format":"fragmentoy","version":3,"passes":)"
+        R"({"image":{"sourceFile":"image.glsl","channels":[{"type":"volumeA"},null,null,null]},)"
+        R"("volumeA":{"sourceFile":"volume-a.glsl","channels":[{"type":"volumeA"},null,null,null]}}})");
+    auto warnings = std::vector<std::string> {};
+    const auto project = Ftoy::Project::loadProject(path, warnings);
+    const auto snapshot = Ftoy::Project::serializeProjectSnapshot(project);
+    EXPECT_NE(snapshot.find("volumeA"), std::string::npos);
+    EXPECT_NE(snapshot.find("volume-a.glsl"), std::string::npos);
+}
+
+TEST_F(ProjectFileTest, GeneratedVolumeRoundTripsAndValidatesReferences)
+{
+    auto project = Ftoy::Project::Project {};
+    project.volumeA.emplace();
+    project.volumeA->source = "volume shader";
+    project.volumeA->channels[0].source = Ftoy::Project::ChannelSource::VolumeA;
+    project.image.channels[0].source = Ftoy::Project::ChannelSource::VolumeA;
+    project.image.channels[1].source = Ftoy::Project::ChannelSource::Volume;
+    project.image.channels[1].assetId = "static-volume";
+    const auto path = directory / "project.json";
+    ASSERT_NO_THROW(Ftoy::Project::saveProject(path, project));
+    auto warnings = std::vector<std::string> {};
+    EXPECT_EQ(Ftoy::Project::loadProject(path, warnings), project);
+    auto invalid = project;
+    invalid.volumeA.reset();
+    EXPECT_THROW(Ftoy::Project::saveProject(path, invalid), std::runtime_error);
+    invalid = project;
+    invalid.image.channels[0].assetId = "illegal";
+    EXPECT_THROW(Ftoy::Project::saveProject(path, invalid), std::runtime_error);
+    invalid = project;
+    invalid.image.channels[0].buffer = 0;
+    EXPECT_THROW(Ftoy::Project::saveProject(path, invalid), std::runtime_error);
+    invalid = project;
+    invalid.getSourceFile(Ftoy::Project::SourceId::VolumeA) = invalid.getSourceFile(Ftoy::Project::SourceId::Image);
+    EXPECT_THROW(Ftoy::Project::saveProject(path, invalid), std::runtime_error);
+}
+
+TEST_F(ProjectFileTest, GeneratedVolumeRequiresFourChannelsAndAnEnabledProducer)
+{
+    const auto path = directory / "project.json";
+    write(directory / "image.glsl", "image");
+    write(directory / "volume-a.glsl", "volume");
+    auto warnings = std::vector<std::string> {};
+    write(path, R"({"format":"fragmentoy","version":3,"passes":)"
+        R"({"image":{"sourceFile":"image.glsl","channels":[{"type":"volumeA"},null,null,null]}}})");
+    EXPECT_THROW(Ftoy::Project::loadProject(path, warnings), std::runtime_error);
+    write(path, R"({"format":"fragmentoy","version":3,"passes":)"
+        R"({"image":{"sourceFile":"image.glsl","channels":[null,null,null,null]},)"
+        R"("volumeA":{"sourceFile":"volume-a.glsl","channels":[null]}}})");
+    EXPECT_THROW(Ftoy::Project::loadProject(path, warnings), std::runtime_error);
+    const auto snapshot = Ftoy::Project::serializeProjectSnapshot(Ftoy::Project::Project {});
+    EXPECT_EQ(snapshot.find("volumeA"), std::string::npos);
+}

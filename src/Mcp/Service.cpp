@@ -410,6 +410,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             case Project::ChannelSource::None: source = {{"type", "none"}}; break;
             case Project::ChannelSource::Keyboard: source = {{"type", "keyboard"}}; break;
             case Project::ChannelSource::CubeA: source = {{"type", "cubeA"}}; break;
+            case Project::ChannelSource::VolumeA: source = {{"type", "volumeA"}}; break;
             case Project::ChannelSource::Buffer:
                 source = {{"type", "buffer"}, {"buffer", std::string(1, static_cast<char>('A' + channel.buffer))}};
                 break;

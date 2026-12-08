@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -24,6 +25,7 @@ public:
     [[nodiscard]] const Project::Project& getProject() const;
     [[nodiscard]] const std::filesystem::path& getPath() const;
     [[nodiscard]] bool isDirty() const;
+    [[nodiscard]] std::uint64_t getVolumeGeneration() const;
     [[nodiscard]] const std::vector<Assets::ChannelAsset>& getAssets() const;
     [[nodiscard]] std::span<const Assets::ChannelAsset> getCatalog() const;
     void setAssetDimensions(std::size_t index, std::optional<std::array<int, 3>> dimensions);
@@ -44,10 +46,12 @@ private:
     std::size_t catalogSize = 0;
     std::array<std::uint64_t, 4> bufferGenerations {};
     std::uint64_t cubeGeneration = 0;
+    std::uint64_t volumeGeneration = 0;
 };
 
 std::string loadDefaultBufferSource(const std::filesystem::path& resources);
 std::string loadDefaultCubeSource(const std::filesystem::path& resources);
+std::string loadDefaultVolumeSource(const std::filesystem::path& resources);
 std::string loadDefaultSoundSource(const std::filesystem::path& resources);
 
 } // namespace Ftoy::App

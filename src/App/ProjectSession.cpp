@@ -32,6 +32,11 @@ static std::string loadDefaultSource(const std::filesystem::path& path, const st
     return source;
 }
 
+std::string loadDefaultVolumeSource(const std::filesystem::path& resources)
+{
+    return loadDefaultSource(resources / "default_project" / "volume-a.glsl", "Volume A");
+}
+
 std::string loadDefaultSoundSource(const std::filesystem::path& resources)
 {
     return loadDefaultSource(resources / "default_project" / "sound.glsl", "Sound");
@@ -135,6 +140,11 @@ bool ProjectSession::isDirty() const
     return project != savedProject;
 }
 
+std::uint64_t ProjectSession::getVolumeGeneration() const
+{
+    return volumeGeneration;
+}
+
 const std::vector<Assets::ChannelAsset>& ProjectSession::getAssets() const
 {
     return assets;
@@ -189,6 +199,8 @@ static std::pair<Project::Project, std::vector<Assets::ChannelAsset>> loadCandid
             validateAndCollect(*pass);
     if (candidate.cubeA)
         validateAndCollect(*candidate.cubeA);
+    if (candidate.volumeA)
+        validateAndCollect(*candidate.volumeA);
     if (candidate.sound)
         validateAndCollect(*candidate.sound);
 
@@ -271,12 +283,15 @@ void ProjectSession::removePass(const std::string_view pass)
 {
     App::removePass(project, pass);
     if (pass == "cubeA") ++cubeGeneration;
+    else if (pass == "volumeA") ++volumeGeneration;
     else if (pass.size() == 7 && pass.substr(0, 6) == "buffer" && pass[6] >= 'A' && pass[6] <= 'D')
         ++bufferGenerations[pass[6] - 'A'];
 }
 
 Render::ImageProject ProjectSession::prepareRenderProject() const
 {
+    if (project.volumeA)
+        throw std::runtime_error("Volume A rendering is not yet supported");
     auto rendered = Render::ImageProject {};
     rendered.bufferGenerations = bufferGenerations;
     rendered.cubeGeneration = cubeGeneration;
@@ -288,6 +303,8 @@ Render::ImageProject ProjectSession::prepareRenderProject() const
         for (std::size_t i = 0; i < authored.channels.size(); ++i)
         {
             const auto& selection = authored.channels[i];
+            if (selection.source == Project::ChannelSource::VolumeA)
+                throw std::runtime_error("Volume A rendering is not yet supported");
             auto& channel = pass.channels[i];
             if (selection.source == Project::ChannelSource::Texture2D ||
                 selection.source == Project::ChannelSource::Cubemap ||

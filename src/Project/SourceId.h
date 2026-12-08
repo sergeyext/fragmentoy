@@ -14,6 +14,7 @@ enum class SourceId : uint8_t
     Common = 5,
     CubeA = 6,
     Sound = 7,
-    Count = 8
+    VolumeA = 8,
+    Count = 9
 };
 }

@@ -42,6 +42,8 @@ void rebasePaths(Project& project, const std::filesystem::path& oldPath, const s
             rebase(*pass);
     if (project.cubeA)
         rebase(*project.cubeA);
+    if (project.volumeA)
+        rebase(*project.volumeA);
     if (project.sound)
         rebase(*project.sound);
 }

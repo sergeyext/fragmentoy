@@ -174,6 +174,8 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
         channel.source = ChannelSource::Volume;
     else if (type == "cubeA")
         channel.source = ChannelSource::CubeA;
+    else if (type == "volumeA")
+        channel.source = ChannelSource::VolumeA;
     else
         invalid(where + ".type", "unsupported channel type " + type);
 
@@ -229,7 +231,8 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
     if (!channel.flipY &&
         (channel.source == ChannelSource::Cubemap || channel.source == ChannelSource::CubeA ||
          channel.source == ChannelSource::Buffer ||
-         channel.source == ChannelSource::Keyboard || channel.source == ChannelSource::Volume))
+         channel.source == ChannelSource::Keyboard || channel.source == ChannelSource::Volume ||
+         channel.source == ChannelSource::VolumeA))
         warnings.push_back(where + ": flipY is not supported for " + type + " channels");
     return channel;
 }
@@ -260,7 +263,7 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
         invalid("$.metadata", "unsupported field in project version 1");
     const auto& passes = required(root, "passes", rootLocation);
     objectKeys(passes, "$.passes",
-        { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound" });
+        { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound", "volumeA" });
     Project project;
     if (const auto it = root.find("metadata"); it != root.end())
         project.metadata = readMetadata(*it);
@@ -278,6 +281,8 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
     }
     if (const auto it = passes.find("cubeA"); it != passes.end())
         project.cubeA = readPass(*it, "$.passes.cubeA", warnings);
+    if (const auto it = passes.find("volumeA"); it != passes.end())
+        project.volumeA = readPass(*it, "$.passes.volumeA", warnings);
     if (const auto it = passes.find("sound"); it != passes.end())
         project.sound = readPass(*it, "$.passes.sound", warnings);
     const auto validateReferences = [&project](const ProjectPass& pass, const std::string& name)
@@ -291,6 +296,9 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
             if (channel.source == ChannelSource::CubeA && !project.cubeA)
                 invalid("$.passes." + name + ".channels[" + std::to_string(i) + "].type",
                         "referenced Cube A is not enabled");
+            if (channel.source == ChannelSource::VolumeA && !project.volumeA)
+                invalid("$.passes." + name + ".channels[" + std::to_string(i) + "].type",
+                        "referenced Volume A is not enabled");
         }
     };
     validateReferences(project.image, "image");
@@ -299,6 +307,8 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
             validateReferences(*project.buffers[i], std::string("buffer") + static_cast<char>('A' + i));
     if (project.cubeA)
         validateReferences(*project.cubeA, "cubeA");
+    if (project.volumeA)
+        validateReferences(*project.volumeA, "volumeA");
     if (project.sound)
         validateReferences(*project.sound, "sound");
     return project;
@@ -332,6 +342,9 @@ static Json writeChannel(const ProjectChannel& channel)
         break;
     case ChannelSource::CubeA:
         type = "cubeA";
+        break;
+    case ChannelSource::VolumeA:
+        type = "volumeA";
         break;
     default:
         throw std::runtime_error("Invalid project channel type");
@@ -394,6 +407,8 @@ static Json writeProject(const Project& project)
             passes[std::string("buffer") + static_cast<char>('A' + i)] = writePass(*project.buffers[i]);
     if (project.cubeA)
         passes["cubeA"] = writePass(*project.cubeA);
+    if (project.volumeA)
+        passes["volumeA"] = writePass(*project.volumeA);
     if (project.sound)
         passes["sound"] = writePass(*project.sound);
     Json root = { { "format", "fragmentoy" }, { "version", 2 }, { "passes", std::move(passes) } };

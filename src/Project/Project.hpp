@@ -44,6 +44,7 @@ inline constexpr auto sourceCount = sourceIndex(SourceId::Count);
     case SourceId::Common: return "common";
     case SourceId::CubeA: return "cubeA";
     case SourceId::Sound: return "sound";
+    case SourceId::VolumeA: return "volumeA";
     case SourceId::Count: break;
     }
     return "";
@@ -105,10 +106,11 @@ struct Project
 {
     ProjectMetadata metadata;
     std::array<std::string, sourceCount> sourceFiles { "image.glsl", "buffer-a.glsl", "buffer-b.glsl",
-        "buffer-c.glsl", "buffer-d.glsl", "common.glsl", "cube-a.glsl", "sound.glsl" };
+        "buffer-c.glsl", "buffer-d.glsl", "common.glsl", "cube-a.glsl", "sound.glsl", "volume-a.glsl" };
     std::optional<std::string> common;
     std::array<std::optional<ProjectPass>, 4> buffers {};
     std::optional<ProjectPass> cubeA;
+    std::optional<ProjectPass> volumeA;
     std::optional<ProjectPass> sound;
     ProjectPass image;
 
@@ -119,6 +121,7 @@ struct Project
         case SourceId::Image: return &image;
         case SourceId::CubeA: return cubeA ? &*cubeA : nullptr;
         case SourceId::Sound: return sound ? &*sound : nullptr;
+        case SourceId::VolumeA: return volumeA ? &*volumeA : nullptr;
         default:
             const auto index = bufferIndex(id);
             return index >= 0 && buffers[index] ? &*buffers[index] : nullptr;
