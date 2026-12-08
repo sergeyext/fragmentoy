@@ -62,11 +62,11 @@ inline constexpr auto sourceCount = sourceIndex(SourceId::Count);
 
 struct ProjectSampler
 {
-    enum class Filter
+    enum class Filter : uint8_t
     {
-        Nearest,
-        Linear,
-        Mipmap
+        Nearest = 0,
+        Linear = 1,
+        Mipmap = 2
     };
     Filter filter = Filter::Linear;
     bool repeat = true;
