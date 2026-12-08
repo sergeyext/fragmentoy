@@ -194,8 +194,7 @@ add_library(fragmentoy_application STATIC
     src/Ui/ChannelLayout.cpp
     src/Ui/ChannelPicker.cpp
     src/Ui/GutterGeometry.cpp
-    src/Ui/PlaybackToolbar.cpp
-    src/Ui/ShaderEditor.cpp
+	src/Ui/ShaderEditor.cpp
     src/Ui/Workspace.cpp
     ${fragmentoy_render_sources})
 target_compile_definitions(fragmentoy_application PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")

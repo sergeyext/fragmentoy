@@ -36,7 +36,7 @@ std::optional<std::array<int, 3>> ChannelThumbnails::add(const Assets::ChannelAs
                 const auto src = ((static_cast<std::size_t>(slice) * image.height + y * image.height / height) *
                                   image.width + x * image.width / width) * image.format.channels;
                 const auto dst = (static_cast<std::size_t>(y) * width + x) * 4;
-                const auto component = [&](int channel)
+                const auto component = [&](const int channel)
                 {
                     const auto index = src + channel;
                     if (image.format.componentType == Render::PixelFormat::ComponentType::UInt8)

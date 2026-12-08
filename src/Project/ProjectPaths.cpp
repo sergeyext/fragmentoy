@@ -10,7 +10,7 @@ namespace Ftoy::Project
 std::filesystem::path utf8Path(const std::string& value)
 {
     const auto* first = reinterpret_cast<const char8_t*>(value.data());
-    return std::filesystem::path(std::u8string(first, first + value.size()));
+    return {std::u8string(first, first + value.size())};
 }
 
 std::string pathUtf8(const std::filesystem::path& path)

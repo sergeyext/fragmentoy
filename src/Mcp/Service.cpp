@@ -330,7 +330,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             if (command.path.empty() || command.path.find('\0') != std::string::npos)
                 return protocol::ToolResult::error_text("Project path must be a nonempty absolute UTF-8 path");
             command.discardUnsaved = args.value("discard_unsaved", false);
-            return projectResult(dispatch(std::move(command), context));
+            return projectResult(dispatch(command, context));
         })
         .add_tool(std::move(reload), [dispatch, projectResult](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {
@@ -340,7 +340,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
                 return protocol::ToolResult::error_text("Expected optional discard_unsaved boolean");
             auto command = Command(Command::Type::Reload);
             command.discardUnsaved = args.value("discard_unsaved", false);
-            return projectResult(dispatch(std::move(command), context));
+            return projectResult(dispatch(command, context));
         })
         .add_tool(std::move(save), [dispatch, projectResult](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {
@@ -355,7 +355,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
                 if (command.path.empty() || command.path.find('\0') != std::string::npos)
                     return protocol::ToolResult::error_text("Project path must be a nonempty absolute UTF-8 path");
             }
-            return projectResult(dispatch(std::move(command), context));
+            return projectResult(dispatch(command, context));
         })
         .add_tool(std::move(getProject), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {
@@ -379,7 +379,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             Command command = Command(Command::Type::SetShaderCode);
             command.pass = args["pass"].get<std::string>();
             command.code = args["code"].get<std::string>();
-            return projectResult(dispatch(std::move(command), context));
+            return projectResult(dispatch(command, context));
         })
         .add_tool(std::move(controlPasses), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {
@@ -387,7 +387,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             std::string error;
             if (!parseControlPassesArguments(context.arguments, command, error))
                 return protocol::ToolResult::error_text(std::move(error));
-            auto result = dispatch(std::move(command), context);
+            auto result = dispatch(command, context);
             if (!result.error.empty())
                 return protocol::ToolResult::error_text(std::move(result.error));
             protocol::Json state = {{"success", true}, {"passes", result.passes}};
@@ -442,7 +442,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             std::string error;
             if (!parseBufferImageArguments(context.arguments, command, error))
                 return protocol::ToolResult::error_text(std::move(error));
-            return imageResult(dispatch(std::move(command), context));
+            return imageResult(dispatch(command, context));
         })
         .add_tool(std::move(compile), [dispatch](const server::ToolContext& context) -> core::Result<protocol::ToolResult>
         {

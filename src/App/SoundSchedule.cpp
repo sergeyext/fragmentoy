@@ -26,7 +26,7 @@ SoundPlan planSound(const std::uint64_t cursor, const std::uint64_t nextSample,
     const auto reserved = std::min<std::size_t>(Audio::queueCapacityFrames,
         std::min<std::size_t>(queuedFrames, Audio::queueCapacityFrames) + occupied * Audio::framesPerBlock);
     const auto capacity = (Audio::queueCapacityFrames - reserved) / Audio::framesPerBlock;
-    const auto maxSample = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
+    static constexpr auto maxSample = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
     const auto valid = first > maxSample ? 0 : (maxSample + 1 - first) / Audio::framesPerBlock;
     const auto count = std::min<std::uint64_t>({ needed, Audio::readbackSlotCount - occupied, capacity, valid });
     return { first, static_cast<std::size_t>(count) };

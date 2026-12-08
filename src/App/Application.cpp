@@ -11,13 +11,13 @@
 #include <utility>
 #include <vector>
 
-#include "App/ApplicationSettings.hpp"
-#include "App/GitGutter.hpp"
-#include "App/McpRuntime.hpp"
-#include "App/Playback.hpp"
-#include "App/ProjectOperations.hpp"
-#include "App/ProjectSession.hpp"
-#include "App/SoundPlayback.hpp"
+#include "ApplicationSettings.hpp"
+#include "GitGutter.hpp"
+#include "McpRuntime.hpp"
+#include "Playback.hpp"
+#include "ProjectOperations.hpp"
+#include "ProjectSession.hpp"
+#include "SoundPlayback.hpp"
 #include "Mcp/Dispatcher.hpp"
 #include "Platform/ChannelThumbnails.hpp"
 #include "Platform/Desktop.hpp"
@@ -30,7 +30,7 @@
 
 namespace Ftoy::App
 {
-static bool compileProject(ProjectSession& session, Render::ImageRenderer& renderer, std::string& diagnostic,
+static bool compileProject(const ProjectSession& session, Render::ImageRenderer& renderer, std::string& diagnostic,
     std::vector<Render::ShaderDiagnostic>& shaderDiagnostics)
 {
     try
@@ -47,7 +47,7 @@ static bool compileProject(ProjectSession& session, Render::ImageRenderer& rende
 }
 
 static bool executeFrame(Render::ImageRenderer& renderer, Playback& playback, SoundPlayback& sound,
-    std::string& diagnostic, const PreviewInput input,
+    std::string& diagnostic, const PreviewInput& input,
     const double now, const decltype(Render::ImageFrame::keyboard)& keyboard,
     const std::optional<std::array<float, 4>>& date = std::nullopt)
 {
@@ -62,12 +62,14 @@ static bool executeFrame(Render::ImageRenderer& renderer, Playback& playback, So
     return true;
 }
 
+namespace
+{
 class FrameLifecycle
 {
 public:
     FrameLifecycle(ProjectSession& session, std::unique_ptr<Render::ImageRenderer>& renderer,
-        Playback& playback, std::string& diagnostic, std::vector<Render::ShaderDiagnostic>& shaderDiagnostics,
-        const bool deterministic = false)
+                   Playback& playback, std::string& diagnostic, std::vector<Render::ShaderDiagnostic>& shaderDiagnostics,
+                   const bool deterministic = false)
         : session(session), renderer(renderer), playback(playback), diagnostic(diagnostic),
           shaderDiagnostics(shaderDiagnostics), sound(deterministic)
     {
@@ -125,8 +127,8 @@ public:
         return sound.consumeDeterministic(samples);
     }
 
-    bool render(const PreviewInput input, const double now, const decltype(Render::ImageFrame::keyboard)& keyboard,
-        const std::optional<std::array<float, 4>>& date = std::nullopt)
+    bool render(const PreviewInput& input, const double now, const decltype(Render::ImageFrame::keyboard)& keyboard,
+                const std::optional<std::array<float, 4>>& date = std::nullopt)
     {
         return executeFrame(*renderer, playback, sound, diagnostic, input, now, keyboard, date);
     }
@@ -141,6 +143,7 @@ private:
     std::vector<Render::ShaderDiagnostic>& shaderDiagnostics;
     SoundPlayback sound;
 };
+}
 
 Render::CapturedImage runAutomated(const AutomatedRun& configuration)
 {
@@ -388,7 +391,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     {
         return lifecycle.compile();
     };
-    const auto renderPreview = [&](const PreviewInput input) -> unsigned
+    const auto renderPreview = [&](const PreviewInput& input) -> unsigned
     {
         if (lifecycle.render(input, desktop.getTime(), desktop.getKeyboard().snapshot()))
             desktop.clearPressedKeys();

@@ -16,6 +16,7 @@ specifications written for agents. Fragmentoy uses C++20.
 - Use Allman braces. Do not indent namespace contents.
 - Keep pointers and references attached to their types (`Type*`, `Type&`).
 - Prefer `using` over `typedef`.
+- Prefer fixed-width integer types from `<cstdint>` over built-in integer types.
 - Declare every C++ enumeration as an `enum class` with an explicitly specified fixed-width integral underlying type
   (for example, `uint8_t` from `<cstdint>`). Choose the type according to the required value range.
 - Assign an explicit numeric value to every enumerator, including sentinel values such as `Count`.
@@ -101,6 +102,7 @@ specifications written for agents. Fragmentoy uses C++20.
 
 - Use early returns for simple guard conditions. A single simple control
   statement may omit braces when the formatter keeps it readable.
+- In a return statement, use a braced initializer list instead of repeating the function's return type when possible.
 - Keep every parameter name identical between a declaration and its
   out-of-class definition (for example, `VkExtent2D extent` in both the
   header and the `.cpp` file).

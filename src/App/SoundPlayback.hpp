@@ -22,11 +22,11 @@ public:
     explicit SoundPlayback(bool deterministic);
     void publish(bool soundEnabled, Render::ImageRenderer& renderer);
     void reset(Render::ImageRenderer& renderer);
-    void setMuted(bool muted);
+    void setMuted(bool);
     [[nodiscard]] bool getMuted() const;
     [[nodiscard]] bool setPaused(bool playbackPaused);
     void service(Render::ImageRenderer& renderer, const Render::ImageFrame& frame, std::string& diagnostic);
-    [[nodiscard]] bool consumeDeterministic(std::span<float> samples);
+    [[nodiscard]] bool consumeDeterministic(std::span<float> samples) const;
     [[nodiscard]] std::uint64_t getPlaybackCursor() const;
     [[nodiscard]] std::size_t getQueuedFrames() const;
 

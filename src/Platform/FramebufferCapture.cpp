@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <limits>
-#include <new>
 #include <stdexcept>
 #include <vector>
 
@@ -13,7 +12,7 @@ namespace Ftoy::Platform
 {
 bool captureFramebuffer(const int width, const int height, Render::CapturedImage& result, std::string& error)
 {
-    constexpr auto maxSize = std::numeric_limits<std::size_t>::max();
+    static constexpr auto maxSize = std::numeric_limits<std::size_t>::max();
     if (width <= 0 || height <= 0 || static_cast<std::size_t>(width) > maxSize / 4 ||
         static_cast<std::size_t>(height) > maxSize / (static_cast<std::size_t>(width) * 4))
     {

@@ -31,7 +31,7 @@ static void objectKeys(const Json& value, const std::string& where, std::initial
         invalid(where, "expected object");
     for (auto it = value.begin(); it != value.end(); ++it)
     {
-        if (std::find(allowed.begin(), allowed.end(), it.key()) == allowed.end())
+        if (std::ranges::find(allowed, it.key()) == allowed.end())
             invalid(where + "." + it.key(), "unsupported field");
     }
 }
@@ -78,8 +78,8 @@ static void validateMetadata(const ProjectMetadata& metadata)
         if (i != 4 && i != 7 && (date[i] < '0' || date[i] > '9'))
             invalid("$.metadata.createdDate", "expected an ISO date YYYY-MM-DD");
     const int year = (date[0] - '0') * 1000 + (date[1] - '0') * 100 + (date[2] - '0') * 10 + date[3] - '0';
-    const unsigned month = static_cast<unsigned>((date[5] - '0') * 10 + date[6] - '0');
-    const unsigned day = static_cast<unsigned>((date[8] - '0') * 10 + date[9] - '0');
+    const auto month = static_cast<uint32_t>((date[5] - '0') * 10 + date[6] - '0');
+    const auto day = static_cast<uint32_t>((date[8] - '0') * 10 + date[9] - '0');
     if (!std::chrono::year_month_day {
             std::chrono::year { year }, std::chrono::month { month }, std::chrono::day { day } }
              .ok())
@@ -435,13 +435,13 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
     std::ifstream file(path, std::ios::binary);
     if (!file)
         throw std::runtime_error("Cannot open project file: " + path.string());
-    std::vector<std::string> newWarnings;
     try
     {
+        std::vector<std::string> newWarnings;
         std::map<int, std::set<std::string>> keys;
         Json root = Json::parse(
             file,
-            [&keys](int depth, Json::parse_event_t event, Json& value)
+            [&keys](const int depth, const Json::parse_event_t event, const Json& value)
             {
                 if (event == Json::parse_event_t::object_start)
                     keys[depth].clear();

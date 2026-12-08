@@ -43,11 +43,11 @@ void SoundPlayback::reset(Render::ImageRenderer& renderer)
     }
 }
 
-void SoundPlayback::setMuted(const bool muted)
+void SoundPlayback::setMuted(const bool m)
 {
-    this->muted = muted;
+    this->muted = m;
     if (output)
-        output->setMuted(muted);
+        output->setMuted(m);
 }
 
 bool SoundPlayback::getMuted() const
@@ -168,7 +168,7 @@ void SoundPlayback::service(Render::ImageRenderer& renderer, const Render::Image
     }
 }
 
-bool SoundPlayback::consumeDeterministic(const std::span<float> samples)
+bool SoundPlayback::consumeDeterministic(const std::span<float> samples) const
 {
     if (!deterministic || !started || !output)
         return false;
