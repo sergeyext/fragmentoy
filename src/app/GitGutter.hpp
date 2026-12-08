@@ -68,7 +68,7 @@ private:
         std::vector<git::LineChange> markers;
     };
 
-    void run(std::stop_token stop);
+    void run(const std::stop_token& stop);
     void schedule(std::size_t index, bool refresh);
 
     std::array<Snapshot, 8> snapshots;

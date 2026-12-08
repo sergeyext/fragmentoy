@@ -107,7 +107,7 @@ static void remapMarkers(std::vector<git::LineChange>& markers, const std::strin
 }
 
 GitGutter::GitGutter(std::function<void()> beforeWork)
-    : beforeWork(std::move(beforeWork)), worker([this](const std::stop_token stop) { run(stop); })
+    : beforeWork(std::move(beforeWork)), worker([this](const std::stop_token& stop) { run(stop); })
 {
 }
 
@@ -239,18 +239,13 @@ void GitGutter::waitForIdle()
     std::unique_lock lock(mutex);
     changed.wait(lock, [&]
     {
-        if (busy)
-            return false;
-        for (const auto& job : jobs)
-            if (job)
-                return false;
-        return true;
+        return !busy && std::ranges::none_of(jobs,
+            [](const auto& job) { return static_cast<bool>(job); });
     });
 }
 
-void GitGutter::run(const std::stop_token stop)
+void GitGutter::run(const std::stop_token& stop)
 {
-    git::GitRepository repository;
     struct Cache
     {
         std::filesystem::path path;
@@ -265,10 +260,7 @@ void GitGutter::run(const std::stop_token stop)
             std::unique_lock lock(mutex);
             changed.wait(lock, stop, [&]
             {
-                for (const auto& item : jobs)
-                    if (item)
-                        return true;
-                return false;
+                return std::ranges::any_of(jobs, [](const auto& item) { return static_cast<bool>(item); });
             });
             if (stop.stop_requested())
                 break;
@@ -291,15 +283,16 @@ void GitGutter::run(const std::stop_token stop)
             auto& item = cache[index];
             if (job->refresh || item.path != job->path)
             {
+                git::GitRepository repository;
                 item.path = job->path;
                 item.baseline = repository.readBaseline(job->path, &item.baseline);
             }
             if (item.baseline.status == git::BaselineStatus::Committed ||
                 item.baseline.status == git::BaselineStatus::NewFile)
             {
-                auto diff = git::diffLines(item.baseline.text, job->text);
-                if (diff.success)
-                    result.markers = std::move(diff.changes);
+                auto [success, changes] = git::diffLines(item.baseline.text, job->text);
+                if (success)
+                    result.markers = std::move(changes);
             }
         }
         catch (...)
