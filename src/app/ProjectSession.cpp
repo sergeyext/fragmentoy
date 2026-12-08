@@ -80,7 +80,8 @@ static void prepareSaveAs(
     const auto enabled = [&](const std::size_t index)
     {
         return index == 0 || (index == 1 ? candidate.common.has_value() :
-            index == 6 ? candidate.cubeA.has_value() : candidate.buffers[index - 2].has_value());
+            index == 6 ? candidate.cubeA.has_value() : index == 7 ? candidate.sound.has_value() :
+            candidate.buffers[index - 2].has_value());
     };
     auto protectedPaths = std::set<std::filesystem::path> { std::filesystem::weakly_canonical(oldPath),
                                                             std::filesystem::weakly_canonical(newPath) };
@@ -188,6 +189,8 @@ static std::pair<project::Project, std::vector<assets::ChannelAsset>> loadCandid
             validateAndCollect(*pass);
     if (candidate.cubeA)
         validateAndCollect(*candidate.cubeA);
+    if (candidate.sound)
+        validateAndCollect(*candidate.sound);
 
     return { std::move(candidate), std::move(candidateAssets) };
 }
@@ -317,6 +320,11 @@ render::ImageProject ProjectSession::prepareRenderProject() const
     {
         rendered.cubeA.emplace();
         populate(*rendered.cubeA, *project.cubeA);
+    }
+    if (project.sound)
+    {
+        rendered.sound.emplace();
+        populate(*rendered.sound, *project.sound);
     }
     return rendered;
 }

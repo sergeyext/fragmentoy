@@ -15,7 +15,8 @@ enum class ShaderSource
     BufferC,
     BufferD,
     Common,
-    CubeA
+    CubeA,
+    Sound
 };
 
 struct ShaderDiagnostic

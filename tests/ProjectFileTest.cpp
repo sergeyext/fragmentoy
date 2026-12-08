@@ -358,6 +358,37 @@ TEST_F(ProjectFileTest, CubePassRoundTripsAndRejectsInvalidReferences)
     }
 }
 
+TEST_F(ProjectFileTest, SoundPassRoundTripsAndValidatesSourceAndReferences)
+{
+    auto project = project::Project {};
+    EXPECT_EQ(project.sourceFiles[7], "sound.glsl");
+    project.sound.emplace();
+    project.sound->source = "sound shader";
+    project.cubeA.emplace();
+    project.buffers[0].emplace();
+    project.sound->channels[0].source = project::ChannelSource::Keyboard;
+    project.sound->channels[1].source = project::ChannelSource::CubeA;
+    project.sound->channels[2].source = project::ChannelSource::Buffer;
+    project.sound->channels[2].buffer = 0;
+    project.sound->channels[3].source = project::ChannelSource::Texture2D;
+    project.sound->channels[3].assetId = "texture";
+    const auto path = directory / "sound.json";
+    ASSERT_NO_THROW(project::saveProject(path, project));
+    EXPECT_EQ(read(directory / "sound.glsl"), "sound shader");
+    auto warnings = std::vector<std::string> {};
+    EXPECT_EQ(project::loadProject(path, warnings), project);
+    auto invalid = project;
+    invalid.sourceFiles[7] = invalid.sourceFiles[0];
+    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    invalid.sourceFiles[7] = "";
+    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    invalid = project;
+    invalid.cubeA.reset();
+    EXPECT_THROW(project::saveProject(path, invalid), std::runtime_error);
+    fs::remove(directory / "sound.glsl");
+    EXPECT_THROW(project::loadProject(path, warnings), std::runtime_error);
+}
+
 TEST_F(ProjectFileTest, PreservesCustomSourcePathsAndReportsMissingSource)
 {
     project::Project project;

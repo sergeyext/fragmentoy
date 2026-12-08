@@ -54,6 +54,7 @@ struct ImageProject
     std::string common;
     std::array<std::optional<ImagePass>, 4> buffers{};
     std::optional<ImagePass> cubeA;
+    std::optional<ImagePass> sound;
     ImagePass image;
     // Transient identities distinguish a re-added pass from its last published instance.
     std::array<std::uint64_t, 4> bufferGenerations{};

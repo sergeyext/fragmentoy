@@ -230,10 +230,15 @@ TEST(ProjectOperationsTest, SaveAsKeepsRelativeAssetTarget)
     auto& channel = session.getProject().image.channels[0];
     channel.source = project::ChannelSource::Texture2D;
     channel.assetPath = "pixel.ppm";
+    session.getProject().sound.emplace().channels[0] = channel;
     app::saveProject(session, dir / "original.json");
     app::openProject(session, dir / "original.json", false);
     app::saveProject(session, dir / "new" / "copy.json");
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "../pixel.ppm");
+    ASSERT_TRUE(session.getProject().sound);
+    EXPECT_EQ(session.getProject().sound->channels[0].assetPath, "../pixel.ppm");
+    ASSERT_TRUE(session.prepareRenderProject().sound);
+    EXPECT_EQ(session.prepareRenderProject().sound->channels[0].width, 1);
     app::openProject(session, dir / "new" / "copy.json", false);
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "../pixel.ppm");
     fs::remove_all(dir);
@@ -250,6 +255,8 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
     project.common = "original common";
     project.cubeA.emplace();
     project.cubeA->source = "original cube";
+    project.sound.emplace();
+    project.sound->source = "original sound";
     project.sourceFiles[0] = "custom/../custom/image.glsl";
     project.sourceFiles[1] = "custom/common.glsl";
     for (std::size_t i = 0; i < project.buffers.size(); ++i)
@@ -267,7 +274,7 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
     const auto manifestBytes = readBytes(original);
-    std::array<std::string, 7> sourceBytes;
+    std::array<std::string, 8> sourceBytes;
     for (std::size_t i = 0; i < sourceBytes.size(); ++i)
         sourceBytes[i] = readBytes(dir / before.sourceFiles[i]);
     session.getProject().image.source = "copy image";
@@ -319,6 +326,37 @@ TEST(ProjectOperationsTest, SaveAsCollisionIsRejectedBeforeWriting)
     std::ifstream file(dir / "copy.json.sources" / "image.glsl");
     EXPECT_EQ(std::string(std::istreambuf_iterator<char>(file), {}), "unrelated");
     fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SaveAsRejectsExistingSoundSource)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-save-as-sound-collision";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "copy.json.sources");
+    app::ProjectSession session(FRAGMENTOY_RESOURCES);
+    session.getProject().sound.emplace().source = "sound";
+    session.save(dir / "original.json");
+    { std::ofstream(dir / "copy.json.sources" / "sound.glsl") << "unrelated"; }
+    EXPECT_THROW(session.save(dir / "copy.json"), std::runtime_error);
+    EXPECT_FALSE(fs::exists(dir / "copy.json"));
+    std::ifstream file(dir / "copy.json.sources" / "sound.glsl");
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(file), {}), "unrelated");
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, RemovingPassesClearsSoundReferences)
+{
+    auto project = project::Project {};
+    project.sound.emplace();
+    project.buffers[0].emplace();
+    project.cubeA.emplace();
+    project.sound->channels[0].source = project::ChannelSource::Buffer;
+    project.sound->channels[0].buffer = 0;
+    project.sound->channels[1].source = project::ChannelSource::CubeA;
+    app::removeBuffer(project, 0);
+    app::removeCubeA(project);
+    EXPECT_EQ(project.sound->channels[0].source, project::ChannelSource::None);
+    EXPECT_EQ(project.sound->channels[1].source, project::ChannelSource::None);
 }
 
 TEST(ProjectOperationsTest, SaveAsRejectsConflictingDirectoryAndSaveAcceptsPathAlias)

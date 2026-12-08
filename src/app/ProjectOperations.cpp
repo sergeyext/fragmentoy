@@ -80,6 +80,8 @@ static void clearReferences(project::Project& project, const project::ChannelSou
             clear(*pass);
     if (project.cubeA)
         clear(*project.cubeA);
+    if (project.sound)
+        clear(*project.sound);
 }
 
 void removeBuffer(project::Project& project, const int index)

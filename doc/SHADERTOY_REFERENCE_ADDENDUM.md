@@ -21,7 +21,7 @@ Sources: [Special Shadertoy features](https://shadertoyunofficial.wordpress.com/
 |---|---|
 | `iResolution.z` represents pixel aspect ratio | Use `1.0` for ordinary square pixels, not window aspect ratio. |
 | `iChannelResolution[n].z` | Determine actual convention for 2D, cube and volume separately. Proposed: 1 for 2D, actual depth for volume; cube value needs verification. |
-| `iSampleRate` is a float, commonly 44100 | Keep the standard declaration even without audio support. Use an explicit project default (44100 proposed). |
+| `iSampleRate` is a float, commonly 44100 | Use the shared Sound sample rate for all passes; 44100 is the Fragmentoy configuration. |
 | `iDate.w` is fractional seconds since local midnight | Separate civil clock from playback clock. Do not use Unix timestamps. |
 | `iDate.x/y/z` calendar fields | Sources disagree: Neyret describes a year offset and zero-based month; Natron uses ordinary year, month 0–11, day 1–31. Verify against the live reference before freezing fixtures; ordinary year and zero-based month are a provisional choice. |
 | Historical `iGlobalTime` name | Legacy shaders may use it; do not inject the alias unless legacy support is approved. |

@@ -19,8 +19,8 @@
 namespace project
 {
 using Json = nlohmann::json;
-static constexpr std::array<const char*, 7> passNames {
-    "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA"
+static constexpr std::array<const char*, 8> passNames {
+    "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"
 };
 
 [[noreturn]] static void invalid(const std::string& where, const std::string& message)
@@ -262,7 +262,8 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
     if (version == 1 && root.contains("metadata"))
         invalid("$.metadata", "unsupported field in project version 1");
     const auto& passes = required(root, "passes", rootLocation);
-    objectKeys(passes, "$.passes", { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA" });
+    objectKeys(passes, "$.passes",
+        { "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound" });
     Project project;
     if (const auto it = root.find("metadata"); it != root.end())
         project.metadata = readMetadata(*it);
@@ -280,6 +281,8 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
     }
     if (const auto it = passes.find("cubeA"); it != passes.end())
         project.cubeA = readPass(*it, "$.passes.cubeA", warnings);
+    if (const auto it = passes.find("sound"); it != passes.end())
+        project.sound = readPass(*it, "$.passes.sound", warnings);
     const auto validateReferences = [&project](const ProjectPass& pass, const std::string& name)
     {
         for (std::size_t i = 0; i < pass.channels.size(); ++i)
@@ -299,6 +302,8 @@ static Project readProject(const Json& root, std::vector<std::string>& warnings)
             validateReferences(*project.buffers[i], std::string("buffer") + static_cast<char>('A' + i));
     if (project.cubeA)
         validateReferences(*project.cubeA, "cubeA");
+    if (project.sound)
+        validateReferences(*project.sound, "sound");
     return project;
 }
 
@@ -392,6 +397,8 @@ static Json writeProject(const Project& project)
             passes[std::string("buffer") + static_cast<char>('A' + i)] = writePass(*project.buffers[i]);
     if (project.cubeA)
         passes["cubeA"] = writePass(*project.cubeA);
+    if (project.sound)
+        passes["sound"] = writePass(*project.sound);
     Json root = { { "format", "fragmentoy" }, { "version", 2 }, { "passes", std::move(passes) } };
     const auto& metadata = project.metadata;
     if (!(metadata == ProjectMetadata {}))

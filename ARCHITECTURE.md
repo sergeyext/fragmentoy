@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-Fragmentoy is a native Shadertoy playground for Windows and Linux. The target is Image, optional Buffer A–D and Cube A, Common, four input channels per rendering pass, static 2D/3D/cubemap assets, keyboard and mouse. Audio/video playback and webcam are outside the initial scope. Arbitrary shader stages, custom render graphs, online services and material systems are outside the product scope.
+Fragmentoy is a native Shadertoy playground for Windows and Linux. The target is Image, optional Buffer A–D, Cube A and procedural Sound, Common, four input channels per rendering pass, static 2D/3D/cubemap assets, keyboard and mouse. Audio file/video playback, audio input and webcam are outside the scope. Arbitrary shader stages, custom render graphs, online services and material systems are outside the product scope.
 
 Use the existing C++20 stack in `CMakeLists.txt`, including the goossens ImGuiColorTextEdit editor. Keep the two stb headers vendored as ordinary files with their implementations compiled once in `third_party/stb/stb.cpp`.
 
@@ -55,10 +55,34 @@ C++ namespaces follow paths under `src/`. For example,
 - Allow ordinary user-declared uniforms and leave them at their GLSL ES link-time zero values. Reflect each linked candidate before publication. Reject unsupported active custom samplers and active uniform blocks with a pass diagnostic. Custom uniform controls and GLSL parsing are outside scope.
 - Supply `vec3 iResolution` (target pixels, pixel aspect 1), `float iTime`, `float iTimeDelta`, `int iFrame` (first frame 0), `float iFrameRate`, `vec4 iMouse`, `vec4 iDate`, `float iSampleRate`, `float iChannelTime[4]` and `vec3 iChannelResolution[4]`. For bound channels, report the input dimensions.
 - Draw one fullscreen triangle per pass. Size Image and the initial buffers in preview framebuffer pixels. Skip zero-sized previews without advancing the shader frame or swapping feedback. Establish viewport, framebuffer, program, bindings and relevant raster state at each pass. Keep intermediate values linear and use explicit target formats and presentation color conversion.
-- Run enabled buffers A through D, then Cube A, then Image. Each buffer owns two equal-sized floating-point targets. Sample its latest completed texture, draw to the other and swap immediately after that pass. This gives earlier producers’ current frame and self/later producers’ previous frame, including cycles. Clear both buffer textures to RGBA (0, 0, 0, 0) on creation, restart and target resize. Image is a separate offscreen output. The [feedback fixture](doc/shadertoy_buffers.txt) gives exact readback values.
+- Run enabled buffers A through D, then Cube A, Sound, and Image. Each buffer owns two equal-sized floating-point targets. Sample its latest completed texture, draw to the other and swap immediately after that pass. This gives earlier producers’ current frame and self/later producers’ previous frame, including cycles. Clear both buffer textures to RGBA (0, 0, 0, 0) on creation, restart and target resize. Image is a separate offscreen output. The [feedback fixture](doc/shadertoy_buffers.txt) gives exact readback values.
 - Cube A is an optional generated cubemap, distinct from static assets. It owns two complete cubemaps, each with six fixed 1024×1024 linear RGBA16F faces. Render all faces against the same previous cube and swap only after all faces complete. Clear both cubes on creation, restart and project replacement; viewport-only resize preserves cube history. Cube A and generated cube channel resolution are (1024, 1024, 1). The same frame snapshot is used for all faces. Cube bindings use samplerCube, per-slot filtering and anisotropy, fixed clamp on all axes and no flip. These choices are Fragmentoy conventions where not independently verified.
 - For Cube A face coordinates, set `u,v = 2 * fragCoord / 1024 - 1`. The unnormalized directions for OpenGL faces +X, -X, +Y, -Y, +Z, -Z are respectively `(1,-v,-u)`, `(-1,-v,u)`, `(u,1,v)`, `(u,-1,-v)`, `(u,-v,1)`, `(-u,-v,-1)`. Normalize the direction before calling `mainCubemap`.
 - Stage edits that affect the executable preview. Compile and link the affected programs (all consumers for a Common edit) and prepare compatible channel bindings before publishing them together at a frame boundary. On failure retain the last working programs, bindings and feedback, keep the authored edit and show diagnostics. A failed first compile has diagnostics and no working preview.
+
+## Procedural Sound
+
+Sound is an optional authored pass with Common and four existing channel slots, including Keyboard and Cube A.
+It is not a channel source. Its native GLSL ES 300 entry point is `vec2 mainSound(int samp, float time)`;
+`samp` is the absolute zero-based sample index and `time` is that index divided by the sample rate. Sound uses
+the standard uniforms and the same immutable graphics-frame input snapshot; `iResolution` is the audio target
+width, height and 1. All passes share `iSampleRate`. Mouse and Keyboard support were verified by the project owner;
+Sound's position in the pass order is a Fragmentoy convention, not a verified Shadertoy behavior.
+
+Make one scheduling decision per graphics frame, issuing zero or more Sound draws. Use the compile-time parameters
+in `src/audio/AudioConfig.hpp`. Four independent RG32F texture, framebuffer, pixel buffer and fence slots support
+`glReadPixels` and zero-timeout fence polling on the existing main-thread GL context. Persistent mapping is deferred.
+A CPU `ma_pcm_rb` single-producer/single-consumer ring feeds the miniaudio Device API. No audio generation thread,
+compute shader, SSBO, additional GL context, audio input, music playback, FFT or recording is introduced.
+
+Pause stops playback and generation while preserving queue and sample index; resume continues. Restart clears the
+queue and stale in-flight results and resets sample index and audio time. Compile preserves queued and in-flight
+samples and playback; failure retains the last good program. New, open and reload reset audio state; successful
+publication removing Sound stops and discards it. The audio callback's requested PCM frame count advances the
+absolute playback cursor, including silence on underrun. Every generated block carries its absolute sample range:
+discard expired blocks and trim expired prefixes, never playing delayed samples at a later timeline position.
+Resume generation at the greater of the next submitted sample index and playback cursor. Pause freezes the cursor.
+This avoids cumulative underrun-induced A/V lag, but does not correct hardware clock drift or output latency.
 
 ## Frame timing and input
 

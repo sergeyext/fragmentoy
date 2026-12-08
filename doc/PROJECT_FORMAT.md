@@ -5,12 +5,12 @@ A Fragmentoy project is a UTF-8 JSON file with the suggested extension
 The root object contains `format` equal to `"fragmentoy"`, the integer
 `version` equal to `3`, and `passes`. Earlier versions are not supported.
 `passes.image` is required. `passes.common` and `passes.bufferA` through
-`passes.bufferD` and `passes.cubeA` are optional. Their presence enables the corresponding
+`passes.bufferD`, `passes.cubeA`, and `passes.sound` are optional. Their presence enables the corresponding
 source. Each pass has a `sourceFile` field containing a UTF-8 path relative
 to the project file's directory. Rendering passes also contain exactly four
 entries in `channels`. Source paths must be distinct from one another and
 from the project file. The default names are `image.glsl`, `common.glsl`,
-`buffer-a.glsl` through `buffer-d.glsl`, and `cube-a.glsl`. Saving writes the source files
+`buffer-a.glsl` through `buffer-d.glsl`, `cube-a.glsl`, and `sound.glsl`. Saving writes the source files
 alongside the project or at their specified relative paths. Save As places
 independent sources in a directory named after the destination manifest with
 `.sources` appended, using the default shader names. It refuses an existing
