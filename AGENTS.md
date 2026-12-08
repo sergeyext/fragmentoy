@@ -25,7 +25,7 @@ Write agent handoffs in English and keep the complete specification in the hando
 
 When assigning a milestone to multiple agents, name one owner for each shared fixture, test file and CMake change. Give QA the milestone’s observable acceptance criteria so it can verify the integrated result.
 
-Delegate rendering tasks to graphics-developer, application tasks to application-developer, and independent verification to qa-engineer. Spawn agents only when useful. The lead owns architecture, review and integration.
+Delegate rendering tasks to graphics-developer, application tasks to application-developer, browser extension tasks to browser-extension-developer, and independent verification to qa-engineer. Spawn agents only when useful. The lead owns architecture, review and integration.
 
 ## GitHub access
 
