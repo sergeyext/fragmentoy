@@ -98,7 +98,7 @@ static void drawChannelAssets(
 static void drawChannelSourceTabs(
     project::ProjectChannel& channel,
     const project::Project& project,
-    const int consumerBuffer,
+    const project::SourceId consumer,
     const std::span<const assets::ChannelAsset> assets,
     const std::function<unsigned(std::size_t)>& catalogPreview,
     bool& compilePending)
@@ -142,6 +142,7 @@ static void drawChannelSourceTabs(
                 }
                 if (ImGui::IsItemHovered())
                 {
+                    const auto consumerBuffer = project::bufferIndex(consumer);
                     const bool previousFrame = consumerBuffer >= 0 && buffer >= consumerBuffer;
                     ImGui::SetTooltip("%s frame", previousFrame ? "Previous" : "Current");
                 }
@@ -158,7 +159,7 @@ static void drawChannelSourceTabs(
                 ImGui::CloseCurrentPopup();
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s frame", consumerBuffer >= 0 && consumerBuffer <= 4 ? "Previous" : "Current");
+                ImGui::SetTooltip("%s frame", (project::bufferIndex(consumer) >= 0 || consumer == project::SourceId::CubeA) ? "Previous" : "Current");
             ImGui::EndDisabled();
             if (ImGui::Selectable("Keyboard", source == project::ChannelSource::Keyboard))
             {
@@ -225,7 +226,7 @@ static bool beginChannelSettingsPopup()
 void drawChannelCards(
     std::array<project::ProjectChannel, 4>& channels,
     const project::Project& project,
-    const int consumerBuffer,
+    const project::SourceId consumer,
     const WorkspaceFrame& frame,
     const ImVec2 size)
 {
@@ -288,7 +289,7 @@ void drawChannelCards(
         draw->AddRect(start, end, IM_COL32(88, 103, 122, 255), 4.0f);
         if (channel.source == project::ChannelSource::CubeA && ImGui::IsItemHovered())
             ImGui::SetTooltip("Cubemap A\n1024 x 1024, 4 ch, Float16, linear\n%s frame",
-                consumerBuffer >= 0 && consumerBuffer <= 4 ? "Previous" : "Current");
+                (project::bufferIndex(consumer) >= 0 || consumer == project::SourceId::CubeA) ? "Previous" : "Current");
         ImGui::Text("iChannel%d", i);
         if (beginChannelSettingsPopup())
         {
@@ -323,7 +324,7 @@ void drawChannelCards(
             }
             drawChannelSourceTabs(channel,
                 project,
-                consumerBuffer,
+                consumer,
                 std::span(frame.assets).first(frame.catalogSize),
                 frame.catalogPreview,
                 changed);
@@ -339,9 +340,7 @@ void drawChannelCards(
                 if (channel.sampler.filter != old.sampler.filter) patch.filter = channel.sampler.filter;
                 if (channel.sampler.anisotropy != old.sampler.anisotropy)
                     patch.anisotropy = channel.sampler.anisotropy;
-                const auto pass = consumerBuffer < 0 ? std::string("image") : consumerBuffer == 4 ?
-                    std::string("cubeA") : consumerBuffer == 5 ? std::string("sound") :
-                    std::string("buffer") + char('A' + consumerBuffer);
+                const auto* pass = project::sourceName(consumer);
                 if (patch.source || patch.repeat || patch.filter || patch.anisotropy)
                     frame.compilePending |= frame.updateChannel(pass, i, patch);
                 if (channel.flipY != channels[i].flipY)

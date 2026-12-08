@@ -189,44 +189,18 @@ project::ProjectChannel makeChannelCandidate(const project::Project& project,
     return candidate;
 }
 
-int setShaderSource(project::Project& project, const std::string_view pass, std::string code)
+project::SourceId setShaderSource(project::Project& project, const std::string_view pass, std::string code)
 {
-    if (pass == "image")
-    {
-        project.image.source = std::move(code);
-        return 0;
-    }
-    if (pass == "common")
-    {
-        if (!project.common)
-            throw std::runtime_error("Common pass does not exist");
-        *project.common = std::move(code);
-        return 5;
-    }
-    if (pass == "cubeA")
-    {
-        if (!project.cubeA)
-            throw std::runtime_error("Cube A pass does not exist");
-        project.cubeA->source = std::move(code);
-        return 6;
-    }
-    if (pass == "sound")
-    {
-        if (!project.sound)
-            throw std::runtime_error("Sound pass does not exist");
-        project.sound->source = std::move(code);
-        return 7;
-    }
-    if (pass.size() == 7 && pass.substr(0, 6) == "buffer" && pass[6] >= 'A' && pass[6] <= 'D')
-    {
-        const int index = pass[6] - 'A';
-        if (!project.buffers[index])
-            throw std::runtime_error("Buffer pass does not exist");
-        project.buffers[index]->source = std::move(code);
-        return index + 1;
-    }
-    throw std::runtime_error("Unknown shader pass");
+    const auto id = project::sourceIdForName(pass);
+    if (!id)
+        throw std::runtime_error("Unknown shader pass");
+    auto* source = project.getSource(*id);
+    if (!source)
+        throw std::runtime_error("Shader pass does not exist: " + std::string(pass));
+    *source = std::move(code);
+    return *id;
 }
+
 void openProject(ProjectSession& session, const std::filesystem::path& path, const bool discardUnsaved,
     const bool requireAbsolute)
 {

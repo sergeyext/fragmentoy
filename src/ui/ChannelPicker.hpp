@@ -14,7 +14,7 @@ namespace ui
 void drawChannelCards(
     std::array<project::ProjectChannel, 4>& channels,
     const project::Project& project,
-    int consumerBuffer,
+    project::SourceId consumer,
     const WorkspaceFrame& frame,
     ImVec2 size
 );

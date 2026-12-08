@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -53,7 +54,7 @@ enum class McpStatus
 struct WorkspaceFrame
 {
     const std::vector<assets::ChannelAsset>& assets;
-    const std::array<std::vector<git::LineChange>, 8>& gitMarkers;
+    const std::array<std::vector<git::LineChange>, project::sourceCount>& gitMarkers;
     std::size_t catalogSize;
     std::string& diagnostic;
     std::vector<render::ShaderDiagnostic>& shaderDiagnostics;
@@ -106,9 +107,9 @@ class Workspace
 public:
     Workspace(project::Project& authoredProject, ImFont* editorFont, std::string bufferSource, std::string cubeSource,
         std::string soundSource,
-        std::function<void(int, const std::string&)> onSourceEdit);
+        std::function<void(project::SourceId, const std::string&)> onSourceEdit);
     void resetEditors();
-    void syncEditor(int index);
+    void syncEditor(project::SourceId id);
     void addPass(std::string_view pass);
     void passRemoved(std::string_view pass);
     void drawFrame(WorkspaceFrame& frame);
@@ -123,11 +124,11 @@ private:
     std::string defaultBufferSource;
     std::string defaultCubeSource;
     std::string defaultSoundSource;
-    std::function<void(int, const std::string&)> onSourceEdit;
+    std::function<void(project::SourceId, const std::string&)> onSourceEdit;
     ImFont* codeFont;
-    std::array<TextEditor, 8> editors;
-    int selected = 0;
-    int requestedTab = -1;
+    std::array<TextEditor, project::sourceCount> editors;
+    project::SourceId selected = project::SourceId::Image;
+    std::optional<project::SourceId> requestedTab;
     float previewFraction = 0.5f;
     ChannelDock channelDock = ChannelDock::Right;
     ChannelDrag channelDrag;

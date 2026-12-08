@@ -267,8 +267,8 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
     project.cubeA->source = "original cube";
     project.sound.emplace();
     project.sound->source = "original sound";
-    project.sourceFiles[0] = "custom/../custom/image.glsl";
-    project.sourceFiles[1] = "custom/common.glsl";
+    project.getSourceFile(project::SourceId::Image) = "custom/../custom/image.glsl";
+    project.getSourceFile(project::SourceId::Common) = "custom/common.glsl";
     for (std::size_t i = 0; i < project.buffers.size(); ++i)
     {
         project.buffers[i].emplace();
@@ -284,7 +284,7 @@ TEST(ProjectOperationsTest, SaveAsIsolatesAllSourcesAndPreservesOriginal)
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
     const auto manifestBytes = readBytes(original);
-    std::array<std::string, 8> sourceBytes;
+    std::array<std::string, project::sourceCount> sourceBytes;
     for (std::size_t i = 0; i < sourceBytes.size(); ++i)
         sourceBytes[i] = readBytes(dir / before.sourceFiles[i]);
     session.getProject().image.source = "copy image";
@@ -375,7 +375,7 @@ TEST(ProjectOperationsTest, SoundPassCommandsUseDefaultAndExistingChannels)
     app::addPass(project, "sound", "buffer", "cube", "sound default");
     ASSERT_TRUE(project.sound);
     EXPECT_EQ(project.sound->source, "sound default");
-    EXPECT_EQ(app::setShaderSource(project, "sound", "edited"), 7);
+    EXPECT_EQ(app::setShaderSource(project, "sound", "edited"), project::SourceId::Sound);
     EXPECT_EQ(app::getChannel(project, "sound", 3).source, project::ChannelSource::None);
     EXPECT_EQ(app::listPasses(project), (std::vector<std::string> { "sound", "image" }));
     EXPECT_THROW(app::addPass(project, "sound", "", "", ""), std::runtime_error);
@@ -490,7 +490,7 @@ TEST(ProjectOperationsTest, SetShaderSourceRequiresExistingPass)
     EXPECT_EQ(*project.common, "new common");
     EXPECT_EQ(project.buffers[0]->source, "new buffer");
     project.cubeA.emplace();
-    EXPECT_EQ(app::setShaderSource(project, "cubeA", "new cube"), 6);
+    EXPECT_EQ(app::setShaderSource(project, "cubeA", "new cube"), project::SourceId::CubeA);
     EXPECT_EQ(project.cubeA->source, "new cube");
     EXPECT_THROW(app::setShaderSource(project, "sound", "bad"), std::runtime_error);
     EXPECT_TRUE(session.isDirty());
@@ -503,9 +503,9 @@ TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
     project.image.source = "unsaved shader";
     project.metadata.title = "unsaved title";
     project.image.channels[1].source = project::ChannelSource::Keyboard;
-    project.sourceFiles[0] = "custom/image.glsl";
-    project.sourceFiles[1] = "custom/common.glsl";
-    project.sourceFiles[4] = "custom/buffer-c.glsl";
+    project.getSourceFile(project::SourceId::Image) = "custom/image.glsl";
+    project.getSourceFile(project::SourceId::Common) = "custom/common.glsl";
+    project.getSourceFile(project::SourceId::BufferC) = "custom/buffer-c.glsl";
     project.common = "unsaved common";
     project.buffers[2].emplace();
     project.buffers[2]->source = "unsaved buffer";
@@ -534,7 +534,7 @@ TEST(ProjectOperationsTest, SnapshotIncludesUnsavedSourcesAndTheirPaths)
     project.cubeA->source = "unsaved cube";
     project.cubeA->channels[0].source = project::ChannelSource::CubeA;
     project.image.channels[2].source = project::ChannelSource::CubeA;
-    project.sourceFiles[6] = "custom/cube-a.glsl";
+    project.getSourceFile(project::SourceId::CubeA) = "custom/cube-a.glsl";
     json = mcp::protocol::Json::parse(project::serializeProjectSnapshot(project));
     EXPECT_EQ(json["version"], 2);
     EXPECT_EQ(json["passes"]["cubeA"]["source"], "unsaved cube");
@@ -552,7 +552,7 @@ TEST(ProjectOperationsTest, SnapshotShowsPlannedAndSavedSourcePaths)
     app::ProjectSession session(FRAGMENTOY_RESOURCES);
     auto snapshot = [&] { return mcp::protocol::Json::parse(project::serializeProjectSnapshot(session.getProject())); };
     EXPECT_EQ(snapshot()["passes"]["image"]["sourceFile"], "image.glsl");
-    session.getProject().sourceFiles[0] = "custom/source.glsl";
+    session.getProject().getSourceFile(project::SourceId::Image) = "custom/source.glsl";
     session.save(dir / "original.json");
     EXPECT_EQ(snapshot()["passes"]["image"]["sourceFile"], "custom/source.glsl");
     session.save(dir / "copy.json");
@@ -661,7 +661,7 @@ TEST(ProjectOperationsTest, CubePassRebasesAssetsAndProducesDistinctRenderInputs
     EXPECT_EQ(render.cubeA->channels[1].kind, render::StaticMediaKind::Volume);
     EXPECT_GT(render.cubeA->channels[1].depth, 1);
     session.save(dir / "copy" / "project.json");
-    EXPECT_EQ(session.getProject().sourceFiles[6], "project.json.sources/cube-a.glsl");
+    EXPECT_EQ(session.getProject().getSourceFile(project::SourceId::CubeA), "project.json.sources/cube-a.glsl");
     EXPECT_EQ(session.getProject().cubeA->channels[1].assetPath, "../original/volume.bin");
     EXPECT_TRUE(fs::exists(dir / "copy" / "project.json.sources" / "cube-a.glsl"));
     session.open(dir / "copy" / "project.json");
@@ -851,4 +851,41 @@ TEST(ProjectOperationsTest, SharedChannelAssetsAndPartialUpdates)
     EXPECT_TRUE(session.updateChannel("bufferA", 0, cube));
     EXPECT_TRUE(session.updateChannel("cubeA", 0, cube));
     fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, SourceIdsResolveNamesSourcesAndFiles)
+{
+    project::Project project;
+    const std::array<const char*, project::sourceCount> names {
+        "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"
+    };
+    const std::array<const char*, project::sourceCount> files {
+        "image.glsl", "buffer-a.glsl", "buffer-b.glsl", "buffer-c.glsl", "buffer-d.glsl",
+        "common.glsl", "cube-a.glsl", "sound.glsl"
+    };
+    for (const auto id : project::sourceIds)
+    {
+        const auto index = project::sourceIndex(id);
+        EXPECT_EQ(project::sourceIdForName(names[index]), id);
+        EXPECT_EQ(std::string_view(project::sourceName(id)), names[index]);
+        EXPECT_EQ(project.getSourceFile(id), files[index]);
+        if (id != project::SourceId::Image)
+        {
+            EXPECT_EQ(project.getSource(id), nullptr);
+            app::addPass(project, names[index], "", "", "");
+        }
+        EXPECT_EQ(app::setShaderSource(project, names[index], names[index]), id);
+        const auto* source = std::as_const(project).getSource(id);
+        ASSERT_NE(source, nullptr);
+        EXPECT_EQ(*source, names[index]);
+        EXPECT_EQ(project.getPass(id) == nullptr, id == project::SourceId::Common);
+    }
+    EXPECT_FALSE(project::sourceIdForName("unknown"));
+    EXPECT_EQ(project.getSource(project::SourceId::Count), nullptr);
+    EXPECT_EQ(project.image.source, "image");
+    EXPECT_EQ(*project.common, "common");
+    for (std::size_t i = 0; i < project.buffers.size(); ++i)
+        EXPECT_EQ(project.buffers[i]->source, std::string("buffer") + char('A' + i));
+    EXPECT_EQ(project.cubeA->source, "cubeA");
+    EXPECT_EQ(project.sound->source, "sound");
 }

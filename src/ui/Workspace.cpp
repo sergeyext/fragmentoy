@@ -220,7 +220,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         const auto editorX = columnOrigin.x + previewWidth + actualGap;
         const auto insideRight = insideY && mouse.x >= editorX && mouse.x < editorX + editorWidth;
         const auto popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-        const auto cancel = !frame.focused || selected == 5 || popupOpen || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        const auto cancel = !frame.focused || selected == project::SourceId::Common || popupOpen || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         const auto target = insideLeft ? std::optional{ChannelDock::Left} :
             insideRight ? std::optional{ChannelDock::Right} : std::nullopt;
         const auto moved = advanceChannelDrag(channelDrag, channelDragStarted,
@@ -393,7 +393,7 @@ float channelPanelHeight(const float width)
 
 void Workspace::drawChannelPanel(const WorkspaceFrame& frame)
 {
-    if (selected == 5)
+    if (selected == project::SourceId::Common)
         return;
     const auto handleHeight = ImGui::GetFrameHeight() * 0.5f;
     ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.6f);
@@ -403,10 +403,9 @@ void Workspace::drawChannelPanel(const WorkspaceFrame& frame)
     ImGui::PopFont();
     ImGui::SetItemTooltip("Drag channels to the other column");
     channelDragStarted = ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
-    auto& pass = selected == 0 ? project.image : selected == 6 ? *project.cubeA :
-        selected == 7 ? *project.sound : *project.buffers[selected - 1];
-    const int consumer = selected == 6 ? 4 : selected == 7 ? 5 : selected - 1;
-    drawChannelCards(pass.channels, project, consumer, frame, channelCardSize(ImGui::GetContentRegionAvail().x));
+    auto* pass = project.getPass(selected);
+    assert(pass != nullptr);
+    drawChannelCards(pass->channels, project, selected, frame, channelCardSize(ImGui::GetContentRegionAvail().x));
 }
 
 void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float columnWidth)
@@ -418,7 +417,7 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     const auto descriptionHeight = project.metadata.description.empty() ? ImGui::GetTextLineHeight() :
         ImGui::CalcTextSize(project.metadata.description.c_str(), nullptr, false, descriptionWidth).y;
     const auto wrappedExtra = std::max(0.0f, descriptionHeight - ImGui::GetTextLineHeight());
-    const auto channelsHeight = channelDock == ChannelDock::Left && selected != 5 ?
+    const auto channelsHeight = channelDock == ChannelDock::Left && selected != project::SourceId::Common ?
         channelPanelHeight(content.x) + ImGui::GetStyle().ItemSpacing.y : 0.0f;
     const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 5.0f + 35.0f + wrappedExtra + channelsHeight;
     const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - metadataHeight) * 16.0f / 9.0f));

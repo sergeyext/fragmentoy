@@ -34,33 +34,33 @@ TEST(GitGutterTest, KeepsUnambiguousMarkersWhileEditsArePending)
         gutter.update(projectPath, project, initial, true);
         using enum git::LineChangeKind;
         const auto original = std::vector<git::LineChange> { { Added, 0, 4 } };
-        ASSERT_EQ(gutter.getMarkers()[0], original);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], original);
         project.image.source = "a\nb1\nc\nd\n";
-        gutter.sourceEdited(0, project.image.source, initial + 1ms);
-        EXPECT_EQ(gutter.getMarkers()[0], original);
+        gutter.sourceEdited(project::SourceId::Image, project.image.source, initial + 1ms);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], original);
         gutter.update(projectPath, project, initial + 100ms, true);
-        EXPECT_EQ(gutter.getMarkers()[0], original);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], original);
         project.image.source = "a\nb1\nnew\nc\nd\n";
-        gutter.sourceEdited(0, project.image.source, initial + 101ms);
-        EXPECT_EQ(gutter.getMarkers()[0], (std::vector<git::LineChange> {
+        gutter.sourceEdited(project::SourceId::Image, project.image.source, initial + 101ms);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], (std::vector<git::LineChange> {
             { Added, 0, 2 }, { Added, 3, 2 } }));
         gutter.update(projectPath, project, initial + 251ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 251ms, true);
-        EXPECT_EQ(gutter.getMarkers()[0], (std::vector<git::LineChange> { { Added, 0, 5 } }));
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], (std::vector<git::LineChange> { { Added, 0, 5 } }));
         project.image.source = "start\nsame\nsame\nend\n";
         gutter.update(projectPath, project, initial + 252ms, true);
         gutter.update(projectPath, project, initial + 402ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 402ms, true);
-        ASSERT_EQ(gutter.getMarkers()[0], (std::vector<git::LineChange> { { Added, 0, 4 } }));
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], (std::vector<git::LineChange> { { Added, 0, 4 } }));
         project.image.source = "start\nsame\nsame\nsame\nend\n";
-        gutter.sourceEdited(0, project.image.source, initial + 403ms);
-        EXPECT_EQ(gutter.getMarkers()[0], (std::vector<git::LineChange> {
+        gutter.sourceEdited(project::SourceId::Image, project.image.source, initial + 403ms);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], (std::vector<git::LineChange> {
             { Added, 0, 1 }, { Added, 4, 1 } }));
-        project.sourceFiles[0] = "different.glsl";
+        project.getSourceFile(project::SourceId::Image) = "different.glsl";
         gutter.update(projectPath, project, initial + 404ms, true);
-        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        EXPECT_TRUE(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].empty());
     }
     git_repository_free(repository);
     git_libgit2_shutdown();
@@ -102,16 +102,16 @@ TEST(GitGutterTest, RemapsDeletionBoundariesAcrossEdits)
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial, true);
         using enum git::LineChangeKind;
-        ASSERT_EQ(gutter.getMarkers()[0], (std::vector<git::LineChange> { { Deleted, 1, 1 } }));
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], (std::vector<git::LineChange> { { Deleted, 1, 1 } }));
         project.image.source = "a!\nc\nd\n";
-        gutter.sourceEdited(0, project.image.source, initial + 1ms);
-        EXPECT_EQ(gutter.getMarkers()[0], (std::vector<git::LineChange> { { Deleted, 1, 1 } }));
+        gutter.sourceEdited(project::SourceId::Image, project.image.source, initial + 1ms);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], (std::vector<git::LineChange> { { Deleted, 1, 1 } }));
         project.image.source = "new\na!\nc\nd\n";
-        gutter.sourceEdited(0, project.image.source, initial + 2ms);
-        EXPECT_EQ(gutter.getMarkers()[0], (std::vector<git::LineChange> { { Deleted, 2, 1 } }));
+        gutter.sourceEdited(project::SourceId::Image, project.image.source, initial + 2ms);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], (std::vector<git::LineChange> { { Deleted, 2, 1 } }));
         project.image.source = "new\na!\nd\n";
-        gutter.sourceEdited(0, project.image.source, initial + 3ms);
-        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        gutter.sourceEdited(project::SourceId::Image, project.image.source, initial + 3ms);
+        EXPECT_TRUE(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].empty());
     }
     git_repository_free(repository);
     git_libgit2_shutdown();
@@ -135,10 +135,10 @@ TEST(GitGutterTest, DebouncesEditsAndMapsPasses)
     project.cubeA.emplace();
     project.cubeA->source = "cube\nfirst\nsecond\n";
     project.sound.emplace().source = "sound\n";
-    project.sourceFiles[1] = "custom/common.glsl";
-    project.sourceFiles[5] = "custom/buffer-d.glsl";
-    project.sourceFiles[6] = "custom/cube-a.glsl";
-    project.sourceFiles[7] = "custom/sound.glsl";
+    project.getSourceFile(project::SourceId::Common) = "custom/common.glsl";
+    project.getSourceFile(project::SourceId::BufferD) = "custom/buffer-d.glsl";
+    project.getSourceFile(project::SourceId::CubeA) = "custom/cube-a.glsl";
+    project.getSourceFile(project::SourceId::Sound) = "custom/sound.glsl";
     const auto projectPath = path / "test.fragmentoy.json";
     const auto initial = app::GitGutter::Clock::time_point {} + 1s;
     {
@@ -146,31 +146,31 @@ TEST(GitGutterTest, DebouncesEditsAndMapsPasses)
         gutter.update(projectPath, project, initial, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
-        ASSERT_EQ(gutter.getMarkers()[4].size(), 1);
-        ASSERT_EQ(gutter.getMarkers()[5].size(), 1);
-        ASSERT_EQ(gutter.getMarkers()[6].size(), 1);
-        ASSERT_EQ(gutter.getMarkers()[7].size(), 1);
-        EXPECT_EQ(gutter.getMarkers()[6][0].count, 3);
-        EXPECT_TRUE(gutter.getMarkers()[1].empty());
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::BufferD)].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Common)].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::CubeA)].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Sound)].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::CubeA)][0].count, 3);
+        EXPECT_TRUE(gutter.getMarkers()[project::sourceIndex(project::SourceId::BufferA)].empty());
         project.image.source = "one\ntwo\n";
         gutter.update(projectPath, project, initial + 10ms, true);
-        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        EXPECT_TRUE(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].empty());
         gutter.update(projectPath, project, initial + 100ms, true);
         gutter.waitForIdle();
-        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        EXPECT_TRUE(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].empty());
         gutter.update(projectPath, project, initial + 161ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 161ms, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
-        EXPECT_EQ(gutter.getMarkers()[0][0].count, 2);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)][0].count, 2);
         gutter.reset();
         for (const auto& markers : gutter.getMarkers())
             EXPECT_TRUE(markers.empty());
         gutter.update(projectPath, project, initial + 162ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 162ms, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
         gutter.update({}, project, initial + 163ms, true);
         for (const auto& markers : gutter.getMarkers())
             EXPECT_TRUE(markers.empty());
@@ -199,7 +199,7 @@ TEST(GitGutterTest, RefreshesHeadAndEligibilityOnFocusAndPoll)
         gutter.update(projectPath, project, initial, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
         std::ofstream(path / "image.glsl", std::ios::binary) << "committed\n";
         git_index* index = nullptr;
         ASSERT_EQ(git_repository_index(&index, repository), 0);
@@ -221,7 +221,7 @@ TEST(GitGutterTest, RefreshesHeadAndEligibilityOnFocusAndPoll)
         gutter.update(projectPath, project, initial + 101ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 101ms, true);
-        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        EXPECT_TRUE(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].empty());
         std::ofstream(path / "image.glsl", std::ios::binary) << "next commit\n";
         ASSERT_EQ(git_repository_index(&index, repository), 0);
         ASSERT_EQ(git_index_add_bypath(index, "image.glsl"), 0);
@@ -242,20 +242,20 @@ TEST(GitGutterTest, RefreshesHeadAndEligibilityOnFocusAndPoll)
         gutter.update(projectPath, project, initial + 1102ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 1102ms, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
-        EXPECT_EQ(gutter.getMarkers()[0][0].kind, git::LineChangeKind::Modified);
-        project.sourceFiles[0] = "new.glsl";
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)][0].kind, git::LineChangeKind::Modified);
+        project.getSourceFile(project::SourceId::Image) = "new.glsl";
         std::ofstream(path / ".gitignore") << "new.glsl\n";
         gutter.update(projectPath, project, initial + 1103ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 1103ms, true);
-        EXPECT_TRUE(gutter.getMarkers()[0].empty());
+        EXPECT_TRUE(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].empty());
         std::filesystem::remove(path / ".gitignore");
         gutter.update(projectPath, project, initial + 2200ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 2200ms, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
-        EXPECT_EQ(gutter.getMarkers()[0][0].kind, git::LineChangeKind::Added);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)][0].kind, git::LineChangeKind::Added);
     }
     git_repository_free(repository);
     git_libgit2_shutdown();
@@ -283,8 +283,8 @@ TEST(GitGutterTest, DiscardsQueuedResultsOnProjectResetAndStops)
         gutter.update(projectPath, project, initial, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
-        EXPECT_EQ(gutter.getMarkers()[0][0].count, 2);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)][0].count, 2);
         project.image.source = "pending\n";
         gutter.update(projectPath, project, initial + 1ms, true);
     }
@@ -325,18 +325,18 @@ TEST(GitGutterTest, RetainsMarkersWhenAnOlderEditIsInFlight)
         gutter.update(projectPath, project, initial, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial, true);
-        const auto original = gutter.getMarkers()[0];
+        const auto original = gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)];
         ASSERT_EQ(original.size(), 1u);
         project.image.source = "ab\n";
-        gutter.sourceEdited(0, project.image.source, initial + 1ms);
+        gutter.sourceEdited(project::SourceId::Image, project.image.source, initial + 1ms);
         gutter.update(projectPath, project, initial + 151ms, true);
         {
             std::unique_lock lock(mutex);
             changed.wait(lock, [&] { return entered; });
         }
         project.image.source = "abc\n";
-        gutter.sourceEdited(0, project.image.source, initial + 152ms);
-        EXPECT_EQ(gutter.getMarkers()[0], original);
+        gutter.sourceEdited(project::SourceId::Image, project.image.source, initial + 152ms);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], original);
         {
             std::lock_guard lock(mutex);
             release = true;
@@ -344,11 +344,11 @@ TEST(GitGutterTest, RetainsMarkersWhenAnOlderEditIsInFlight)
         changed.notify_all();
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 153ms, true);
-        EXPECT_EQ(gutter.getMarkers()[0], original);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], original);
         gutter.update(projectPath, project, initial + 302ms, true);
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 302ms, true);
-        EXPECT_EQ(gutter.getMarkers()[0], original);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)], original);
     }
     git_repository_free(repository);
     git_libgit2_shutdown();
@@ -399,8 +399,8 @@ TEST(GitGutterTest, RejectsInFlightOldGenerationAndJoinsActiveWorker)
         changed.notify_all();
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
-        EXPECT_EQ(gutter.getMarkers()[0][0].count, 2);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)][0].count, 2);
     }
     entered = false;
     release = false;
@@ -422,14 +422,14 @@ TEST(GitGutterTest, RejectsInFlightOldGenerationAndJoinsActiveWorker)
         changed.notify_all();
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 151ms, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
-        EXPECT_EQ(gutter.getMarkers()[0][0].count, 2);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)][0].count, 2);
     }
     entered = false;
     release = false;
     {
         project.image.source = "old\n";
-        project.sourceFiles[0] = "first.glsl";
+        project.getSourceFile(project::SourceId::Image) = "first.glsl";
         app::GitGutter gutter(beforeWork);
         gutter.update(projectPath, project, initial, true);
         {
@@ -437,7 +437,7 @@ TEST(GitGutterTest, RejectsInFlightOldGenerationAndJoinsActiveWorker)
             changed.wait(lock, [&] { return entered; });
         }
         project.image.source = "new\nnew\nnew\n";
-        project.sourceFiles[0] = "second.glsl";
+        project.getSourceFile(project::SourceId::Image) = "second.glsl";
         gutter.update(projectPath, project, initial + 1ms, true);
         {
             std::lock_guard lock(mutex);
@@ -446,8 +446,8 @@ TEST(GitGutterTest, RejectsInFlightOldGenerationAndJoinsActiveWorker)
         changed.notify_all();
         gutter.waitForIdle();
         gutter.update(projectPath, project, initial + 1ms, true);
-        ASSERT_EQ(gutter.getMarkers()[0].size(), 1);
-        EXPECT_EQ(gutter.getMarkers()[0][0].count, 3);
+        ASSERT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)].size(), 1);
+        EXPECT_EQ(gutter.getMarkers()[project::sourceIndex(project::SourceId::Image)][0].count, 3);
     }
     entered = false;
     release = false;

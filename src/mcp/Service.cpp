@@ -152,9 +152,7 @@ bool parseControlPassesArguments(const protocol::Json& arguments, Command& comma
     if (arguments.contains("pass"))
     {
         command.pass = arguments["pass"].get<std::string>();
-        constexpr std::array<std::string_view, 8> names {
-            "image", "common", "bufferA", "bufferB", "bufferC", "bufferD", "cubeA", "sound"};
-        if (std::ranges::find(names, command.pass) == names.end())
+        if (!project::sourceIdForName(command.pass))
         {
             error = "Unknown pass";
             return false;

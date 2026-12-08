@@ -4,20 +4,12 @@
 #include <string>
 #include <vector>
 
+#include "project/Project.hpp"
+
 
 namespace render
 {
-enum class ShaderSource
-{
-    Image,
-    BufferA,
-    BufferB,
-    BufferC,
-    BufferD,
-    Common,
-    CubeA,
-    Sound
-};
+using ShaderSource = project::SourceId;
 
 struct ShaderDiagnostic
 {
