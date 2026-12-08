@@ -238,8 +238,6 @@ void drawChannelCards(
         ImGui::BeginGroup();
         auto channel = channels[i];
         const auto texture = channel.source == project::ChannelSource::CubeA ? 0 : frame.channelPreview(channel);
-        const bool flipPreview = channel.source == project::ChannelSource::Buffer ||
-                                 (channel.source == project::ChannelSource::Texture2D && !channel.flipY);
         const auto start = ImGui::GetCursorScreenPos();
         const ImVec2 end(start.x + size.x, start.y + size.y);
         if (ImGui::InvisibleButton("channel", size))
@@ -249,6 +247,8 @@ void drawChannelCards(
         draw->AddRectFilled(start, end, IM_COL32(8, 12, 18, 255), 4.0f);
         if (texture)
         {
+            const bool flipPreview = channel.source == project::ChannelSource::Buffer ||
+                (channel.source == project::ChannelSource::Texture2D && !channel.flipY);
             const ImVec2 uv0 = flipPreview ? ImVec2(0, 1) : ImVec2(0, 0);
             const ImVec2 uv1 = flipPreview ? ImVec2(1, 0) : ImVec2(1, 1);
             draw->AddImage(static_cast<ImTextureID>(texture), start, end, uv0, uv1);
@@ -340,9 +340,11 @@ void drawChannelCards(
                 if (channel.sampler.filter != old.sampler.filter) patch.filter = channel.sampler.filter;
                 if (channel.sampler.anisotropy != old.sampler.anisotropy)
                     patch.anisotropy = channel.sampler.anisotropy;
-                const auto* pass = project::sourceName(consumer);
                 if (patch.source || patch.repeat || patch.filter || patch.anisotropy)
+                {
+                    const auto* pass = project::sourceName(consumer);
                     frame.compilePending |= frame.updateChannel(pass, i, patch);
+                }
                 if (channel.flipY != channels[i].flipY)
                 {
                     channels[i].flipY = channel.flipY;

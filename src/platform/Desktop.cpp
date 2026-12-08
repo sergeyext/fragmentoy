@@ -221,11 +221,13 @@ std::filesystem::path Desktop::chooseProjectPath(const bool save, const std::fil
     nfdwindowhandle_t parent {};
     NFD_GetNativeWindowFromGLFWWindow(lifetime.window.get(), &parent);
     const auto directory = project::pathUtf8(currentPath.parent_path());
-    const auto defaultName = currentPath.empty() ? std::string("project.fragmentoy.json")
-                                                : project::pathUtf8(currentPath.filename());
+
     nfdresult_t result;
     if (save)
     {
+        const auto defaultName = currentPath.empty() ? std::string("project.fragmentoy.json")
+                                                : project::pathUtf8(currentPath.filename());
+
         nfdsavedialogu8args_t args {};
         args.filterList = filter;
         args.filterCount = 1;
@@ -274,8 +276,7 @@ void Desktop::clearGraphicsErrors() const
 
 void Desktop::requireNoGraphicsError() const
 {
-    const auto error = glGetError();
-    if (error != GL_NO_ERROR)
+    if (const auto error = glGetError(); error != GL_NO_ERROR)
     {
         std::ostringstream message;
         message << "OpenGL operation failed with error 0x" << std::hex << error;
