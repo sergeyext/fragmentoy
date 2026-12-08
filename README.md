@@ -87,6 +87,14 @@ Please do not flood Shadertoy with AI slop generated from a single prompt and pu
 
 When publishing on Shadertoy, please honestly indicate the extent of AI involvement by selecting the appropriate AI usage category.
 
+## Security and disclaimer
+
+The application includes network-facing functionality, such as an MCP server and an HTTP/WebSocket server. These components increase the application's attack surface and have not undergone a formal security audit.
+
+Potential vulnerabilities may result in unauthorized access, arbitrary code execution with the privileges of the running application, disclosure of local data, modification or corruption of shader projects, or other unintended consequences.
+
+Both servers listen exclusively on the local loopback interface. However, this does not eliminate security risks posed by local processes or browser extensions. Enable network services only when needed, do not run Fragmentoy with elevated privileges, and keep backups of important projects.
+
 ## License and third-party assets
 
 Fragmentoy's own source code is licensed under the [MIT License](LICENSE). Third-party dependencies and assets retain their respective licensing terms.
