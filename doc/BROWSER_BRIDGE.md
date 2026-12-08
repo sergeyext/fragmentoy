@@ -1,0 +1,61 @@
+# Browser Bridge v1
+
+Firefox only. Chromium (#75), multiple instances and further hardening are deferred. This is a local integration,
+not a Shadertoy network client. The native endpoint is independent of MCP.
+
+## Wire contract
+
+Connect on demand to `ws://127.0.0.1:18765` from the privileged extension background context. One operation per
+connection; all messages are UTF-8 JSON text objects. An open handshake is sufficient to probe availability;
+the server sends no unsolicited greeting. The extension closes after the final reply. No tokens or pairing.
+
+| Direction | Request |
+| --- | --- |
+| Export to Fragmentoy | `{"version":1,"id":"1","method":"export_project","project":{...}}` |
+| Import from Fragmentoy | `{"version":1,"id":"2","method":"import_project"}` |
+
+IDs are nonempty strings unique within a connection. Every reply echoes `version` and `id`.
+`status` is `pending` or `awaiting_user` for intermediate replies, `success`, `cancelled` or `error`
+for terminal replies. An error can include a short `message` string. Successful import_project includes a
+`project` object; successful export_project has no project payload. Example:
+
+```json
+{"version":1,"id":"2","status":"success","project":{"ver":"0.1","info":{"name":"Example","description":""},"renderpass":[{"name":"Image","type":"image","code":"void mainImage(out vec4 c, in vec2 p){c=vec4(1.); }","inputs":[],"outputs":[{"id":37,"channel":0}]}]}}
+```
+
+Project is original Shadertoy interchange, not native v3 JSON: inline code and renderpass inputs/outputs
+with original IDs. The native converter owns mapping supported passes/assets/samplers. Unsupported
+features are ignored with contextual console warnings; compile errors do not prevent transfer.
+No path on disk, credentials, or playback state is exchanged. The native save-before-replace workflow
+is described in #70. A failed connection or transfer is logged, not retried automatically.
+
+## Firefox behavior
+
+Popup offers Export to Fragmentoy and Import from Fragmentoy on Shadertoy only. The background owns
+the local connection and operation status even after popup closure. Import uses a new active /new tab,
+stores the payload in extension session storage, waits for the actual editor and applies it once.
+The user handles any captcha or login normally; the extension neither reloads nor interacts with it.
+It never calls site HTTP APIs, reads cookies, intercepts requests, saves or publishes. Only normal
+tab navigation and normal editor activity are allowed.
+
+## Editor research (2026-12-08)
+
+The MIT-licensed [Shadertoy unofficial plugin](https://github.com/patuwwy/ShaderToy-Chrome-Plugin/tree/a6418f3c4ee6c23f8fbcde563e6f2b6a459b5ba7)
+reports the December 1 change from window globals to a closure-scoped controller. Its preload hooks
+initWatchCapture(ShaderToyCtor) and prototype methods to acquire the controller; its export invokes
+Save() (local serializer), and its import invokes Load(shader, false) followed by CompileLoaded().
+The CodeMirror documents are available via mPass[].mDocs.getValue(). See app/shadertoy-preload.js,
+app/shadertoy-plugin.js and CHANGELOG.md at that revision. These are source-derived hypotheses,
+not a verified live contract. Isolate the hooks and preserve original behavior; no network APIs or
+challenge handling. Only import into a new editor, retain the new draft identity, and never invoke
+submission functions. If hooks are absent, log and report the limitation. Live verification is
+deferred to the user. No live Shadertoy access or browser automation was performed.
+
+## Native implementation follow-up
+
+Use an existing approved WebSocket-capable dependency if available; the current top-level CMake
+has no explicit WebSocket library. A small pinned cross-platform library (e.g. IXWebSocket) is a
+candidate if reuse is unavailable, subject to approval under AGENTS.md; do not hand-roll framing.
+No native dependency or implementation is introduced here. Native v1 listens only on loopback,
+checks the Firefox moz-extension Origin at handshake (not real authentication), and documents
+residual risks in one code comment as specified in #69.

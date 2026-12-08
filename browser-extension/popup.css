@@ -1,0 +1,4 @@
+:root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+body { margin: 8px; min-width: 210px; }
+button { display: block; width: 100%; padding: 8px; margin-bottom: 4px; text-align: left; font: inherit; }
+p { margin: 8px 2px 2px; overflow-wrap: anywhere; font-size: 12px; }
