@@ -53,6 +53,33 @@ Workspace::Workspace(Project::Project& authoredProject, ImFont* editorFont, std:
                 }
             });
     }
+    shaderInputs.SetLanguage(TextEditor::LookupLanguage("GLSL"));
+    shaderInputs.SetReadOnlyEnabled(true);
+    shaderInputs.SetShowLineNumbersEnabled(false);
+    shaderInputs.SetShowWhitespacesEnabled(false);
+    shaderInputs.SetShowCurrentLineHighlightEnabled(false);
+    shaderInputs.SetLineFoldingEnabled(true);
+    shaderInputs.SetText(
+        "uniform vec3      iResolution;           // xy: viewport resolution in pixels, z: pixel aspect ratio\n"
+        "uniform float     iTime;                 // shader playback time in seconds\n"
+        "uniform float     iTimeDelta;            // render time in seconds\n"
+        "uniform float     iFrameRate;            // shader frame rate (in frames per second)\n"
+        "uniform int       iFrame;                // shader playback frame\n"
+        "uniform float     iChannelTime[4];       // channel playback time in seconds\n"
+        "uniform vec3      iChannelResolution[4]; // channel resolution in texels\n"
+        "uniform vec4      iMouse;                // mouse pixel coords. xy: current (if MLB down), zw: click\n"
+        "uniform samplerXX iChannel0..3;          // input channel. XX = 2D/Cube/3D\n"
+        "uniform vec4      iDate;                 // (year, month, day, time in seconds)\n"
+        "uniform float     iSampleRate;           // sound sample rate (i.e., 48000)\n"
+        "uniform struct    iGamepad {             // Gamepad state, if one is connected\n"
+        "                  vec4  stick[2];        // [0]=left, [1]=right, .xy=axes, .z=press\n"
+        "                  vec4  buttons;         // .x=bottom, .y=right, .z=left, .w=top\n"
+        "                  vec2  bumper;          // .x=left, .y=right\n"
+        "                  vec2  trigger;         // .x=left, .y=right\n"
+        "                  vec4  dpad;            // .x=up, .y=down, .z=left, .w=right\n"
+        "                  vec2  controls;        // .x=View/Share/+, .y=Menu/Options/-\n"
+        "                  float home;\n"
+        "                  float connected; };    // 0.0=off, 1.0=on");
     resetEditors();
     requestedTab.reset();
 }
@@ -286,8 +313,22 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         return;
     }
     if (ImGui::CollapsingHeader("Shader Inputs"))
-        ImGui::TextWrapped("iResolution  iTime  iTimeDelta  iFrame  iFrameRate  iMouse  iDate  "
-                           "iSampleRate  iChannelTime  iChannelResolution  iChannel0-3");
+    {
+        auto palette = TextEditor::GetDarkPalette();
+        palette[static_cast<std::size_t>(TextEditor::Color::background)] =
+            ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_ChildBg));
+        shaderInputs.SetPalette(palette);
+        ImGui::PushFont(codeFont, codeFontSize);
+        const auto lineCount = !shaderInputsFoldInitialized || shaderInputs.IsLineFolded(11) ? 12.0f : 20.0f;
+        const auto height = ImGui::GetTextLineHeight() * lineCount + ImGui::GetStyle().ScrollbarSize;
+        shaderInputs.Render("Shader input declarations", {0.0f, height});
+        if (!shaderInputsFoldInitialized && shaderInputs.IsLineFoldable(11))
+        {
+            shaderInputs.ToggleAtLine(11);
+            shaderInputsFoldInitialized = true;
+        }
+        ImGui::PopFont();
+    }
     const auto& style = ImGui::GetStyle();
     const float cardHeight = selected != SourceId::Common && channelDock == ChannelDock::Right ?
         channelPanelHeight(ImGui::GetContentRegionAvail().x) : 0.0f;

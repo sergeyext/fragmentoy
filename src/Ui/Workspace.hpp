@@ -131,6 +131,8 @@ private:
     std::function<void(Project::SourceId, const std::string&)> onSourceEdit;
     ImFont* codeFont;
     std::array<TextEditor, Project::sourceCount> editors;
+    TextEditor shaderInputs;
+    bool shaderInputsFoldInitialized = false;
     Project::SourceId selected = Project::SourceId::Image;
     std::optional<Project::SourceId> requestedTab;
     float previewFraction = 0.5f;
