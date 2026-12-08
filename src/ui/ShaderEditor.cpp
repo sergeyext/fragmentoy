@@ -41,6 +41,10 @@ Workspace::Workspace(project::Project& authoredProject, ImFont* editorFont, std:
     for (int i = 0; i < 7; ++i)
     {
         auto& editor = editors[i];
+        auto keyMappings = editor.GetKeyMappings();
+        keyMappings.deleteMapping(ImGuiMod_Alt | ImGuiKey_UpArrow);
+        keyMappings.deleteMapping(ImGuiMod_Alt | ImGuiKey_DownArrow);
+        editor.SetKeyMappings(keyMappings);
         editor.SetLanguage(TextEditor::LookupLanguage("GLSL"));
         editor.SetPalette(TextEditor::GetDarkPalette());
         editor.SetShowWhitespacesEnabled(false);
