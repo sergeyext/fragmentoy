@@ -91,6 +91,8 @@ struct WorkspaceShortcuts
     bool open = false;
     bool save = false;
     bool compile = false;
+    bool togglePause = false;
+    bool restart = false;
     bool escape = false;
 };
 

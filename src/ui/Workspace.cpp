@@ -55,6 +55,8 @@ WorkspaceShortcuts getWorkspaceShortcuts()
         ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S),
         ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_Enter) ||
             ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_KeypadEnter),
+        ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_UpArrow),
+        ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_DownArrow),
         ImGui::IsKeyPressed(ImGuiKey_Escape, false)};
 }
 
@@ -422,11 +424,11 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
     const auto [width, height] = drawPreview(size, frame);
     const float buttonSize = std::max(24.0f, ImGui::GetFrameHeight());
-    if (playbackButton("Restart", PlaybackIcon::Restart, buttonSize))
+    if (playbackButton("Reset time (Alt + Down)", PlaybackIcon::Restart, buttonSize))
         frame.restart();
     ImGui::SameLine();
     if (playbackButton(
-        frame.paused ? "Play" : "Pause", frame.paused ? PlaybackIcon::Play : PlaybackIcon::Pause, buttonSize))
+        frame.paused ? "Play (Alt + Up)" : "Pause (Alt + Up)", frame.paused ? PlaybackIcon::Play : PlaybackIcon::Pause, buttonSize))
         frame.togglePause();
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();

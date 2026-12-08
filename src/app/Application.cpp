@@ -510,6 +510,10 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 actions.pendingAction = ui::ProjectAction::Open;
             if (shortcuts.save && save(false))
                 saveFlashUntil = desktop.getTime() + 1.0;
+            if (shortcuts.togglePause)
+                frame.togglePause();
+            if (shortcuts.restart)
+                frame.restart();
             if (shortcuts.compile)
             {
                 compilePending = true;
