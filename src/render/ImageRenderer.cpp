@@ -943,7 +943,8 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-bool ImageRenderer::render(const int width, const int height, const ImageFrame& frame, const bool advance)
+bool ImageRenderer::render(const int width, const int height, const ImageFrame& frame, const bool advance,
+    const std::function<void()>& soundService)
 {
     if (!passes[4].program || width <= 0 || height <= 0)
         return false;
@@ -999,6 +1000,8 @@ bool ImageRenderer::render(const int width, const int height, const ImageFrame& 
             cube.mipDirty[next] = true;
         }
     }
+    if (soundService)
+        soundService();
     if (advance || imageDirty)
     {
         drawPass(passes[4], imageOutput, frame);
@@ -1132,6 +1135,18 @@ bool ImageRenderer::pollSound(SoundBlock& block, std::string& error)
 void ImageRenderer::resetSound()
 {
     ++soundGeneration;
+}
+
+std::size_t ImageRenderer::getSoundOccupiedSlots() const
+{
+    return static_cast<std::size_t>(std::ranges::count_if(soundSlots,
+        [](const auto& slot) { return slot.fence || slot.unusable; }));
+}
+
+std::size_t ImageRenderer::getSoundUsableSlots() const
+{
+    return static_cast<std::size_t>(std::ranges::count_if(soundSlots,
+        [](const auto& slot) { return !slot.unusable; }));
 }
 
 void ImageRenderer::restart()

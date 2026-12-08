@@ -17,6 +17,7 @@
 #include "app/Playback.hpp"
 #include "app/ProjectOperations.hpp"
 #include "app/ProjectSession.hpp"
+#include "app/SoundPlayback.hpp"
 #include "mcp/Dispatcher.hpp"
 #include "platform/ChannelThumbnails.hpp"
 #include "platform/Desktop.hpp"
@@ -45,7 +46,8 @@ static bool compileProject(ProjectSession& session, render::ImageRenderer& rende
     }
 }
 
-static bool executeFrame(render::ImageRenderer& renderer, Playback& playback, const PreviewInput input,
+static bool executeFrame(render::ImageRenderer& renderer, Playback& playback, SoundPlayback& sound,
+    std::string& diagnostic, const PreviewInput input,
     const double now, const decltype(render::ImageFrame::keyboard)& keyboard,
     const std::optional<std::array<float, 4>>& date = std::nullopt)
 {
@@ -53,7 +55,8 @@ static bool executeFrame(render::ImageRenderer& renderer, Playback& playback, co
     const auto& frame = playback.prepareFrame(input, now, date);
     if (input.width <= 0 || input.height <= 0)
         return false;
-    if (!renderer.render(input.width, input.height, frame, !playback.getPaused()))
+    if (!renderer.render(input.width, input.height, frame, !playback.getPaused(),
+        [&] { sound.service(renderer, frame, diagnostic); }))
         return false;
     playback.advanceFrame();
     return true;
@@ -63,9 +66,10 @@ class FrameLifecycle
 {
 public:
     FrameLifecycle(ProjectSession& session, std::unique_ptr<render::ImageRenderer>& renderer,
-        Playback& playback, std::string& diagnostic, std::vector<render::ShaderDiagnostic>& shaderDiagnostics)
+        Playback& playback, std::string& diagnostic, std::vector<render::ShaderDiagnostic>& shaderDiagnostics,
+        const bool deterministic = false)
         : session(session), renderer(renderer), playback(playback), diagnostic(diagnostic),
-          shaderDiagnostics(shaderDiagnostics)
+          shaderDiagnostics(shaderDiagnostics), sound(deterministic)
     {
     }
 
@@ -73,13 +77,48 @@ public:
     {
         if (!std::exchange(compilePending, false))
             return std::nullopt;
-        return compileProject(session, *renderer, diagnostic, shaderDiagnostics);
+        return compile();
+    }
+
+    bool compile()
+    {
+        const auto result = compileProject(session, *renderer, diagnostic, shaderDiagnostics);
+        if (result)
+            sound.publish(session.getProject().sound.has_value(), *renderer);
+        return result;
+    }
+
+    void resetSound()
+    {
+        sound.reset(*renderer);
+    }
+
+    void resetForProject(const double now)
+    {
+        sound.publish(false, *renderer);
+        renderer = std::make_unique<render::ImageRenderer>();
+        playback.resetForProject(now);
+        static_cast<void>(sound.setPaused(false));
+        compilePending = true;
+        diagnostic.clear();
+        shaderDiagnostics.clear();
+    }
+
+    void setPaused(const bool paused)
+    {
+        if (!sound.setPaused(paused))
+            diagnostic = paused ? "Cannot stop audio output" : "Cannot start audio output";
+    }
+
+    bool consumeSound(const std::span<float> samples)
+    {
+        return sound.consumeDeterministic(samples);
     }
 
     bool render(const PreviewInput input, const double now, const decltype(render::ImageFrame::keyboard)& keyboard,
         const std::optional<std::array<float, 4>>& date = std::nullopt)
     {
-        return executeFrame(*renderer, playback, input, now, keyboard, date);
+        return executeFrame(*renderer, playback, sound, diagnostic, input, now, keyboard, date);
     }
 
     bool compilePending = true;
@@ -90,12 +129,15 @@ private:
     Playback& playback;
     std::string& diagnostic;
     std::vector<render::ShaderDiagnostic>& shaderDiagnostics;
+    SoundPlayback sound;
 };
 
 render::CapturedImage runAutomated(const AutomatedRun& configuration)
 {
     if (configuration.projectPath.empty() || configuration.width <= 0 || configuration.height <= 0 ||
-        configuration.frames <= 0 || !std::isfinite(configuration.delta) || configuration.delta <= 0)
+        configuration.frames <= 0 || configuration.audioFramesPerFrame < 0 ||
+        (configuration.replaceProjectAtFrame >= 0 && configuration.replacementProjectPath.empty()) ||
+        !std::isfinite(configuration.delta) || configuration.delta <= 0)
         throw std::invalid_argument("Automated run requires a project, positive viewport, frame count and timestep");
     platform::Desktop desktop(ui::codeFontSize, true);
     desktop.clearGraphicsErrors();
@@ -105,18 +147,32 @@ render::CapturedImage runAutomated(const AutomatedRun& configuration)
     Playback playback(0);
     std::string diagnostic;
     std::vector<render::ShaderDiagnostic> shaderDiagnostics;
-    FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics);
+    FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics, true);
     auto input = configuration.input;
     auto keyboard = configuration.keyboard;
     input.width = configuration.width;
     input.height = configuration.height;
     for (int i = 0; i < configuration.frames; ++i)
     {
+        if (i == configuration.replaceProjectAtFrame)
+        {
+            session.open(configuration.replacementProjectPath);
+            lifecycle.resetForProject(i * configuration.delta);
+        }
         if (const auto compiled = lifecycle.beginFrame(); compiled && !*compiled)
             throw std::runtime_error("Shader compilation failed: " + diagnostic);
         desktop.requireNoGraphicsError();
         if (!lifecycle.render(input, i * configuration.delta, keyboard, configuration.date))
             throw std::runtime_error("Shader frame could not be completed");
+        if (!diagnostic.empty())
+            throw std::runtime_error("Sound playback failed: " + diagnostic);
+        if (configuration.audioSamples && configuration.audioFramesPerFrame > 0)
+        {
+            auto samples = std::vector<float>(static_cast<std::size_t>(configuration.audioFramesPerFrame) *
+                audio::channelCount);
+            if (lifecycle.consumeSound(samples))
+                configuration.audioSamples->insert(configuration.audioSamples->end(), samples.begin(), samples.end());
+        }
         desktop.requireNoGraphicsError();
         std::fill_n(keyboard.begin() + render::KeyboardWidth, render::KeyboardWidth, 0);
         input.clicked = false;
@@ -248,16 +304,12 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
         workspace.resetEditors();
         gitGutter.reset();
-        renderer = std::make_unique<render::ImageRenderer>();
-        playback.resetForProject(desktop.getTime());
-        compilePending = true;
-        diagnostic.clear();
-        shaderDiagnostics.clear();
+        lifecycle.resetForProject(desktop.getTime());
         compileCurrent = false;
     };
     const auto compile = [&]
     {
-        return compileProject(session, *renderer, diagnostic, shaderDiagnostics);
+        return lifecycle.compile();
     };
     const auto renderPreview = [&](const PreviewInput input) -> unsigned
     {
@@ -346,9 +398,14 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .restart = [&]
         {
             playback.restart(desktop.getTime());
+            lifecycle.resetSound();
             renderer->restart();
         },
-        .togglePause = [&] { playback.togglePause(desktop.getTime()); },
+        .togglePause = [&]
+        {
+            playback.togglePause(desktop.getTime());
+            lifecycle.setPaused(playback.getPaused());
+        },
         .now = [&] { return desktop.getTime(); }
     };
 
@@ -457,8 +514,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 compilePending = false;
                 shortcutCompilePending = false;
                 result.value = diagnostic;
-                constexpr std::array<const char*, 7> names {
-                    "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA"};
+                constexpr std::array<const char*, 8> names {
+                    "image", "bufferA", "bufferB", "bufferC", "bufferD", "common", "cubeA", "sound"};
                 for (const auto& item : shaderDiagnostics)
                     result.diagnostics.push_back(
                         {names[static_cast<std::size_t>(item.source)], item.line, item.column, item.message});

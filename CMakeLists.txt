@@ -55,6 +55,11 @@ target_include_directories(mcp_core BEFORE INTERFACE "$<BUILD_INTERFACE:${CMAKE_
 target_include_directories(mcp_protocol BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/include")
 target_include_directories(mcp_server BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/json/include")
 if(BUILD_TESTING)
+    add_executable(fragmentoy_sound_schedule_tests tests/SoundScheduleTest.cpp src/app/SoundSchedule.cpp)
+    target_include_directories(fragmentoy_sound_schedule_tests PRIVATE src)
+    target_link_libraries(fragmentoy_sound_schedule_tests PRIVATE GTest::gtest_main)
+    add_test(NAME fragmentoy_sound_schedule_tests COMMAND fragmentoy_sound_schedule_tests)
+
     add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
 endif()
 
@@ -174,6 +179,8 @@ add_library(fragmentoy_application STATIC
     src/app/GitGutter.cpp
     src/app/McpRuntime.cpp
     src/app/ProjectOperations.cpp
+    src/app/SoundPlayback.cpp
+    src/app/SoundSchedule.cpp
     src/mcp/Dispatcher.cpp
     src/mcp/OptionalTool.cpp
     src/mcp/BufferImage.cpp
@@ -282,9 +289,10 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)
 
-    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/platform/FramebufferCapture.cpp ${fragmentoy_render_sources})
+    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/platform/FramebufferCapture.cpp
+        src/app/SoundPlayback.cpp src/app/SoundSchedule.cpp src/audio/AudioOutput.cpp ${fragmentoy_render_sources})
     target_include_directories(fragmentoy_gpu_tests PRIVATE src)
     target_compile_definitions(fragmentoy_gpu_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
-    target_link_libraries(fragmentoy_gpu_tests PRIVATE glfw libglew_static stb GTest::gtest_main nlohmann_json::nlohmann_json)
+    target_link_libraries(fragmentoy_gpu_tests PRIVATE glfw libglew_static stb miniaudio GTest::gtest_main nlohmann_json::nlohmann_json)
     add_test(NAME fragmentoy_gpu_tests COMMAND fragmentoy_gpu_tests)
 endif()

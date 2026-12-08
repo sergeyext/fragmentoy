@@ -18,7 +18,7 @@ TEST(AudioOutputTest, StereoPartialReadsUnderrunAndPause)
     output.consumeDeterministic(first);
     EXPECT_EQ(first, (std::array { 0.1f, -0.1f, 0.2f, -0.2f }));
     EXPECT_EQ(output.getPlaybackCursor(), 2u);
-    output.pause();
+    ASSERT_TRUE(output.pause());
     std::array<float, 4> paused { 1, 1, 1, 1 };
     output.consumeDeterministic(paused);
     EXPECT_EQ(paused, (std::array { 0.0f, 0.0f, 0.0f, 0.0f }));

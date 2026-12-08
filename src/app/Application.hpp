@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "app/Playback.hpp"
 #include "render/ImageRenderer.hpp"
@@ -21,6 +22,10 @@ struct AutomatedRun
     std::array<float, 4> date {};
     PreviewInput input {};
     decltype(render::ImageFrame::keyboard) keyboard {};
+    int audioFramesPerFrame = 0;
+    std::vector<float>* audioSamples = nullptr;
+    int replaceProjectAtFrame = -1;
+    std::filesystem::path replacementProjectPath;
 };
 
 render::CapturedImage runAutomated(const AutomatedRun& configuration);

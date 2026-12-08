@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "assets/ChannelAssets.hpp"
+#include "app/SoundPlayback.hpp"
 #include "platform/FramebufferCapture.hpp"
 #include "render/ImageRenderer.hpp"
 
@@ -1844,4 +1845,146 @@ TEST_F(ImageRendererTest, SoundReadbackErrorDoesNotReuseUnfencedSlot)
         ASSERT_TRUE(awaitSound(renderer, block, error)) << error;
         EXPECT_EQ(block.firstSample, static_cast<std::uint64_t>(audio::framesPerBlock * (i + 1)));
     }
+}
+
+TEST_F(ImageRendererTest, SoundPlaybackUsesGeneratedFramesAndRecoversFromUnderrun)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+    project.cubeA.emplace().source =
+        "void mainCubemap(out vec4 c, vec2 p, vec3 o, vec3 d) { c = vec4(0.25); }";
+    project.sound.emplace().source =
+        "vec2 mainSound(int samp, float time) { return vec2(float(samp) / 16384.0, "
+        "texture(iChannel0, vec3(1, 0, 0)).r); }";
+    project.sound->channels[0].cubeA = true;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    app::SoundPlayback sound(true);
+    sound.publish(true, renderer);
+    const auto service = [&]
+    {
+        renderer.render(1, 1, {}, true, [&] { sound.service(renderer, {}, error); });
+    };
+    service();
+    sound.reset(renderer);
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+        service();
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    std::array<float, 4> samples {};
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_FLOAT_EQ(samples[0], 0.0f);
+    EXPECT_FLOAT_EQ(samples[1], 0.25f);
+    EXPECT_FLOAT_EQ(samples[2], 1.0f / 16384.0f);
+    ASSERT_TRUE(renderer.render(2, 2, {}, true, [&] { sound.service(renderer, {}, error); }));
+    EXPECT_EQ(sound.getPlaybackCursor(), 2u);
+    ASSERT_TRUE(sound.setPaused(true));
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_EQ(sound.getPlaybackCursor(), 2u);
+    EXPECT_EQ(samples, (std::array<float, 4> {}));
+    ASSERT_TRUE(sound.setPaused(false));
+    auto underrun = std::vector<float>(5000 * audio::channelCount);
+    ASSERT_TRUE(sound.consumeDeterministic(underrun));
+    const auto cursor = sound.getPlaybackCursor();
+    ASSERT_EQ(cursor, 5002u);
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+        service();
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_FLOAT_EQ(samples[0], static_cast<float>(cursor) / 16384.0f);
+    ASSERT_TRUE(sound.consumeDeterministic(underrun));
+    const auto secondCursor = sound.getPlaybackCursor();
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+        service();
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_FLOAT_EQ(samples[0], static_cast<float>(secondCursor) / 16384.0f);
+    sound.reset(renderer);
+    EXPECT_EQ(sound.getPlaybackCursor(), 0u);
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+        service();
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_FLOAT_EQ(samples[0], 0.0f);
+    project.sound->source = "vec2 mainSound(int samp, float time) { return vec2(0.75); }";
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    sound.publish(true, renderer);
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_FLOAT_EQ(samples[0], 2.0f / 16384.0f);
+    project.sound->source = "vec2 mainSound(int samp, float time) { return invalid; }";
+    EXPECT_FALSE(renderer.compile(project, error));
+    error.clear();
+    ASSERT_TRUE(sound.consumeDeterministic(underrun));
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() == 0; ++i)
+        service();
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_GT(sound.getQueuedFrames(), 0u);
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_FLOAT_EQ(samples[0], 0.75f);
+    project.sound.reset();
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    sound.publish(false, renderer);
+    EXPECT_EQ(sound.getPlaybackCursor(), 0u);
+    EXPECT_FALSE(sound.consumeDeterministic(samples));
+    project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.5); }";
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    sound.publish(true, renderer);
+    for (int i = 0; i < 2000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+    {
+        renderer.render(2, 2, {}, true, [&] { sound.service(renderer, {}, error); });
+    }
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_FLOAT_EQ(samples[0], 0.5f);
+}
+
+TEST_F(ImageRendererTest, SoundPlaybackPrefillsWithOneUsableReadbackSlot)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+    project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.5); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    for (int i = 0; i < audio::readbackSlotCount - 1; ++i)
+    {
+        glBindBuffer(GL_TEXTURE_2D, 0);
+        ASSERT_FALSE(renderer.submitSound(0, {}, error));
+        ASSERT_FALSE(error.empty());
+    }
+    app::SoundPlayback sound(true);
+    sound.publish(true, renderer);
+    error.clear();
+    for (int i = 0; i < 5000 && sound.getQueuedFrames() < audio::targetQueuedFrames; ++i)
+        renderer.render(1, 1, {}, true, [&] { sound.service(renderer, {}, error); });
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_GE(sound.getQueuedFrames(), audio::targetQueuedFrames);
+    std::array<float, 2> samples {};
+    ASSERT_TRUE(sound.consumeDeterministic(samples));
+    EXPECT_EQ(samples, (std::array { 0.5f, 0.5f }));
+}
+
+TEST_F(ImageRendererTest, SoundPlaybackReportsAllReadbackSlotsUnusable)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+    project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.5); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    for (int i = 0; i < audio::readbackSlotCount; ++i)
+    {
+        glBindBuffer(GL_TEXTURE_2D, 0);
+        ASSERT_FALSE(renderer.submitSound(0, {}, error));
+        ASSERT_FALSE(error.empty());
+    }
+    app::SoundPlayback sound(true);
+    sound.publish(true, renderer);
+    error.clear();
+    renderer.render(1, 1, {}, true, [&] { sound.service(renderer, {}, error); });
+    EXPECT_EQ(error, "Sound readback resources unavailable");
 }

@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "app/Application.hpp"
+#include "project/ProjectFile.hpp"
 
 static app::AutomatedRun configuration()
 {
@@ -92,4 +93,72 @@ TEST(AutomatedApplicationTest, UsesFixedDateMouseKeyboardAndFrameRate)
     EXPECT_EQ(configured.pixels[9], 0);
     EXPECT_EQ(configured.pixels[10], 255);
     EXPECT_NEAR(configured.pixels[12], 32, 1);
+}
+
+TEST(AutomatedApplicationTest, ConsumesSoundThroughTheFrameLifecycleWithoutADevice)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-sound";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    auto project = project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 0, 0, 1); }";
+    project.sound.emplace().source =
+        "vec2 mainSound(int samp, float time) { return vec2(float(samp) / 16384.0, 0.25); }";
+    project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 500;
+    run.audioFramesPerFrame = 1;
+    auto samples = std::vector<float> {};
+    run.audioSamples = &samples;
+    static_cast<void>(app::runAutomated(run));
+    ASSERT_GE(samples.size(), 4u);
+    for (std::size_t i = 0; i < samples.size() / 2; ++i)
+    {
+        EXPECT_FLOAT_EQ(samples[2 * i], static_cast<float>(i) / 16384.0f);
+        EXPECT_FLOAT_EQ(samples[2 * i + 1], 0.25f);
+    }
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, OpeningAnotherProjectResetsSoundThroughTheFrameLifecycle)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-sound-replace";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory / "first");
+    std::filesystem::create_directories(directory / "second");
+    auto project = project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 0, 0, 1); }";
+    project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0.25); }";
+    project::saveProject(directory / "first/project.json", project);
+    project.sound->source = "vec2 mainSound(int samp, float time) { return vec2(0.75); }";
+    project::saveProject(directory / "second/project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "first/project.json";
+    run.replacementProjectPath = directory / "second/project.json";
+    run.replaceProjectAtFrame = 250;
+    run.frames = 500;
+    run.audioFramesPerFrame = 1;
+    auto samples = std::vector<float> {};
+    run.audioSamples = &samples;
+    static_cast<void>(app::runAutomated(run));
+    ASSERT_FALSE(samples.empty());
+    auto foundFirst = false;
+    auto foundSecond = false;
+    for (const auto sample : samples)
+    {
+        if (sample == 0.25f)
+        {
+            EXPECT_FALSE(foundSecond);
+            foundFirst = true;
+        }
+        else
+        {
+            EXPECT_FLOAT_EQ(sample, 0.75f);
+            foundSecond = true;
+        }
+    }
+    EXPECT_TRUE(foundFirst);
+    EXPECT_TRUE(foundSecond);
+    std::filesystem::remove_all(directory);
 }

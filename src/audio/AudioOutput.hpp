@@ -21,7 +21,7 @@ public:
     [[nodiscard]] bool startDevice();
     void startDeterministic();
     [[nodiscard]] bool resume();
-    void pause();
+    [[nodiscard]] bool pause();
     [[nodiscard]] bool restart();
 
     // Interleaved stereo; indices must be nondecreasing across accepted frames.

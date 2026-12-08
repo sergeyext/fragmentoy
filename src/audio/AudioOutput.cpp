@@ -158,7 +158,7 @@ bool AudioOutput::resume()
     return true;
 }
 
-void AudioOutput::pause()
+bool AudioOutput::pause()
 {
     impl->playing.store(false, std::memory_order_release);
     if (impl->deviceInitialized && ma_device_stop(&impl->device) != MA_SUCCESS)
@@ -167,12 +167,14 @@ void AudioOutput::pause()
         impl->deviceInitialized = false;
         impl->deviceFailed = true;
     }
+    return !impl->deviceFailed;
 }
 
 bool AudioOutput::restart()
 {
     const auto wasPlaying = impl->playing.load(std::memory_order_acquire);
-    pause();
+    if (!pause())
+        return false;
     ma_pcm_rb_reset(&impl->ring);
     impl->writePosition = 0;
     impl->readPosition = 0;

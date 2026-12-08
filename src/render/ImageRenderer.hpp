@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -44,11 +45,14 @@ public:
         const std::array<ImageChannel, 4>& channels,
         std::string& error,
         std::vector<ShaderDiagnostic>* diagnostics = nullptr);
-    bool render(int width, int height, const ImageFrame& frame, bool advance = true);
+    bool render(int width, int height, const ImageFrame& frame, bool advance = true,
+        const std::function<void()>& soundService = {});
     void restart();
     bool submitSound(std::uint64_t firstSample, const ImageFrame& frame, std::string& error);
     bool pollSound(SoundBlock& block, std::string& error);
     void resetSound();
+    [[nodiscard]] std::size_t getSoundOccupiedSlots() const;
+    [[nodiscard]] std::size_t getSoundUsableSlots() const;
     [[nodiscard]] unsigned getTexture() const;
     [[nodiscard]] unsigned getBufferTexture(int index) const;
     bool capture(CaptureTarget target, double scale, CapturedImage& result, std::string& error);
