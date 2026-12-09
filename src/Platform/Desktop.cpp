@@ -165,6 +165,14 @@ bool Desktop::shouldClose() const
     return glfwWindowShouldClose(lifetime.window.get());
 }
 
+void Desktop::requestAttention() const
+{
+    // Window activation is advisory and may be denied by the OS or compositor, especially on Wayland.
+    glfwRestoreWindow(lifetime.window.get());
+    glfwFocusWindow(lifetime.window.get());
+    glfwRequestWindowAttention(lifetime.window.get());
+}
+
 void Desktop::clearCloseRequest() const
 {
     glfwSetWindowShouldClose(lifetime.window.get(), GLFW_FALSE);

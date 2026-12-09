@@ -30,6 +30,7 @@ public:
     [[nodiscard]] std::span<const Assets::ChannelAsset> getCatalog() const;
     void setAssetDimensions(std::size_t index, std::optional<std::array<int, 3>> dimensions);
 
+    void replaceImported(Project::Project imported);
     void create();
     void open(const std::filesystem::path& filePath);
     void save(const std::filesystem::path& filePath);
@@ -42,6 +43,7 @@ private:
     Project::Project savedProject;
     std::filesystem::path resources;
     std::filesystem::path path;
+    bool importedUnsaved = false;
     std::vector<Assets::ChannelAsset> assets;
     std::size_t catalogSize = 0;
     std::array<std::uint64_t, 4> bufferGenerations {};

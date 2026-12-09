@@ -167,10 +167,18 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     }
     if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
-        ImGui::TextUnformatted("Save changes to the current project?");
+        ImGui::TextUnformatted(confirmAction == ProjectAction::BrowserImport
+            ? "An incoming project will replace the current project. Save it first?"
+            : "Save changes to the current project?");
         if (ImGui::Button("Save"))
         {
-            if (save(false))
+            if (confirmAction == ProjectAction::BrowserImport)
+            {
+                frame.actions.browserImportChoice = App::BrowserImportChoice::Save;
+                confirmAction = ProjectAction::None;
+                ImGui::CloseCurrentPopup();
+            }
+            else if (save(false))
             {
                 confirmedAction = confirmAction;
                 confirmAction = ProjectAction::None;
@@ -180,13 +188,18 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::SameLine();
         if (ImGui::Button("Discard"))
         {
-            confirmedAction = confirmAction;
+            if (confirmAction == ProjectAction::BrowserImport)
+                frame.actions.browserImportChoice = App::BrowserImportChoice::Discard;
+            else
+                confirmedAction = confirmAction;
             confirmAction = ProjectAction::None;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel"))
         {
+            if (confirmAction == ProjectAction::BrowserImport)
+                frame.actions.browserImportChoice = App::BrowserImportChoice::Cancel;
             confirmAction = ProjectAction::None;
             ImGui::CloseCurrentPopup();
         }

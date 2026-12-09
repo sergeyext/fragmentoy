@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ApplicationSettings.hpp"
+#include "BrowserImport.hpp"
 #include "GitGutter.hpp"
 #include "McpRuntime.hpp"
 #include "BrowserBridge/Server.hpp"
@@ -315,6 +316,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         actions.projectErrorOpen = true;
     }
 
+    BrowserImport browserImport(session);
+    std::optional<std::uint64_t> browserImportToken;
     BrowserBridge::Server browserBridge;
     (void)browserBridge.start();
 
@@ -344,8 +347,10 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         }
         mcpRuntime.setAppImageEnabled(enabled);
     };
+    bool lastSaveFailed = false;
     const auto save = [&](const bool saveAs)
     {
+        lastSaveFailed = false;
         try
         {
             const auto path = saveAs || session.getPath().empty()
@@ -361,6 +366,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         }
         catch (const std::exception& error)
         {
+            lastSaveFailed = true;
             reportProjectError(error);
             return false;
         }
@@ -515,7 +521,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             actions.pendingAction = Ui::ProjectAction::Close;
         }
         const auto pending = std::exchange(actions.pendingAction, Ui::ProjectAction::None);
-        if (pending != Ui::ProjectAction::None)
+        if (pending != Ui::ProjectAction::None && !browserImport.isPending())
         {
             if (session.isDirty())
             {
@@ -542,9 +548,55 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 reportProjectError(error);
             }
         }
+        const auto finishBrowserImport = [&](const BrowserImportChoice choice)
+        {
+            if (!browserImportToken)
+                return;
+            try
+            {
+                const auto result = browserImport.finish(choice, [&]
+                {
+                    if (save(true)) return BrowserImportResult::Success;
+                    return lastSaveFailed ? BrowserImportResult::Error : BrowserImportResult::Cancelled;
+                });
+                if (result == BrowserImportResult::Success)
+                    resetForProject();
+                const auto status = result == BrowserImportResult::Success ? "success" :
+                    result == BrowserImportResult::Cancelled ? "cancelled" : "error";
+                browserBridge.respond(*browserImportToken, status);
+            }
+            catch (const std::exception& error)
+            {
+                browserImport.cancel();
+                std::cerr << "Browser Bridge: cannot finish project import: " << error.what() << '\n';
+                browserBridge.respond(*browserImportToken, "error", "Cannot finish project import");
+            }
+            browserImportToken.reset();
+        };
+        if (actions.browserImportChoice)
+        {
+            const auto choice = *actions.browserImportChoice;
+            actions.browserImportChoice.reset();
+            finishBrowserImport(choice);
+        }
         frame.browserBridgeEnabled = browserBridge.isRunning();
         if (const auto request = browserBridge.takeRequest())
-            browserBridge.respond(request->token, "error", "Project import is not available yet");
+        {
+            if (browserImportToken || actions.confirmAction != Ui::ProjectAction::None ||
+                actions.showConfirm || actions.projectErrorOpen)
+                browserBridge.respond(request->token, "error", "Application has a modal operation in progress");
+            else if (const auto result = handleBrowserImportRequest(browserImport, browserBridge, *request,
+                resetForProject))
+            {
+                desktop.requestAttention();
+                if (*result)
+                {
+                    browserImportToken = request->token;
+                    actions.confirmAction = Ui::ProjectAction::BrowserImport;
+                    actions.showConfirm = true;
+                }
+            }
+        }
         mcpRuntime.update();
         if (auto* dispatcher = mcpRuntime.getDispatcher(); dispatcher != nullptr)
         dispatcher->drain([&](const Mcp::Command& command) -> Mcp::DispatchResult
@@ -694,8 +746,11 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         });
         if (browserBridgeEnabledRequest.has_value())
         {
-            if (*browserBridgeEnabledRequest) (void)browserBridge.start();
-            else browserBridge.stop();
+            if (!browserImport.isPending())
+            {
+                if (*browserBridgeEnabledRequest) (void)browserBridge.start();
+                else browserBridge.stop();
+            }
             browserBridgeEnabledRequest.reset();
         }
         if (mcpEnabledRequest.has_value())

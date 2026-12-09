@@ -1,0 +1,114 @@
+#include <chrono>
+#include <filesystem>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include "App/BrowserImport.hpp"
+#include "Project/ProjectFile.hpp"
+
+
+namespace fs = std::filesystem;
+using namespace Ftoy::App;
+static constexpr auto incoming = R"({"renderpass":[{"name":"Image","type":"image","code":"invalid GLSL",
+    "inputs":[],"outputs":[]}]})";
+
+class BrowserImportTest : public ::testing::Test
+{
+protected:
+    fs::path directory;
+    void SetUp() override
+    {
+        directory = fs::temp_directory_path() /
+            ("fragmentoy-import-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ASSERT_TRUE(fs::create_directory(directory));
+    }
+    void TearDown() override
+    {
+        std::error_code error;
+        fs::remove_all(directory, error);
+    }
+};
+
+TEST_F(BrowserImportTest, SavedProjectsReplaceAfterConversionAndDirtyProjectSavesFirst)
+{
+    ProjectSession session(FRAGMENTOY_RESOURCES);
+    const auto path = directory / "saved.json";
+    session.save(path);
+    BrowserImport importer(session);
+    auto warnings = std::vector<std::string> {};
+    EXPECT_FALSE(importer.prepare(incoming, warnings));
+    EXPECT_EQ(importer.finish(BrowserImportChoice::Discard, {}), BrowserImportResult::Success);
+    EXPECT_TRUE(session.getPath().empty());
+    EXPECT_TRUE(session.isDirty());
+    EXPECT_EQ(session.getProject().image.source, "invalid GLSL");
+    const auto importedPath = directory / "imported.json";
+    session.save(importedPath);
+    EXPECT_EQ(session.getPath(), importedPath);
+    EXPECT_FALSE(session.isDirty());
+    auto loadedWarnings = std::vector<std::string> {};
+    EXPECT_EQ(Ftoy::Project::loadProject(importedPath, loadedWarnings).image.source, "invalid GLSL");
+    session.getProject().image.source = "dirty current source";
+    EXPECT_FALSE(importer.prepare(incoming, warnings));
+    EXPECT_EQ(Ftoy::Project::loadProject(importedPath, loadedWarnings).image.source, "dirty current source");
+    EXPECT_EQ(importer.finish(BrowserImportChoice::Discard, {}), BrowserImportResult::Success);
+    EXPECT_EQ(session.getProject().image.source, "invalid GLSL");
+}
+
+TEST_F(BrowserImportTest, UnsavedChoicesAndSaveAsResultsPreserveOrReplaceSession)
+{
+    for (const auto choice : { BrowserImportChoice::Cancel, BrowserImportChoice::Discard, BrowserImportChoice::Save })
+    {
+        for (const auto saveResult : { BrowserImportResult::Success, BrowserImportResult::Cancelled,
+                                      BrowserImportResult::Error })
+        {
+            ProjectSession session(FRAGMENTOY_RESOURCES);
+            session.getProject().image.source = "current";
+            BrowserImport importer(session);
+            auto warnings = std::vector<std::string> {};
+            ASSERT_TRUE(importer.prepare(incoming, warnings));
+            EXPECT_TRUE(importer.isPending());
+            bool invoked = false;
+            const auto result = importer.finish(choice, [&]
+            {
+                invoked = true;
+                if (saveResult == BrowserImportResult::Success)
+                    session.save(directory / "old.json");
+                return saveResult;
+            });
+            EXPECT_FALSE(importer.isPending());
+            EXPECT_EQ(invoked, choice == BrowserImportChoice::Save);
+            const auto expected = choice == BrowserImportChoice::Cancel ? BrowserImportResult::Cancelled :
+                choice == BrowserImportChoice::Discard ? BrowserImportResult::Success : saveResult;
+            EXPECT_EQ(result, expected);
+            EXPECT_EQ(session.getProject().image.source,
+                expected == BrowserImportResult::Success ? "invalid GLSL" : "current");
+            if (expected == BrowserImportResult::Success)
+            {
+                EXPECT_TRUE(session.getPath().empty());
+                EXPECT_TRUE(session.isDirty());
+            }
+            fs::remove(directory / "old.json");
+        }
+    }
+}
+
+TEST_F(BrowserImportTest, ConversionAndSilentSaveFailureLeaveCurrentProjectUnchanged)
+{
+    ProjectSession session(FRAGMENTOY_RESOURCES);
+    const auto subdir = directory / "saved";
+    ASSERT_TRUE(fs::create_directory(subdir));
+    const auto path = subdir / "project.json";
+    session.save(path);
+    session.getProject().image.source = "dirty current source";
+    BrowserImport importer(session);
+    auto warnings = std::vector<std::string> {};
+    EXPECT_THROW(importer.prepare("not JSON", warnings), std::exception);
+    auto loadedWarnings = std::vector<std::string> {};
+    EXPECT_NE(Ftoy::Project::loadProject(path, loadedWarnings).image.source, "dirty current source");
+    fs::remove_all(subdir);
+    EXPECT_THROW(importer.prepare(incoming, warnings), std::exception);
+    EXPECT_EQ(session.getProject().image.source, "dirty current source");
+    EXPECT_EQ(session.getPath(), path);
+    EXPECT_TRUE(session.isDirty());
+}

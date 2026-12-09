@@ -137,7 +137,7 @@ const std::filesystem::path& ProjectSession::getPath() const
 
 bool ProjectSession::isDirty() const
 {
-    return project != savedProject;
+    return importedUnsaved || project != savedProject;
 }
 
 std::uint64_t ProjectSession::getVolumeGeneration() const
@@ -207,6 +207,14 @@ static std::pair<Project::Project, std::vector<Assets::ChannelAsset>> loadCandid
     return { std::move(candidate), std::move(candidateAssets) };
 }
 
+void ProjectSession::replaceImported(Project::Project imported)
+{
+    project = std::move(imported);
+    path.clear();
+    importedUnsaved = true;
+    assets.resize(catalogSize);
+}
+
 void ProjectSession::create()
 {
     const auto templatePath = resources / "default_project" / "default.json";
@@ -217,6 +225,7 @@ void ProjectSession::create()
         project = std::move(candidate);
         savedProject = std::move(candidateSaved);
         path.clear();
+        importedUnsaved = false;
         assets = std::move(candidateAssets);
     }
     catch (const std::exception& error)
@@ -235,6 +244,7 @@ void ProjectSession::open(const std::filesystem::path& filePath)
     project = std::move(candidate);
     savedProject = std::move(candidateSaved);
     path = std::move(candidatePath);
+    importedUnsaved = false;
     assets = std::move(candidateAssets);
 }
 
@@ -256,6 +266,7 @@ void ProjectSession::save(const std::filesystem::path& filePath)
     project = std::move(candidate);
     path = std::move(candidatePath);
     savedProject = std::move(candidateSaved);
+    importedUnsaved = false;
 }
 
 bool ProjectSession::updateChannel(const std::string_view pass, const int index, const ChannelPatch& patch)

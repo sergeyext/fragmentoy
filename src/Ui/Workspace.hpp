@@ -11,6 +11,7 @@
 #include <TextEditor.h>
 #include <imgui.h>
 
+#include "App/BrowserImportChoice.h"
 #include "App/Playback.hpp"
 #include "App/ProjectOperations.hpp"
 #include "Assets/ChannelAssets.hpp"
@@ -30,7 +31,8 @@ enum class ProjectAction
     None,
     New,
     Open,
-    Close
+    Close,
+    BrowserImport
 };
 
 struct WorkspaceActions
@@ -38,6 +40,7 @@ struct WorkspaceActions
     ProjectAction pendingAction = ProjectAction::None;
     ProjectAction confirmedAction = ProjectAction::None;
     ProjectAction confirmAction = ProjectAction::None;
+    std::optional<App::BrowserImportChoice> browserImportChoice;
     bool showConfirm = false;
     bool showError = false;
     bool projectErrorOpen = false;

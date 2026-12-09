@@ -252,6 +252,7 @@ add_library(fragmentoy_application STATIC
     src/Audio/AudioOutput.cpp
     src/App/Application.cpp
     src/App/ApplicationSettings.cpp
+    src/App/BrowserImport.cpp
     src/App/GitGutter.cpp
     src/App/McpRuntime.cpp
     src/App/ProjectOperations.cpp
@@ -364,10 +365,10 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)
 
-    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/App/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ShadertoyImportTest.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp src/Assets/ChannelAssets.cpp)
-    target_include_directories(fragmentoy_project_tests PRIVATE src)
+    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/App/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ShadertoyImportTest.cpp tests/BrowserImportTest.cpp tests/BrowserBridgeImportTest.cpp src/App/BrowserImport.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp src/Assets/ChannelAssets.cpp)
+    target_include_directories(fragmentoy_project_tests PRIVATE src third_party/cxxmcp/third_party/httplib)
     target_compile_definitions(fragmentoy_project_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
-    target_link_libraries(fragmentoy_project_tests PRIVATE stb cxxmcp::server nlohmann_json::nlohmann_json)
+    target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_browser_bridge stb cxxmcp::server nlohmann_json::nlohmann_json)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)
 

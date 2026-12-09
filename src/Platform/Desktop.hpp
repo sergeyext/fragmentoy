@@ -27,6 +27,7 @@ public:
     [[nodiscard]] bool focused() const;
     [[nodiscard]] bool shouldClose() const;
     void clearCloseRequest() const;
+    void requestAttention() const;
     [[nodiscard]] bool isFullscreen() const;
     void toggleFullscreen();
     void setProjectTitle(const std::filesystem::path& path, bool dirty);
