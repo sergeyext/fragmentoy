@@ -231,7 +231,9 @@ add_library(fragmentoy_project STATIC
     src/Project/ProjectFile.cpp
     src/Project/ProjectFile.hpp
     src/Project/ProjectPaths.cpp
-    src/Project/ProjectPaths.hpp)
+    src/Project/ProjectPaths.hpp
+    src/Project/ShadertoyImport.cpp
+    src/Project/ShadertoyImport.hpp)
 target_include_directories(fragmentoy_project PUBLIC src)
 target_link_libraries(fragmentoy_project PRIVATE nlohmann_json::nlohmann_json)
 
@@ -350,7 +352,7 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)
 
-    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/App/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp src/Assets/ChannelAssets.cpp)
+    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/App/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ShadertoyImportTest.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp src/Assets/ChannelAssets.cpp)
     target_include_directories(fragmentoy_project_tests PRIVATE src)
     target_compile_definitions(fragmentoy_project_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(fragmentoy_project_tests PRIVATE stb cxxmcp::server nlohmann_json::nlohmann_json)
