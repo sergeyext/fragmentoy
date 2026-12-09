@@ -31,7 +31,7 @@ protected:
 
     void write(const std::string& name, const std::string& value)
     {
-        const auto file = path / name;
+        const auto file = path / std::filesystem::path(reinterpret_cast<const char8_t*>(name.c_str()));
         std::filesystem::create_directories(file.parent_path());
         std::ofstream(file, std::ios::binary) << value;
     }
