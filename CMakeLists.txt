@@ -65,26 +65,19 @@ endif()
 
 set(libgit2_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libgit2")
 set(libgit2_build_source_dir "${CMAKE_CURRENT_BINARY_DIR}/patched-libgit2")
-set(libgit2_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/libgit2-cmake-version.patch")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${libgit2_source_dir}/CMakeLists.txt" "${libgit2_patch}")
+    "${libgit2_source_dir}/CMakeLists.txt")
 file(COPY "${libgit2_source_dir}/" DESTINATION "${libgit2_build_source_dir}"
     PATTERN ".git" EXCLUDE PATTERN "tests" EXCLUDE)
-file(COPY_FILE "${libgit2_source_dir}/CMakeLists.txt" "${libgit2_build_source_dir}/CMakeLists.txt")
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_SOURCE_DIR}"
-        "${GIT_EXECUTABLE}" apply --no-index --unsafe-paths "${libgit2_patch}"
-    WORKING_DIRECTORY "${libgit2_build_source_dir}"
-    RESULT_VARIABLE libgit2_patch_result
-    ERROR_VARIABLE libgit2_patch_error)
-if(NOT libgit2_patch_result EQUAL 0)
-    message(FATAL_ERROR "Cannot apply libgit2 patch: ${libgit2_patch_error}")
+file(READ "${libgit2_source_dir}/CMakeLists.txt" libgit2_cmake)
+set(libgit2_minimum "cmake_minimum_required(VERSION 3.5.1)")
+string(FIND "${libgit2_cmake}" "${libgit2_minimum}" libgit2_minimum_offset)
+if(libgit2_minimum_offset EQUAL -1)
+    message(FATAL_ERROR "Cannot update libgit2 CMake compatibility: expected version declaration not found")
 endif()
-file(STRINGS "${libgit2_build_source_dir}/CMakeLists.txt" libgit2_patch_marker
-    REGEX "cmake_minimum_required\\(VERSION 3[.]5[.]1[.][.][.]3[.]10\\)")
-if(NOT libgit2_patch_marker)
-    message(FATAL_ERROR "libgit2 patch was not applied")
-endif()
+string(REPLACE "${libgit2_minimum}" "cmake_minimum_required(VERSION 3.5.1...3.10)"
+    libgit2_cmake "${libgit2_cmake}")
+file(WRITE "${libgit2_build_source_dir}/CMakeLists.txt" "${libgit2_cmake}")
 
 # Local Git access only; keep libgit2's generic CMake options scoped to its subtree.
 get_property(fragmentoy_c_standard_cached CACHE CMAKE_C_STANDARD PROPERTY TYPE SET)
