@@ -113,7 +113,7 @@ TEST(ShadertoyImport, WarnsAboutUnsupportedFlipForNonTextureChannels)
     const auto json = R"({"renderpass":[
       {"name":"Image","type":"image","code":"x","outputs":[],"inputs":[
         {"channel":0,"type":"buffer","id":1,"sampler":{"vflip":"false"}},
-        {"channel":1,"ctype":"keyboard","sampler":{"vflip":true}}]},
+        {"channel":1,"ctype":"keyboard","sampler":{"vflip":false}}]},
       {"name":"Buffer A","type":"buffer","code":"x","inputs":[],"outputs":[{"id":1}]}]})";
     const auto result = importShadertoy(json, {});
     ASSERT_EQ(result.warnings.size(), 2);
@@ -121,4 +121,38 @@ TEST(ShadertoyImport, WarnsAboutUnsupportedFlipForNonTextureChannels)
     EXPECT_NE(result.warnings[1].find("Image channel 1: unsupported sampler vflip"), std::string::npos);
     EXPECT_TRUE(result.project.image.channels[0].flipY);
     EXPECT_TRUE(result.project.image.channels[1].flipY);
+}
+
+TEST(ShadertoyImport, ImportsAnisotropyAndAcceptsDefaultBufferOrientation)
+{
+    const auto json = R"({"renderpass":[
+      {"name":"Image","type":"image","code":"x","inputs":[
+        {"channel":0,"type":"buffer","id":1,"sampler":{"anisotropy":"8","vflip":"true"}},
+        {"channel":1,"type":"texture","src":"/media/a/abc.png","sampler":{"anisotropy":4}}]},
+      {"name":"Buffer A","type":"buffer","code":"x","outputs":[{"id":1}]}]})";
+    const std::array assets { ShadertoyAsset { "abc", ChannelSource::Texture2D } };
+    const auto result = importShadertoy(json, assets);
+    EXPECT_TRUE(result.warnings.empty());
+    EXPECT_EQ(result.project.image.channels[0].sampler.anisotropy, 8);
+    EXPECT_EQ(result.project.image.channels[1].sampler.anisotropy, 4);
+}
+
+TEST(ShadertoyImport, ResolvesSerializerInputIdsAndFilepaths)
+{
+    const auto json = R"({"renderpass":[
+      {"name":"Image","type":"image","code":"x","inputs":[
+        {"channel":0,"type":"texture","id":"4dXGR8","filepath":"/media/previz/buffer00.png"},
+        {"channel":1,"type":"texture","id":"texture-id","filepath":"/media/a/abc.jpg"},
+        {"channel":2,"type":"cubemap","id":"cube-id","filepath":"/media/a/cube.png"},
+        {"channel":3,"type":"volume","id":"volume-id","filepath":"/media/a/vol.bin"}]},
+      {"name":"Buffer A","type":"buffer","code":"x","outputs":[{"id":"4dXGR8"}]}]})";
+    const std::array assets { ShadertoyAsset { "abc", ChannelSource::Texture2D },
+        ShadertoyAsset { "cube", ChannelSource::Cubemap }, ShadertoyAsset { "vol", ChannelSource::Volume } };
+    const auto result = importShadertoy(json, assets);
+    EXPECT_TRUE(result.warnings.empty());
+    EXPECT_EQ(result.project.image.channels[0].source, ChannelSource::Buffer);
+    EXPECT_EQ(result.project.image.channels[0].buffer, 0);
+    EXPECT_EQ(result.project.image.channels[1].assetId, "abc");
+    EXPECT_EQ(result.project.image.channels[2].assetId, "cube");
+    EXPECT_EQ(result.project.image.channels[3].assetId, "vol");
 }

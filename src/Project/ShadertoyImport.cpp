@@ -68,6 +68,16 @@ static std::optional<bool> boolean(const Json& value)
     return std::nullopt;
 }
 
+static std::optional<int> anisotropy(const Json& value)
+{
+    const auto text = value.is_string() ? value.get<std::string>() : value.dump();
+    auto number = int {};
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+    if (error != std::errc{} || end != text.data() + text.size() || number < 1 || number > 16)
+        return std::nullopt;
+    return number;
+}
+
 static void sampler(const Json& input, ProjectChannel& channel, const std::string& context,
     std::vector<std::string>& warnings)
 {
@@ -87,8 +97,12 @@ static void sampler(const Json& input, ProjectChannel& channel, const std::strin
         else if (key == "wrap" && value == "clamp") channel.sampler.repeat = false;
         else if (key == "vflip" && boolean(value).has_value() && channel.source == ChannelSource::Texture2D)
             channel.flipY = *boolean(value);
+        else if (key == "vflip" && boolean(value) == true) continue;
+        else if (key == "anisotropy" && anisotropy(value).has_value() && channel.source != ChannelSource::Keyboard)
+            channel.sampler.anisotropy = *anisotropy(value);
+        else if (key == "anisotropy" && anisotropy(value) == 1) continue;
         else if (key == "srgb" && boolean(value) == false) continue;
-        else warnings.emplace_back(context + ": unsupported sampler " + key);
+        else warnings.emplace_back(context + ": unsupported sampler " + key + " = " + value.dump());
     }
 }
 
@@ -106,11 +120,12 @@ static void convertInput(const Json& input, ProjectPass& pass, const std::string
         input.at("ctype") : input.at("type");
     const auto type = typeValue.get<std::string>();
     if (type == "keyboard") channel.source = ChannelSource::Keyboard;
-    else if ((type == "buffer" || type == "cubemap" || type == "volume") && input.contains("id"))
+    else if ((type == "texture" || type == "buffer" || type == "cubemap" || type == "volume") &&
+        input.contains("id"))
     {
         const auto id = identifier(input.at("id"));
         const auto found = outputs.find(id);
-        if (found != outputs.end() && type == "buffer" && bufferIndex(found->second) >= 0)
+        if (found != outputs.end() && (type == "buffer" || type == "texture") && bufferIndex(found->second) >= 0)
         {
             channel.source = ChannelSource::Buffer;
             channel.buffer = bufferIndex(found->second);
@@ -122,7 +137,7 @@ static void convertInput(const Json& input, ProjectPass& pass, const std::string
     }
     if (channel.source == ChannelSource::None && (type == "texture" || type == "cubemap" || type == "volume"))
     {
-        const auto path = input.value("src", std::string{});
+        const auto path = input.value("filepath", input.value("src", std::string{}));
         const auto start = path.find_last_of('/');
         auto id = path.substr(start == std::string::npos ? 0 : start + 1);
         const auto dot = id.find_last_of('.');
