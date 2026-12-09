@@ -26,6 +26,8 @@ bool BrowserImport::prepare(const std::string_view json, std::vector<std::string
     }
     auto converted = Project::importShadertoy(json, catalog);
     warnings = std::move(converted.warnings);
+    if (converted.project.metadata.createdDate.empty())
+        warnings.emplace_back("info.date: creation date is missing or invalid in the incoming project");
     if (!session.getPath().empty() && session.isDirty())
         session.save(session.getPath());
     candidate = std::move(converted.project);

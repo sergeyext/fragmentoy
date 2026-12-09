@@ -39,6 +39,22 @@ TEST(ShadertoyImport, PreservesSourcesAndResolvesInputsByOutputId)
     EXPECT_TRUE(buffer.flipY);
 }
 
+TEST(ShadertoyImport, ImportsCreationTimestampAsUtcDate)
+{
+    const auto json = R"({"info":{"date":"1709164800"},"renderpass":[
+      {"name":"Image","type":"image","code":"x","inputs":[],"outputs":[]}]})";
+    const auto result = importShadertoy(json, {});
+    EXPECT_EQ(result.project.metadata.createdDate, "2024-02-29");
+    const auto numeric = importShadertoy(R"({"info":{"date":1709251199},"renderpass":[
+      {"name":"Image","type":"image","code":"x"}]})", {});
+    EXPECT_EQ(numeric.project.metadata.createdDate, "2024-02-29");
+    const auto invalid = importShadertoy(R"({"info":{"date":"invalid"},"renderpass":[
+      {"name":"Image","type":"image","code":"x"}]})", {});
+    EXPECT_TRUE(invalid.project.metadata.createdDate.empty());
+    ASSERT_EQ(invalid.warnings.size(), 1);
+    EXPECT_NE(invalid.warnings[0].find("info.date"), std::string::npos);
+}
+
 TEST(ShadertoyImport, ReportsUnsupportedFeaturesAndRejectsMalformedProjects)
 {
     const auto json = R"({"renderpass":[

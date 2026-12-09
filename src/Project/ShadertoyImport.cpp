@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdio>
 #include <map>
 #include <stdexcept>
 #include <string_view>
@@ -11,6 +14,21 @@
 namespace Ftoy::Project
 {
 using Json = nlohmann::json;
+
+static std::string creationDate(const Json& value)
+{
+    const auto text = value.is_string() ? value.get<std::string>() : value.dump();
+    auto seconds = int64_t {};
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), seconds);
+    if (error != std::errc{} || end != text.data() + text.size() || seconds <= 0 || seconds > 253402300799LL)
+        return {};
+    const auto date = std::chrono::year_month_day {
+        std::chrono::floor<std::chrono::days>(std::chrono::sys_seconds { std::chrono::seconds { seconds } }) };
+    auto buffer = std::array<char, 11> {};
+    std::snprintf(buffer.data(), buffer.size(), "%04d-%02u-%02u", static_cast<int>(date.year()),
+        static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()));
+    return buffer.data();
+}
 
 static std::string identifier(const Json& value)
 {
@@ -142,6 +160,12 @@ ShadertoyImport importShadertoy(const std::string_view json, const std::span<con
         result.project.metadata.title = info.value("name", std::string{});
         result.project.metadata.author = info.value("username", std::string{});
         result.project.metadata.description = info.value("description", std::string{});
+        if (const auto date = info.find("date"); date != info.end() && !date->is_null())
+        {
+            result.project.metadata.createdDate = creationDate(*date);
+            if (result.project.metadata.createdDate.empty())
+                result.warnings.emplace_back("info.date: unsupported creation date");
+        }
     }
     std::map<std::string, SourceId> outputs;
     std::array<bool, sourceCount> seen {};

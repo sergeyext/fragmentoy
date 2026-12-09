@@ -10,7 +10,7 @@
 
 namespace fs = std::filesystem;
 using namespace Ftoy::App;
-static constexpr auto incoming = R"({"renderpass":[{"name":"Image","type":"image","code":"invalid GLSL",
+static constexpr auto incoming = R"({"info":{"date":"1709164800"},"renderpass":[{"name":"Image","type":"image","code":"invalid GLSL",
     "inputs":[],"outputs":[]}]})";
 
 class BrowserImportTest : public ::testing::Test
@@ -42,12 +42,15 @@ TEST_F(BrowserImportTest, SavedProjectsReplaceAfterConversionAndDirtyProjectSave
     EXPECT_TRUE(session.getPath().empty());
     EXPECT_TRUE(session.isDirty());
     EXPECT_EQ(session.getProject().image.source, "invalid GLSL");
+    EXPECT_EQ(session.getProject().metadata.createdDate, "2024-02-29");
     const auto importedPath = directory / "imported.json";
     session.save(importedPath);
     EXPECT_EQ(session.getPath(), importedPath);
     EXPECT_FALSE(session.isDirty());
     auto loadedWarnings = std::vector<std::string> {};
-    EXPECT_EQ(Ftoy::Project::loadProject(importedPath, loadedWarnings).image.source, "invalid GLSL");
+    const auto loaded = Ftoy::Project::loadProject(importedPath, loadedWarnings);
+    EXPECT_EQ(loaded.image.source, "invalid GLSL");
+    EXPECT_EQ(loaded.metadata.createdDate, "2024-02-29");
     session.getProject().image.source = "dirty current source";
     EXPECT_FALSE(importer.prepare(incoming, warnings));
     EXPECT_EQ(Ftoy::Project::loadProject(importedPath, loadedWarnings).image.source, "dirty current source");
@@ -111,4 +114,15 @@ TEST_F(BrowserImportTest, ConversionAndSilentSaveFailureLeaveCurrentProjectUncha
     EXPECT_EQ(session.getProject().image.source, "dirty current source");
     EXPECT_EQ(session.getPath(), path);
     EXPECT_TRUE(session.isDirty());
+}
+
+TEST_F(BrowserImportTest, ReportsMissingCreationDate)
+{
+    ProjectSession session(FRAGMENTOY_RESOURCES);
+    BrowserImport importer(session);
+    auto warnings = std::vector<std::string> {};
+    ASSERT_TRUE(importer.prepare(R"({"info":{},"renderpass":[
+      {"name":"Image","type":"image","code":"x"}]})", warnings));
+    ASSERT_EQ(warnings.size(), 1);
+    EXPECT_NE(warnings.front().find("info.date"), std::string::npos);
 }

@@ -19,6 +19,18 @@ export async function pageOperation(action, payload) {
         if (importing && window.__fragmentoyAppliedImport === payload.id) return {status: 'success'};
         const project = JSON.parse(JSON.stringify(importing ? payload.project : toy.Save()));
         if (!Array.isArray(project.renderpass)) throw new Error('Invalid editor snapshot');
+        if (!importing && project.info?.date == null && toy.mInfo.date != null) {
+            project.info = {...project.info, date: toy.mInfo.date};
+        }
+        if (!importing && project.info?.date == null) {
+            // The editor serializer can omit metadata that is shown on the shader page.
+            const match = document.body?.innerText.match(/^Created by\s+[^\n]+?\s+in\s+(\d{4}-\d{2}-\d{2})\b/m);
+            if (match) {
+                const timestamp = Date.parse(match[1] + 'T00:00:00Z');
+                if (Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === match[1])
+                    project.info = {...project.info, date: String(timestamp / 1000)};
+            }
+        }
         // The serialized order corresponds to the editor documents. Prefer those
         // documents to GPU/compiled source so syntax errors and edits survive.
         if (!importing && project.renderpass.length === toy.mPass.length) {

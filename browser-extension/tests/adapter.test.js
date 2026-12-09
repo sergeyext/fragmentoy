@@ -11,7 +11,7 @@ const fixture = {ver: '0.1', info: {name: 'Example'}, renderpass: [
 function mockPage() {
     const warnings = [];
     const toy = {mInfo: {}, mEffect: {}, mPass: ['unsaved A', 'invalid GLSL'].map(code => ({mDocs: {getValue: () => code}})), Save: () => fixture};
-    const context = {location: new URL('https://www.shadertoy.com/view/abc123'), window: {gShaderToy: toy}, console: {warn: (...args) => warnings.push(args.join(' '))}, fetch: () => {throw new Error('Unexpected network request');}};
+    const context = {location: new URL('https://www.shadertoy.com/view/abc123'), window: {gShaderToy: toy}, document: {body: {innerText: ''}}, console: {warn: (...args) => warnings.push(args.join(' '))}, fetch: () => {throw new Error('Unexpected network request');}};
     const execute = (action, payload) => runInNewContext('(' + pageOperation.toString() + ')(action, payload)', {...context, action, payload});
     return {context, toy, execute, warnings};
 }
@@ -23,6 +23,26 @@ test('export uses current documents, preserves supported inputs and warns for om
     assert.deepEqual(reply.project.renderpass[1].inputs, [{channel: 0, ctype: 'buffer', id: 1}]);
     assert.equal(fixture.renderpass[1].inputs.length, 2);
     assert.match(warnings[0], /Image.*channel 1/);
+});
+test('export includes the editor creation date when the serializer omits it', async () => {
+    const {toy, execute} = mockPage();
+    toy.mInfo.date = '1709164800';
+    const reply = await execute('export');
+    assert.equal(reply.project.info.date, '1709164800');
+    assert.equal(fixture.info.date, undefined);
+});
+test('export retains the serializer date when it is present', async () => {
+    const {toy, execute} = mockPage();
+    toy.mInfo.date = '1709164800';
+    toy.Save = () => ({...fixture, info: {date: '1709251200'}});
+    const reply = await execute('export');
+    assert.equal(reply.project.info.date, '1709251200');
+});
+test('export reads the creation date shown on the shader page', async () => {
+    const {context, execute} = mockPage();
+    context.document.body.innerText = 'hash voronoi grid\nCreated by yufengjie in 2026-12-08 (CC-BY-NC-SA-4.0)\nViews: 91';
+    const reply = await execute('export');
+    assert.equal(reply.project.info.date, '1796688000');
 });
 test('editor capture preserves bootstrap and method behavior', async () => {
     const ctx = {location: new URL('https://www.shadertoy.com/new'), window: {}, console};
