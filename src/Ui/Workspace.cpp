@@ -107,7 +107,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     auto& projectErrorOpen = frame.actions.projectErrorOpen;
     const auto& projectError = frame.projectError;
     const auto& fullscreen = frame.fullscreen;
-    auto& save = frame.save;
+    const auto& save = frame.save;
     const auto* viewport = ImGui::GetMainViewport();
     assert(viewport != nullptr);
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -137,6 +137,9 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                 save(false);
             if (ImGui::MenuItem("Save As..."))
                 save(true);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Exit"))
+                pendingAction = ProjectAction::Close;
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("MCP"))
