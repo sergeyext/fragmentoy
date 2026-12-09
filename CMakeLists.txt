@@ -8,20 +8,57 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Enable Wayland when its build tools and GLFW development dependencies are
-    # available; keep the GLFW options overridable for intentional builds.
-    find_program(FRAGMENTOY_WAYLAND_SCANNER NAMES wayland-scanner)
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(FRAGMENTOY_WAYLAND_DEPS QUIET
-            wayland-client>=0.2.7 wayland-cursor>=0.2.7 wayland-egl>=0.2.7 xkbcommon>=0.5.0)
+    set(FT_X11 "ON" CACHE STRING "X11 support: ON, OFF, or AUTO")
+    set(FT_WAYLAND "AUTO" CACHE STRING "Wayland support: ON, OFF, or AUTO")
+    set_property(CACHE FT_X11 FT_WAYLAND PROPERTY STRINGS ON OFF AUTO)
+    foreach(backend IN ITEMS X11 WAYLAND)
+        if(NOT FT_${backend} MATCHES "^(ON|OFF|AUTO)$")
+            message(FATAL_ERROR "FT_${backend} must be ON, OFF, or AUTO (got '${FT_${backend}}')")
+        endif()
+    endforeach()
+
+    set(fragmentoy_x11_available OFF)
+    if(NOT FT_X11 STREQUAL "OFF")
+        find_package(X11 QUIET)
+        if(X11_FOUND AND X11_Xrandr_INCLUDE_PATH AND X11_Xinerama_INCLUDE_PATH
+            AND X11_Xkb_INCLUDE_PATH AND X11_Xcursor_INCLUDE_PATH
+            AND X11_Xi_INCLUDE_PATH AND X11_Xshape_INCLUDE_PATH)
+            set(fragmentoy_x11_available ON)
+        endif()
     endif()
-    set(fragmentoy_wayland_default OFF)
-    if(FRAGMENTOY_WAYLAND_SCANNER AND FRAGMENTOY_WAYLAND_DEPS_FOUND)
-        set(fragmentoy_wayland_default ON)
+
+    set(fragmentoy_wayland_available OFF)
+    if(NOT FT_WAYLAND STREQUAL "OFF")
+        find_program(FRAGMENTOY_WAYLAND_SCANNER NAMES wayland-scanner)
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(FRAGMENTOY_WAYLAND_DEPS QUIET
+                wayland-client>=0.2.7 wayland-cursor>=0.2.7 wayland-egl>=0.2.7 xkbcommon>=0.5.0)
+        endif()
+        if(FRAGMENTOY_WAYLAND_SCANNER AND FRAGMENTOY_WAYLAND_DEPS_FOUND)
+            set(fragmentoy_wayland_available ON)
+        endif()
     endif()
-    option(GLFW_BUILD_WAYLAND "Build GLFW Wayland support" ${fragmentoy_wayland_default})
-    option(NFD_WAYLAND "Build native dialog Wayland support" ${GLFW_BUILD_WAYLAND})
+
+    foreach(backend IN ITEMS X11 WAYLAND)
+        string(TOLOWER "${backend}" backend_lower)
+        if(FT_${backend} STREQUAL "ON" AND NOT fragmentoy_${backend_lower}_available)
+            if(backend STREQUAL "X11")
+                message(FATAL_ERROR "FT_X11=ON requires X11 development libraries and headers for X11, RandR, Xinerama, XKB, Xcursor, XInput and Xext")
+            else()
+                message(FATAL_ERROR "FT_WAYLAND=ON requires wayland-scanner and development packages for wayland-client, wayland-cursor, wayland-egl and xkbcommon")
+            endif()
+        endif()
+        set(fragmentoy_${backend_lower}_enabled ${fragmentoy_${backend_lower}_available})
+        message(STATUS "Fragmentoy ${backend} support: ${fragmentoy_${backend_lower}_enabled} (FT_${backend}=${FT_${backend}})")
+    endforeach()
+    if(NOT fragmentoy_x11_enabled AND NOT fragmentoy_wayland_enabled)
+        message(FATAL_ERROR "No Linux window backend enabled; enable FT_X11 or FT_WAYLAND and install its development dependencies")
+    endif()
+    set(GLFW_BUILD_X11 ${fragmentoy_x11_enabled})
+    set(NFD_X11 ${fragmentoy_x11_enabled})
+    set(GLFW_BUILD_WAYLAND ${fragmentoy_wayland_enabled})
+    set(NFD_WAYLAND ${fragmentoy_wayland_enabled})
 endif()
 
 include(CTest)
@@ -58,23 +95,27 @@ set(MINIAUDIO_NO_LIBVORBIS ON CACHE BOOL "" FORCE)
 set(MINIAUDIO_NO_LIBOPUS ON CACHE BOOL "" FORCE)
 add_subdirectory(third_party/glfw EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/glew-cmake EXCLUDE_FROM_ALL)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NFD_WAYLAND)
-    # NFDe expects its nested protocol submodule in its source tree. The staged
-    # XML comes from its pinned wayland-protocols commit 88223018d1b578d0d8869866da66d9608e05f928.
-    set(nfd_staged_source "${CMAKE_CURRENT_BINARY_DIR}/nativefiledialog-source")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wayland/xdg-foreign-unstable-v1.xml"
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/CMakeLists.txt"
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/src/CMakeLists.txt")
-    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/CMakeLists.txt"
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/src"
-        DESTINATION "${nfd_staged_source}")
-    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wayland/xdg-foreign-unstable-v1.xml"
-        DESTINATION "${nfd_staged_source}/3ps/wayland-protocols/unstable/xdg-foreign")
-    add_subdirectory("${nfd_staged_source}" third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
-else()
-    add_subdirectory(third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
-endif()
+block()
+    # NFDe targets an older CMake policy and otherwise ignores normal option values.
+    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NFD_WAYLAND)
+        # NFDe expects its nested protocol submodule in its source tree. The staged
+        # XML comes from its pinned wayland-protocols commit 88223018d1b578d0d8869866da66d9608e05f928.
+        set(nfd_staged_source "${CMAKE_CURRENT_BINARY_DIR}/nativefiledialog-source")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wayland/xdg-foreign-unstable-v1.xml"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/CMakeLists.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/src/CMakeLists.txt")
+        file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/CMakeLists.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/src"
+            DESTINATION "${nfd_staged_source}")
+        file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wayland/xdg-foreign-unstable-v1.xml"
+            DESTINATION "${nfd_staged_source}/3ps/wayland-protocols/unstable/xdg-foreign")
+        add_subdirectory("${nfd_staged_source}" third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
+    else()
+        add_subdirectory(third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
+    endif()
+endblock()
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/miniaudio EXCLUDE_FROM_ALL SYSTEM)
 # Upstream's common options carry the platform link dependencies, but the

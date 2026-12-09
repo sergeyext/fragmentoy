@@ -50,11 +50,11 @@ If you already have a clone, initialize and update its submodules with:
 git submodule update --init --recursive
 ```
 
-On Linux, GLFW builds X11 support by default. Wayland support is also enabled
-when its scanner and development dependencies are available at configuration
-time. To select backends explicitly, set `GLFW_BUILD_X11`, `NFD_X11`,
-`GLFW_BUILD_WAYLAND`, and `NFD_WAYLAND` consistently. These options are cached;
-clear them or use a fresh build directory to re-detect Wayland dependencies.
+On Linux, `FT_X11` and `FT_WAYLAND` select the window backends. Each accepts
+`ON` (require its development dependencies), `OFF`, or `AUTO` (enable when
+available). Defaults are `FT_X11=ON` and `FT_WAYLAND=AUTO`. Both backends can
+be enabled in one build; at least one must be enabled. For example, configure
+with `-DFT_X11=ON -DFT_WAYLAND=OFF` for an X11-only build.
 
 ### Instrumented builds
 
