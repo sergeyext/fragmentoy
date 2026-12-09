@@ -150,9 +150,9 @@ def main():
         root = Path(__file__).resolve().parents[1]
         passes = state["project"]["passes"]
         assert passes["common"]["source"] == ""
-        assert passes["cubeA"]["source"] == (root / "resources/default_project/cube-a.glsl").read_text()
+        assert passes["cubeA"]["source"] == (root / "resources/default_project/cube-a.glsl").read_bytes().decode("utf-8")
         for name in ("bufferA", "bufferB", "bufferC", "bufferD"):
-            assert passes[name]["source"] == (root / "resources/default_project/default_buffer.glsl").read_text()
+            assert passes[name]["source"] == (root / "resources/default_project/default_buffer.glsl").read_bytes().decode("utf-8")
         for name in ("bufferA", "bufferB", "bufferC", "bufferD", "cubeA"):
             assert passes[name]["channels"] == [None] * 4
         channel_schema = tools["control_channel"]["inputSchema"]
@@ -215,7 +215,7 @@ def main():
         assert result["passes"] == ["common", "sound", "image"]
         state = call("get_project")["structuredContent"]["project"]["passes"]["sound"]
         assert state["sourceFile"] == "sound.glsl" and state["channels"] == [None] * 4
-        assert state["source"] == (root / "resources/default_project/sound.glsl").read_text()
+        assert state["source"] == (root / "resources/default_project/sound.glsl").read_bytes().decode("utf-8")
         call("control_channel", {"pass": "sound", "channel": 2, "action": "set",
                                  "source": {"type": "keyboard"}})
         assert call("control_channel", {"pass": "sound", "channel": 2})["structuredContent"]["source"] == {
@@ -235,7 +235,7 @@ def main():
         call("control_passes", {"action": "add", "pass": "volumeA"}, error=True)
         volume = call("get_project")["structuredContent"]["project"]["passes"]["volumeA"]
         assert volume["sourceFile"] == "volume-a.glsl" and volume["channels"] == [None] * 4
-        assert volume["source"] == (root / "resources/default_project/volume-a.glsl").read_text()
+        assert volume["source"] == (root / "resources/default_project/volume-a.glsl").read_bytes().decode("utf-8")
         for name in ("bufferA", "cubeA"):
             call("control_passes", {"action": "add", "pass": name})
         assert call("control_passes")["structuredContent"]["passes"] == [
@@ -373,7 +373,7 @@ def main():
             sources = {"image": code, "common": "float fixtureValue = 1.0;\n",
                        "bufferA": code, "bufferC": code}
             for name, relative in paths.items():
-                (root / relative).write_text(sources[name])
+                (root / relative).write_text(sources[name], encoding="utf-8", newline="\n")
             channels = [None, None, None, None]
             manifest = {"format": "fragmentoy", "version": 3,
                         "metadata": {"title": "Fixture", "author": "Artist", "createdDate": "2026-01-02"},
@@ -436,7 +436,7 @@ def main():
             conflict.write_text("unrelated")
             call("save_project", {"path": str(root / "conflict.json")}, error=True)
             assert conflict.read_text() == "unrelated" and not (root / "conflict.json").exists()
-            assert call("get_project")["structuredContent"]["path"] == str(other)
+            assert Path(call("get_project")["structuredContent"]["path"]) == other
 
             # Disk edits are invisible until reload. Failure retains unsaved state.
             other_source = other_dir / other_manifest["passes"]["image"]["sourceFile"]

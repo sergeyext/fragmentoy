@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -24,7 +25,7 @@ TEST(ProjectOperationsTest, UntitledTemplateFirstSaveAndNewAfterOpen)
         R"({"sourceFile":"image.glsl","channels":[null,null,null,null]}}})");
     const auto shaderContent = std::string("fixture source\n");
     { std::ofstream(manifest) << manifestContent; }
-    { std::ofstream(shader) << shaderContent; }
+    { std::ofstream(shader, std::ios::binary) << shaderContent; }
     Ftoy::App::ProjectSession session(dir / "resources");
     EXPECT_EQ(session.getProject().image.source, shaderContent);
     EXPECT_TRUE(session.getPath().empty());
@@ -53,6 +54,9 @@ TEST(ProjectOperationsTest, UntitledTemplateFirstSaveAndNewAfterOpen)
     EXPECT_TRUE(session.getPath().empty());
     EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
     EXPECT_FALSE(session.isDirty());
+    savedShader.close();
+    templateManifest.close();
+    templateShader.close();
     fs::remove_all(dir);
 }
 
@@ -62,9 +66,9 @@ TEST(ProjectOperationsTest, DefaultBufferSourceIsLoadedFromResource)
     fs::remove_all(dir);
     fs::create_directories(dir / "default_project");
     EXPECT_THROW(Ftoy::App::loadDefaultBufferSource(dir), std::runtime_error);
-    { std::ofstream(dir / "default_project" / "default_buffer.glsl") << "first source\n"; }
+    { std::ofstream(dir / "default_project" / "default_buffer.glsl", std::ios::binary) << "first source\n"; }
     EXPECT_EQ(Ftoy::App::loadDefaultBufferSource(dir), "first source\n");
-    { std::ofstream(dir / "default_project" / "default_buffer.glsl") << "changed source\n"; }
+    { std::ofstream(dir / "default_project" / "default_buffer.glsl", std::ios::binary) << "changed source\n"; }
     EXPECT_EQ(Ftoy::App::loadDefaultBufferSource(dir), "changed source\n");
     fs::remove_all(dir);
 }
@@ -337,6 +341,7 @@ TEST(ProjectOperationsTest, SaveAsCollisionIsRejectedBeforeWriting)
     EXPECT_FALSE(fs::exists(dir / "copy.json"));
     std::ifstream file(dir / "copy.json.sources" / "image.glsl");
     EXPECT_EQ(std::string(std::istreambuf_iterator<char>(file), {}), "unrelated");
+    file.close();
     fs::remove_all(dir);
 }
 
@@ -353,6 +358,7 @@ TEST(ProjectOperationsTest, SaveAsRejectsExistingSoundSource)
     EXPECT_FALSE(fs::exists(dir / "copy.json"));
     std::ifstream file(dir / "copy.json.sources" / "sound.glsl");
     EXPECT_EQ(std::string(std::istreambuf_iterator<char>(file), {}), "unrelated");
+    file.close();
     fs::remove_all(dir);
 }
 
@@ -957,7 +963,9 @@ TEST(ProjectOperationsTest, GeneratedVolumeOperationsClearReferencesAndRetainSam
 TEST(ProjectOperationsTest, GeneratedVolumeDefaultAndGenerationArePreserved)
 {
     const auto source = Ftoy::App::loadDefaultVolumeSource(FRAGMENTOY_RESOURCES);
-    EXPECT_EQ(source, "void mainVolume(out vec4 fragColor, in vec3 fragCoord)\n{\n"
+    auto normalizedSource = source;
+    std::erase(normalizedSource, '\r');
+    EXPECT_EQ(normalizedSource, "void mainVolume(out vec4 fragColor, in vec3 fragCoord)\n{\n"
                       "    fragColor = vec4(0.5, 0.0, 0.0, 0.0);\n}\n");
     auto session = Ftoy::App::ProjectSession(FRAGMENTOY_RESOURCES);
     EXPECT_FALSE(session.getProject().volumeA);
