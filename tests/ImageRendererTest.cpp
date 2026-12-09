@@ -321,6 +321,59 @@ TEST_F(ImageRendererTest, CaptureReadsLatestPingPongSideWithoutAdvancing)
     EXPECT_NEAR(image.pixels[0], 153, 1);
 }
 
+TEST_F(ImageRendererTest, ChannelSamplersUseHighPrecision)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, p); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    ASSERT_NE(program, 0);
+    std::array<GLuint, 2> shaders {};
+    GLsizei count = 0;
+    glGetAttachedShaders(static_cast<GLuint>(program), shaders.size(), &count, shaders.data());
+    bool found = false;
+    for (GLsizei i = 0; i < count; ++i)
+    {
+        GLint type = 0;
+        glGetShaderiv(shaders[i], GL_SHADER_TYPE, &type);
+        if (type != GL_FRAGMENT_SHADER)
+            continue;
+        GLint length = 0;
+        glGetShaderiv(shaders[i], GL_SHADER_SOURCE_LENGTH, &length);
+        std::string source(static_cast<std::size_t>(length), '\0');
+        glGetShaderSource(shaders[i], length, nullptr, source.data());
+        EXPECT_NE(source.find("precision highp sampler2D;"), std::string::npos);
+        EXPECT_NE(source.find("precision highp samplerCube;"), std::string::npos);
+        EXPECT_NE(source.find("precision highp sampler3D;"), std::string::npos);
+        found = true;
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST_F(ImageRendererTest, BufferSamplingPreservesSignedAndHdrValues)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.buffers[0].emplace();
+    project.buffers[0]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(-0.5, 2.0, 0.50390625, 1.0); }";
+    project.image.channels[0].buffer = 0;
+    project.image.source = R"(void mainImage(out vec4 c, in vec2 p) {
+        vec4 v = texelFetch(iChannel0, ivec2(0), 0);
+        c = vec4((v.r + 1.0) / 4.0, v.g / 4.0, fract(v.b * 32.0), 1.0);
+    })";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    const auto result = pixel(renderer);
+    EXPECT_NEAR(result[0], 32, 1);
+    EXPECT_NEAR(result[1], 128, 1);
+    EXPECT_NEAR(result[2], 32, 1);
+    EXPECT_EQ(result[3], 255);
+}
+
 TEST_F(ImageRendererTest, FeedbackOrderResetResizeAndPause)
 {
     ImageRenderer renderer;

@@ -304,7 +304,8 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
             glDeleteShader(id);
         }
     } vertex{shader(GL_VERTEX_SHADER,
-                    "#version 300 es\nvoid main(){ vec2 p=vec2((gl_VertexID << 1) & "
+                    "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+                    "void main(){ vec2 p=vec2((gl_VertexID << 1) & "
                     "2, gl_VertexID & 2); gl_Position=vec4(p*2.0-1.0,0,1); }",
                     error)};
     if (!vertex.id)
@@ -502,7 +503,8 @@ bool ImageRenderer::compilePass(
         }
     }
     std::string frag = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
-                       "precision highp sampler3D;\nuniform "
+                       "precision highp sampler2D;\nprecision highp sampler3D;\n"
+                       "precision highp samplerCube;\nuniform "
                        "vec3 iResolution; uniform float iTime, iTimeDelta, iFrameRate, "
                        "iSampleRate; uniform int iFrame; uniform vec4 iMouse, iDate; uniform "
                        "float iChannelTime[4]; uniform vec3 iChannelResolution[4];\n";
