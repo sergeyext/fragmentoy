@@ -7,6 +7,23 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Enable Wayland when its build tools and GLFW development dependencies are
+    # available; keep the GLFW options overridable for intentional builds.
+    find_program(FRAGMENTOY_WAYLAND_SCANNER NAMES wayland-scanner)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(FRAGMENTOY_WAYLAND_DEPS QUIET
+            wayland-client>=0.2.7 wayland-cursor>=0.2.7 wayland-egl>=0.2.7 xkbcommon>=0.5.0)
+    endif()
+    set(fragmentoy_wayland_default OFF)
+    if(FRAGMENTOY_WAYLAND_SCANNER AND FRAGMENTOY_WAYLAND_DEPS_FOUND)
+        set(fragmentoy_wayland_default ON)
+    endif()
+    option(GLFW_BUILD_WAYLAND "Build GLFW Wayland support" ${fragmentoy_wayland_default})
+    option(NFD_WAYLAND "Build native dialog Wayland support" ${GLFW_BUILD_WAYLAND})
+endif()
+
 include(CTest)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static libraries" FORCE)
 set(GLFW_LIBRARY_TYPE STATIC CACHE STRING "Build GLFW as a static library" FORCE)
@@ -41,7 +58,23 @@ set(MINIAUDIO_NO_LIBVORBIS ON CACHE BOOL "" FORCE)
 set(MINIAUDIO_NO_LIBOPUS ON CACHE BOOL "" FORCE)
 add_subdirectory(third_party/glfw EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/glew-cmake EXCLUDE_FROM_ALL)
-add_subdirectory(third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NFD_WAYLAND)
+    # NFDe expects its nested protocol submodule in its source tree. The staged
+    # XML comes from its pinned wayland-protocols commit 88223018d1b578d0d8869866da66d9608e05f928.
+    set(nfd_staged_source "${CMAKE_CURRENT_BINARY_DIR}/nativefiledialog-source")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wayland/xdg-foreign-unstable-v1.xml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/CMakeLists.txt"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/src/CMakeLists.txt")
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/CMakeLists.txt"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nativefiledialog-extended/src"
+        DESTINATION "${nfd_staged_source}")
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wayland/xdg-foreign-unstable-v1.xml"
+        DESTINATION "${nfd_staged_source}/3ps/wayland-protocols/unstable/xdg-foreign")
+    add_subdirectory("${nfd_staged_source}" third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
+else()
+    add_subdirectory(third_party/nativefiledialog-extended EXCLUDE_FROM_ALL)
+endif()
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/miniaudio EXCLUDE_FROM_ALL SYSTEM)
 # Upstream's common options carry the platform link dependencies, but the

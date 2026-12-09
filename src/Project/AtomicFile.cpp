@@ -10,6 +10,7 @@
 #endif
 #include <windows.h>
 #else
+#include <cstring>
 #include <unistd.h>
 #endif
 

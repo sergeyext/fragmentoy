@@ -50,6 +50,12 @@ If you already have a clone, initialize and update its submodules with:
 git submodule update --init --recursive
 ```
 
+On Linux, GLFW builds X11 support by default. Wayland support is also enabled
+when its scanner and development dependencies are available at configuration
+time. To select backends explicitly, set `GLFW_BUILD_X11`, `NFD_X11`,
+`GLFW_BUILD_WAYLAND`, and `NFD_WAYLAND` consistently. These options are cached;
+clear them or use a fresh build directory to re-detect Wayland dependencies.
+
 ### Instrumented builds
 
 Developers using GCC or Clang can enable AddressSanitizer (ASan) and UndefinedBehaviorSanitizer (UBSan) with the `SANITIZE` CMake option:
