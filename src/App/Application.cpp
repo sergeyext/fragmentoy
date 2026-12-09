@@ -14,6 +14,7 @@
 #include "ApplicationSettings.hpp"
 #include "GitGutter.hpp"
 #include "McpRuntime.hpp"
+#include "BrowserBridge/Server.hpp"
 #include "Playback.hpp"
 #include "ProjectOperations.hpp"
 #include "ProjectSession.hpp"
@@ -294,6 +295,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     double saveFlashUntil = 0;
     bool toggleFullscreen = false;
     std::optional<bool> mcpEnabledRequest;
+    std::optional<bool> browserBridgeEnabledRequest;
 
     std::filesystem::path settingsPath;
     try
@@ -312,6 +314,9 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         actions.showError = true;
         actions.projectErrorOpen = true;
     }
+
+    BrowserBridge::Server browserBridge;
+    (void)browserBridge.start();
 
     McpRuntime mcpRuntime(mcpPort, mcpToken, settingsStorage.getSettings().appImageEnabled);
     if (mcpEnabled)
@@ -446,6 +451,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .focused = true,
         .mcpStatus = Ui::McpStatus::Disabled,
         .mcpPort = mcpPort,
+        .browserBridgeEnabled = false,
         .appImageEnabled = settingsStorage.getSettings().appImageEnabled,
         .paused = playback.getPaused(),
         .muted = lifecycle.getMuted(),
@@ -457,6 +463,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .toggleFullscreen = toggleFullscreen,
         .save = save,
         .setMcpEnabled = [&](const bool enabled) { mcpEnabledRequest = enabled; },
+        .setBrowserBridgeEnabled = [&](const bool enabled) { browserBridgeEnabledRequest = enabled; },
         .setAppImageEnabled = setAppImageEnabled,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
@@ -535,6 +542,9 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 reportProjectError(error);
             }
         }
+        frame.browserBridgeEnabled = browserBridge.isRunning();
+        if (const auto request = browserBridge.takeRequest())
+            browserBridge.respond(request->token, "error", "Project import is not available yet");
         mcpRuntime.update();
         if (auto* dispatcher = mcpRuntime.getDispatcher(); dispatcher != nullptr)
         dispatcher->drain([&](const Mcp::Command& command) -> Mcp::DispatchResult
@@ -682,6 +692,12 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 return result;
             });
         });
+        if (browserBridgeEnabledRequest.has_value())
+        {
+            if (*browserBridgeEnabledRequest) (void)browserBridge.start();
+            else browserBridge.stop();
+            browserBridgeEnabledRequest.reset();
+        }
         if (mcpEnabledRequest.has_value())
         {
             if (*mcpEnabledRequest)

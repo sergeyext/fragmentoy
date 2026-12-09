@@ -237,6 +237,12 @@ add_library(fragmentoy_project STATIC
 target_include_directories(fragmentoy_project PUBLIC src)
 target_link_libraries(fragmentoy_project PRIVATE nlohmann_json::nlohmann_json)
 
+add_library(fragmentoy_browser_bridge STATIC src/BrowserBridge/Server.cpp src/BrowserBridge/Server.hpp)
+target_include_directories(fragmentoy_browser_bridge PUBLIC src PRIVATE third_party/cxxmcp/third_party/httplib)
+find_package(Threads REQUIRED)
+target_link_libraries(fragmentoy_browser_bridge PRIVATE nlohmann_json::nlohmann_json Threads::Threads
+    $<$<PLATFORM_ID:Windows>:ws2_32>)
+
 add_library(fragmentoy_git STATIC src/Git/GitRepository.cpp src/Git/GitRepository.hpp src/Git/LineDiff.cpp src/Git/LineDiff.hpp)
 target_include_directories(fragmentoy_git PUBLIC src)
 target_link_libraries(fragmentoy_git PRIVATE libgit2package)
@@ -268,7 +274,7 @@ add_library(fragmentoy_application STATIC
     src/Ui/Workspace.cpp
     ${fragmentoy_render_sources})
 target_compile_definitions(fragmentoy_application PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
-target_link_libraries(fragmentoy_application PUBLIC fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
+target_link_libraries(fragmentoy_application PUBLIC fragmentoy_browser_bridge fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
 target_link_libraries(fragmentoy_application PRIVATE miniaudio)
 if(WIN32)
     target_compile_definitions(fragmentoy_application PRIVATE NOMINMAX)
@@ -309,6 +315,12 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_browser_bridge_tests tests/BrowserBridgeTest.cpp)
+    target_include_directories(fragmentoy_browser_bridge_tests PRIVATE third_party/cxxmcp/third_party/httplib)
+    target_link_libraries(fragmentoy_browser_bridge_tests PRIVATE fragmentoy_browser_bridge GTest::gtest_main nlohmann_json::nlohmann_json)
+    add_test(NAME fragmentoy_browser_bridge_tests COMMAND fragmentoy_browser_bridge_tests)
+    set_tests_properties(fragmentoy_browser_bridge_tests PROPERTIES TIMEOUT 15)
+
     add_executable(fragmentoy_audio_tests src/Audio/AudioOutput.cpp tests/AudioOutputTest.cpp)
     target_include_directories(fragmentoy_audio_tests PRIVATE src)
     target_link_libraries(fragmentoy_audio_tests PRIVATE miniaudio GTest::gtest_main)
@@ -338,7 +350,7 @@ if(BUILD_TESTING)
 
     add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp tests/McpRuntimeTest.cpp src/App/McpRuntime.cpp src/Mcp/OptionalTool.cpp src/Mcp/Service.cpp src/Mcp/Dispatcher.cpp src/Mcp/BufferImage.cpp)
     target_include_directories(fragmentoy_mcp_tests PRIVATE src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cxxmcp/third_party/httplib")
-    target_link_libraries(fragmentoy_mcp_tests PRIVATE stb cxxmcp::server GTest::gtest_main)
+    target_link_libraries(fragmentoy_mcp_tests PRIVATE fragmentoy_browser_bridge stb cxxmcp::server GTest::gtest_main)
     add_test(NAME fragmentoy_mcp_tests COMMAND fragmentoy_mcp_tests)
     set_tests_properties(fragmentoy_mcp_tests PROPERTIES TIMEOUT 15)
 

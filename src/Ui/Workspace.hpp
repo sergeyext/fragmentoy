@@ -66,6 +66,7 @@ struct WorkspaceFrame
     bool focused;
     McpStatus mcpStatus;
     int mcpPort;
+    bool browserBridgeEnabled;
     const bool& appImageEnabled;
     const bool& paused;
     bool muted;
@@ -77,6 +78,7 @@ struct WorkspaceFrame
     bool& toggleFullscreen;
     std::function<bool(bool)> save;
     std::function<void(bool)> setMcpEnabled;
+    std::function<void(bool)> setBrowserBridgeEnabled;
     std::function<void(bool)> setAppImageEnabled;
     std::function<unsigned(App::PreviewInput)> renderPreview;
     std::function<unsigned(const Project::ProjectChannel&)> channelPreview;

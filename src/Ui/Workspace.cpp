@@ -142,6 +142,12 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                 pendingAction = ProjectAction::Close;
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("Browser Bridge"))
+        {
+            if (ImGui::MenuItem("Enable Browser Bridge", nullptr, frame.browserBridgeEnabled))
+                frame.setBrowserBridgeEnabled(!frame.browserBridgeEnabled);
+            ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu("MCP"))
         {
             const auto enabled = frame.mcpStatus == McpStatus::Enabled;

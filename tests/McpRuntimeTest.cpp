@@ -13,6 +13,7 @@
 #include <httplib.h>
 
 #include "App/McpRuntime.hpp"
+#include "BrowserBridge/Server.hpp"
 
 
 using namespace std::chrono_literals;
@@ -331,4 +332,36 @@ TEST(McpRuntimeTest, ActiveEventStreamClosesOnStopAndPortCanBeReused)
     ASSERT_TRUE(waitFor([&] { return !initialize(port).empty(); }));
     if (stream.wait_for(0s) == std::future_status::ready)
         stream.get();
+}
+
+TEST(McpRuntimeTest, BrowserBridgeLifecycleIsIndependent)
+{
+    httplib::Server reserve;
+    const auto port = reserve.bind_to_any_port("127.0.0.1");
+    ASSERT_GT(port, 0);
+    std::thread reservedListener([&] { reserve.listen_after_bind(); });
+    reserve.wait_until_ready();
+    reserve.stop();
+    reservedListener.join();
+
+    Ftoy::App::McpRuntime runtime(port, "test-token", false);
+    Ftoy::BrowserBridge::Server bridge(18766);
+    ASSERT_TRUE(bridge.start());
+    runtime.start();
+    ASSERT_TRUE(waitFor([&] { return !initialize(port).empty(); }));
+    bridge.stop();
+    ASSERT_TRUE(waitFor([&] { return !initialize(port).empty(); }));
+    ASSERT_TRUE(bridge.start());
+    runtime.stop();
+    httplib::ws::WebSocketClient client("ws://127.0.0.1:18766/",
+        {{"Origin", "moz-extension://12345678-1234-1234-1234-123456789abc"}});
+    ASSERT_TRUE(client.connect());
+    ASSERT_TRUE(client.send(R"({"version":1,"id":"1","method":"import_project"})"));
+    std::string reply;
+    ASSERT_EQ(client.read(reply), httplib::ws::Text);
+    const auto request = bridge.takeRequest();
+    ASSERT_TRUE(request);
+    bridge.respond(request->token, "error");
+    ASSERT_EQ(client.read(reply), httplib::ws::Text);
+    bridge.stop();
 }
