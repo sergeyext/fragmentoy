@@ -1,0 +1,420 @@
+# Static ESSL front end and GLSL/ESSL output backends, based on ANGLE's
+# src/compiler.gni and BUILD.gn. ANGLE_IR and non-GL backends are disabled.
+find_package(Threads REQUIRED)
+add_library(angle_translator STATIC
+    # angle_preprocessor_sources
+    src/compiler/preprocessor/DiagnosticsBase.cpp
+    src/compiler/preprocessor/DirectiveHandlerBase.cpp
+    src/compiler/preprocessor/DirectiveParser.cpp
+    src/compiler/preprocessor/Input.cpp
+    src/compiler/preprocessor/Lexer.cpp
+    src/compiler/preprocessor/Macro.cpp
+    src/compiler/preprocessor/MacroExpander.cpp
+    src/compiler/preprocessor/Preprocessor.cpp
+    src/compiler/preprocessor/Token.cpp
+    src/compiler/preprocessor/preprocessor_lex_autogen.cpp
+    src/compiler/preprocessor/preprocessor_tab_autogen.cpp
+    # angle_translator_sources
+    src/compiler/translator/BaseTypes.cpp
+    src/compiler/translator/BuiltInFunctionEmulator.cpp
+    src/compiler/translator/CallDAG.cpp
+    src/compiler/translator/CodeGen.cpp
+    src/compiler/translator/CollectVariables.cpp
+    src/compiler/translator/Compiler.cpp
+    src/compiler/translator/ConstantUnion.cpp
+    src/compiler/translator/Declarator.cpp
+    src/compiler/translator/Diagnostics.cpp
+    src/compiler/translator/DirectiveHandler.cpp
+    src/compiler/translator/ExtensionBehavior.cpp
+    src/compiler/translator/FlagStd140Structs.cpp
+    src/compiler/translator/FunctionLookup.cpp
+    src/compiler/translator/HashNames.cpp
+    src/compiler/translator/ImmutableStringBuilder.cpp
+    src/compiler/translator/InfoSink.cpp
+    src/compiler/translator/Initialize.cpp
+    src/compiler/translator/IntermNode.cpp
+    src/compiler/translator/IntermRebuild.cpp
+    src/compiler/translator/IsASTDepthBelowLimit.cpp
+    src/compiler/translator/Name.cpp
+    src/compiler/translator/Operator.cpp
+    src/compiler/translator/OutputTree.cpp
+    src/compiler/translator/ParseContext.cpp
+    src/compiler/translator/PoolAlloc.cpp
+    src/compiler/translator/QualifierTypes.cpp
+    src/compiler/translator/ShaderLang.cpp
+    src/compiler/translator/ShaderVars.cpp
+    src/compiler/translator/SizeClipCullDistance.cpp
+    src/compiler/translator/Symbol.cpp
+    src/compiler/translator/SymbolTable.cpp
+    src/compiler/translator/SymbolUniqueId.cpp
+    src/compiler/translator/Types.cpp
+    src/compiler/translator/ValidateAST.cpp
+    src/compiler/translator/ValidateGlobalInitializer.cpp
+    src/compiler/translator/ValidateVaryingLocations.cpp
+    src/compiler/translator/VariablePacker.cpp
+    src/compiler/translator/blocklayout.cpp
+    src/compiler/translator/glslang_lex_autogen.cpp
+    src/compiler/translator/glslang_tab_autogen.cpp
+    src/compiler/translator/tree_ops/AddDefaultReturnStatements.cpp
+    src/compiler/translator/tree_ops/ClampFragDepth.cpp
+    src/compiler/translator/tree_ops/ClampIndirectIndices.cpp
+    src/compiler/translator/tree_ops/ClampPointSize.cpp
+    src/compiler/translator/tree_ops/DeclareAndInitBuiltinsForInstancedMultiview.cpp
+    src/compiler/translator/tree_ops/DeclarePerVertexBlocks.cpp
+    src/compiler/translator/tree_ops/DeferGlobalInitializers.cpp
+    src/compiler/translator/tree_ops/EmulateGLFragColorBroadcast.cpp
+    src/compiler/translator/tree_ops/EmulateMultiDrawShaderBuiltins.cpp
+    src/compiler/translator/tree_ops/EnsureLoopForwardProgress.cpp
+    src/compiler/translator/tree_ops/ExpandFragmentOutputsToVec4.cpp
+    src/compiler/translator/tree_ops/FoldConstantSwitch.cpp
+    src/compiler/translator/tree_ops/FoldExpressions.cpp
+    src/compiler/translator/tree_ops/GatherDefaultUniforms.cpp
+    src/compiler/translator/tree_ops/InitializeVariables.cpp
+    src/compiler/translator/tree_ops/MonomorphizeUnsupportedFunctions.cpp
+    src/compiler/translator/tree_ops/PreTransformTextureCubeGradDerivatives.cpp
+    src/compiler/translator/tree_ops/PruneEmptyCases.cpp
+    src/compiler/translator/tree_ops/PruneNoOps.cpp
+    src/compiler/translator/tree_ops/RecordConstantPrecision.cpp
+    src/compiler/translator/tree_ops/ReduceInterfaceBlocks.cpp
+    src/compiler/translator/tree_ops/RemoveArrayLengthMethod.cpp
+    src/compiler/translator/tree_ops/RemoveAtomicCounterBuiltins.cpp
+    src/compiler/translator/tree_ops/RemoveDynamicIndexing.cpp
+    src/compiler/translator/tree_ops/RemoveInactiveInterfaceVariables.cpp
+    src/compiler/translator/tree_ops/RemoveInvariantDeclaration.cpp
+    src/compiler/translator/tree_ops/RemoveUnreferencedVariables.cpp
+    src/compiler/translator/tree_ops/RemoveUnusedFramebufferFetch.cpp
+    src/compiler/translator/tree_ops/RewriteArrayOfArrayOfOpaqueUniforms.cpp
+    src/compiler/translator/tree_ops/RewriteAtomicCounters.cpp
+    src/compiler/translator/tree_ops/RewriteDfdy.cpp
+    src/compiler/translator/tree_ops/RewritePixelLocalStorage.cpp
+    src/compiler/translator/tree_ops/RewriteStructSamplers.cpp
+    src/compiler/translator/tree_ops/RewriteTexelFetchOffset.cpp
+    src/compiler/translator/tree_ops/ScalarizeVecAndMatConstructorArgs.cpp
+    src/compiler/translator/tree_ops/SeparateDeclarations.cpp
+    src/compiler/translator/tree_ops/SimplifyLoopConditions.cpp
+    src/compiler/translator/tree_ops/SplitSequenceOperator.cpp
+    src/compiler/translator/tree_ops/UseGeneratedNamesForAnonymousStructs.cpp
+    src/compiler/translator/tree_util/DriverUniform.cpp
+    src/compiler/translator/tree_util/FindFunction.cpp
+    src/compiler/translator/tree_util/FindMain.cpp
+    src/compiler/translator/tree_util/FindPreciseNodes.cpp
+    src/compiler/translator/tree_util/FindSymbolNode.cpp
+    src/compiler/translator/tree_util/IntermNodePatternMatcher.cpp
+    src/compiler/translator/tree_util/IntermNode_util.cpp
+    src/compiler/translator/tree_util/IntermTraverse.cpp
+    src/compiler/translator/tree_util/ReplaceArrayOfMatrixVarying.cpp
+    src/compiler/translator/tree_util/ReplaceClipCullDistanceVariable.cpp
+    src/compiler/translator/tree_util/ReplaceShadowingVariables.cpp
+    src/compiler/translator/tree_util/ReplaceVariable.cpp
+    src/compiler/translator/tree_util/RewriteSampleMaskVariable.cpp
+    src/compiler/translator/tree_util/RunAtTheBeginningOfShader.cpp
+    src/compiler/translator/tree_util/RunAtTheEndOfShader.cpp
+    src/compiler/translator/util.cpp
+    # angle_translator_essl_symbol_table_sources
+    src/compiler/translator/ImmutableString_autogen.cpp
+    src/compiler/translator/SymbolTable_autogen.cpp
+    # angle_translator_glsl_base_sources
+    src/compiler/translator/glsl/OutputGLSLBase.cpp
+    # angle_translator_glsl_and_vulkan_base_sources
+    src/compiler/translator/glsl/OutputGLSL.cpp
+    # angle_translator_essl_sources
+    src/compiler/translator/glsl/OutputESSL.cpp
+    src/compiler/translator/glsl/TranslatorESSL.cpp
+    # angle_translator_glsl_sources
+    src/compiler/translator/glsl/BuiltInFunctionEmulatorGLSL.cpp
+    src/compiler/translator/glsl/ExtensionGLSL.cpp
+    src/compiler/translator/glsl/TranslatorGLSL.cpp
+    src/compiler/translator/glsl/VersionGLSL.cpp
+    src/compiler/translator/tree_ops/glsl/EmitWhileAsForWithLatch.cpp
+    src/compiler/translator/tree_ops/glsl/RewriteRepeatedAssignToSwizzled.cpp
+    src/compiler/translator/tree_ops/glsl/UseInterfaceBlockFields.cpp
+    src/compiler/translator/tree_ops/glsl/WrapStructConstructors.cpp
+    # Upstream common and shader-state sources
+    src/common/Float16ToFloat32.cpp
+    src/common/MemoryBuffer.cpp
+    src/common/PackedEGLEnums_autogen.cpp
+    src/common/PackedEnums.cpp
+    src/common/PackedGLEnums_autogen.cpp
+    src/common/PoolAlloc.cpp
+    src/common/SimpleMutex.cpp
+    src/common/WorkerThread.cpp
+    src/common/aligned_memory.cpp
+    src/common/android_util.cpp
+    src/common/angleutils.cpp
+    src/common/base/anglebase/sha1.cc
+    src/common/base/anglebase/trace_event/trace_categories.cc
+    src/common/debug.cpp
+    src/common/entry_points_enum_autogen.cpp
+    src/common/event_tracer.cpp
+    src/common/mathutil.cpp
+    src/common/matrix_utils.cpp
+    src/common/platform_helpers.cpp
+    src/common/string_utils.cpp
+    src/common/system_utils.cpp
+    src/common/tls.cpp
+    src/common/uniform_type_info_autogen.cpp
+    src/common/utilities.cpp
+    src/common/CompiledShaderState.cpp
+    src/common/backtrace_utils_noop.cpp
+    src/common/angle_version_info.cpp
+    src/common/third_party/xxhash/src/xxhash.c
+)
+
+if(WIN32)
+    target_sources(angle_translator PRIVATE
+        src/common/system_utils_win.cpp
+        src/common/system_utils_win32.cpp)
+    target_link_libraries(angle_translator PRIVATE synchronization psapi)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(angle_translator PRIVATE
+        src/common/system_utils_linux.cpp
+        src/common/system_utils_posix.cpp
+        src/common/linux/window_system.cpp)
+    target_link_libraries(angle_translator PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
+target_link_libraries(angle_translator PRIVATE Threads::Threads)
+target_compile_definitions(angle_translator PRIVATE ANGLE_ENABLE_ESSL ANGLE_ENABLE_GLSL)
+target_include_directories(angle_translator
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/common/base"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/common/third_party/xxhash/src"
+            "${CMAKE_CURRENT_BINARY_DIR}")
+
+# The source archive has no Git metadata or GN-generated version headers.
+# Fingerprint the selected source files for the shader-program cache version.
+get_target_property(angle_translator_sources angle_translator SOURCES)
+set(angle_version_inputs ${angle_translator_sources}
+    include/EGL/egl.h
+    include/EGL/eglext.h
+    include/EGL/eglext_angle.h
+    include/EGL/eglplatform.h
+    include/GLES/gl.h
+    include/GLES/glext.h
+    include/GLES/glplatform.h
+    include/GLES2/gl2.h
+    include/GLES2/gl2ext.h
+    include/GLES2/gl2ext_angle.h
+    include/GLES2/gl2platform.h
+    include/GLES3/gl3.h
+    include/GLES3/gl31.h
+    include/GLES3/gl32.h
+    include/GLES3/gl3platform.h
+    include/GLSLANG/ShaderLang.h
+    include/GLSLANG/ShaderVars.h
+    include/KHR/khrplatform.h
+    include/angle_gl.h
+    include/platform/PlatformMethods.h
+    include/platform/autogen/FeaturesGL_autogen.h
+    include/platform/autogen/FeaturesMtl_autogen.h
+    include/platform/autogen/FrontendFeatures_autogen.h
+    src/common/BinaryStream.h
+    src/common/CompiledShaderState.h
+    src/common/FastVector.h
+    src/common/MemoryBuffer.h
+    src/common/Optional.h
+    src/common/PackedEGLEnums_autogen.h
+    src/common/PackedEnums.h
+    src/common/PackedGLEnums_autogen.h
+    src/common/PoolAlloc.h
+    src/common/SimpleMutex.h
+    src/common/WorkerThread.h
+    src/common/aligned_memory.h
+    src/common/android_util.h
+    src/common/angle_version.h
+    src/common/angle_version_info.h
+    src/common/angleutils.h
+    src/common/apple/ObjCPtr.h
+    src/common/apple/SoftLinking.h
+    src/common/apple/apple_platform.h
+    src/common/apple_platform_utils.h
+    src/common/backtrace_utils.h
+    src/common/base/anglebase/base_export.h
+    src/common/base/anglebase/logging.h
+    src/common/base/anglebase/no_destructor.h
+    src/common/base/anglebase/numerics/checked_math.h
+    src/common/base/anglebase/numerics/checked_math_impl.h
+    src/common/base/anglebase/numerics/clamped_math.h
+    src/common/base/anglebase/numerics/clamped_math_impl.h
+    src/common/base/anglebase/numerics/safe_conversions.h
+    src/common/base/anglebase/numerics/safe_conversions_arm_impl.h
+    src/common/base/anglebase/numerics/safe_conversions_impl.h
+    src/common/base/anglebase/numerics/safe_math.h
+    src/common/base/anglebase/numerics/safe_math_arm_impl.h
+    src/common/base/anglebase/numerics/safe_math_clang_gcc_impl.h
+    src/common/base/anglebase/numerics/safe_math_shared_impl.h
+    src/common/base/anglebase/sha1.h
+    src/common/base/anglebase/sys_byteorder.h
+    src/common/base/anglebase/trace_event/trace_categories.h
+    src/common/bitset_utils.h
+    src/common/debug.h
+    src/common/entry_points_enum_autogen.h
+    src/common/event_tracer.h
+    src/common/gl/cgl/FunctionsCGL.h
+    src/common/hash_containers.h
+    src/common/hash_utils.h
+    src/common/linux/window_system.h
+    src/common/log_utils.h
+    src/common/mathutil.h
+    src/common/matrix_utils.h
+    src/common/platform.h
+    src/common/platform_helpers.h
+    src/common/span.h
+    src/common/span_util.h
+    src/common/string_utils.h
+    src/common/system_utils.h
+    src/common/third_party/xxhash/src/xxhash.h
+    src/common/tls.h
+    src/common/unsafe_buffers.h
+    src/common/utilities.h
+    src/common/vector_utils.h
+    src/compiler/preprocessor/DiagnosticsBase.h
+    src/compiler/preprocessor/DirectiveHandlerBase.h
+    src/compiler/preprocessor/DirectiveParser.h
+    src/compiler/preprocessor/ExpressionParser.h
+    src/compiler/preprocessor/Input.h
+    src/compiler/preprocessor/Lexer.h
+    src/compiler/preprocessor/Macro.h
+    src/compiler/preprocessor/MacroExpander.h
+    src/compiler/preprocessor/Preprocessor.h
+    src/compiler/preprocessor/SourceLocation.h
+    src/compiler/preprocessor/Token.h
+    src/compiler/preprocessor/Tokenizer.h
+    src/compiler/preprocessor/numeric_lex.h
+    src/compiler/translator/AsNode.h
+    src/compiler/translator/BaseTypes.h
+    src/compiler/translator/BuiltInFunctionEmulator.h
+    src/compiler/translator/CallDAG.h
+    src/compiler/translator/CollectVariables.h
+    src/compiler/translator/Common.h
+    src/compiler/translator/Compiler.h
+    src/compiler/translator/ConstantUnion.h
+    src/compiler/translator/Declarator.h
+    src/compiler/translator/Diagnostics.h
+    src/compiler/translator/DirectiveHandler.h
+    src/compiler/translator/ExtensionBehavior.h
+    src/compiler/translator/FlagStd140Structs.h
+    src/compiler/translator/FunctionLookup.h
+    src/compiler/translator/HashNames.h
+    src/compiler/translator/ImmutableString.h
+    src/compiler/translator/ImmutableStringBuilder.h
+    src/compiler/translator/InfoSink.h
+    src/compiler/translator/Initialize.h
+    src/compiler/translator/InitializeGlobals.h
+    src/compiler/translator/IntermNode.h
+    src/compiler/translator/IntermRebuild.h
+    src/compiler/translator/IsASTDepthBelowLimit.h
+    src/compiler/translator/Name.h
+    src/compiler/translator/NodeType.h
+    src/compiler/translator/Operator_autogen.h
+    src/compiler/translator/OutputTree.h
+    src/compiler/translator/ParseContext.h
+    src/compiler/translator/PoolAlloc.h
+    src/compiler/translator/Pragma.h
+    src/compiler/translator/QualifierTypes.h
+    src/compiler/translator/Severity.h
+    src/compiler/translator/SizeClipCullDistance.h
+    src/compiler/translator/StaticType.h
+    src/compiler/translator/Symbol.h
+    src/compiler/translator/SymbolTable.h
+    src/compiler/translator/SymbolTable_autogen.h
+    src/compiler/translator/SymbolUniqueId.h
+    src/compiler/translator/Types.h
+    src/compiler/translator/ValidateAST.h
+    src/compiler/translator/ValidateGlobalInitializer.h
+    src/compiler/translator/ValidateVaryingLocations.h
+    src/compiler/translator/VariablePacker.h
+    src/compiler/translator/blocklayout.h
+    src/compiler/translator/glsl/BuiltInFunctionEmulatorGLSL.h
+    src/compiler/translator/glsl/ExtensionGLSL.h
+    src/compiler/translator/glsl/OutputESSL.h
+    src/compiler/translator/glsl/OutputGLSL.h
+    src/compiler/translator/glsl/OutputGLSLBase.h
+    src/compiler/translator/glsl/TranslatorESSL.h
+    src/compiler/translator/glsl/TranslatorGLSL.h
+    src/compiler/translator/glsl/VersionGLSL.h
+    src/compiler/translator/glslang.h
+    src/compiler/translator/glslang_tab_autogen.h
+    src/compiler/translator/ir/src/builder.h
+    src/compiler/translator/ir/src/compile.h
+    src/compiler/translator/length_limits.h
+    src/compiler/translator/null/TranslatorNULL.h
+    src/compiler/translator/tree_ops/AddDefaultReturnStatements.h
+    src/compiler/translator/tree_ops/ClampFragDepth.h
+    src/compiler/translator/tree_ops/ClampIndirectIndices.h
+    src/compiler/translator/tree_ops/ClampPointSize.h
+    src/compiler/translator/tree_ops/DeclareAndInitBuiltinsForInstancedMultiview.h
+    src/compiler/translator/tree_ops/DeclarePerVertexBlocks.h
+    src/compiler/translator/tree_ops/DeferGlobalInitializers.h
+    src/compiler/translator/tree_ops/EmulateGLFragColorBroadcast.h
+    src/compiler/translator/tree_ops/EmulateMultiDrawShaderBuiltins.h
+    src/compiler/translator/tree_ops/EnsureLoopForwardProgress.h
+    src/compiler/translator/tree_ops/ExpandFragmentOutputsToVec4.h
+    src/compiler/translator/tree_ops/FoldConstantSwitch.h
+    src/compiler/translator/tree_ops/FoldExpressions.h
+    src/compiler/translator/tree_ops/GatherDefaultUniforms.h
+    src/compiler/translator/tree_ops/InitializeVariables.h
+    src/compiler/translator/tree_ops/MonomorphizeUnsupportedFunctions.h
+    src/compiler/translator/tree_ops/PreTransformTextureCubeGradDerivatives.h
+    src/compiler/translator/tree_ops/PruneEmptyCases.h
+    src/compiler/translator/tree_ops/PruneNoOps.h
+    src/compiler/translator/tree_ops/RecordConstantPrecision.h
+    src/compiler/translator/tree_ops/ReduceInterfaceBlocks.h
+    src/compiler/translator/tree_ops/RemoveArrayLengthMethod.h
+    src/compiler/translator/tree_ops/RemoveAtomicCounterBuiltins.h
+    src/compiler/translator/tree_ops/RemoveDynamicIndexing.h
+    src/compiler/translator/tree_ops/RemoveInactiveInterfaceVariables.h
+    src/compiler/translator/tree_ops/RemoveInvariantDeclaration.h
+    src/compiler/translator/tree_ops/RemoveUnreferencedVariables.h
+    src/compiler/translator/tree_ops/RemoveUnusedFramebufferFetch.h
+    src/compiler/translator/tree_ops/RewriteArrayOfArrayOfOpaqueUniforms.h
+    src/compiler/translator/tree_ops/RewriteAtomicCounters.h
+    src/compiler/translator/tree_ops/RewriteDfdy.h
+    src/compiler/translator/tree_ops/RewritePixelLocalStorage.h
+    src/compiler/translator/tree_ops/RewriteStructSamplers.h
+    src/compiler/translator/tree_ops/RewriteTexelFetchOffset.h
+    src/compiler/translator/tree_ops/ScalarizeVecAndMatConstructorArgs.h
+    src/compiler/translator/tree_ops/SeparateDeclarations.h
+    src/compiler/translator/tree_ops/SimplifyLoopConditions.h
+    src/compiler/translator/tree_ops/SplitSequenceOperator.h
+    src/compiler/translator/tree_ops/UseGeneratedNamesForAnonymousStructs.h
+    src/compiler/translator/tree_ops/glsl/EmitWhileAsForWithLatch.h
+    src/compiler/translator/tree_ops/glsl/RewriteRepeatedAssignToSwizzled.h
+    src/compiler/translator/tree_ops/glsl/UseInterfaceBlockFields.h
+    src/compiler/translator/tree_ops/glsl/WrapStructConstructors.h
+    src/compiler/translator/tree_ops/glsl/apple/AddAndTrueToLoopCondition.h
+    src/compiler/translator/tree_ops/glsl/apple/RewriteRowMajorMatrices.h
+    src/compiler/translator/tree_ops/glsl/apple/UnfoldShortCircuitAST.h
+    src/compiler/translator/tree_util/BuiltIn.h
+    src/compiler/translator/tree_util/BuiltIn_autogen.h
+    src/compiler/translator/tree_util/DriverUniform.h
+    src/compiler/translator/tree_util/FindFunction.h
+    src/compiler/translator/tree_util/FindMain.h
+    src/compiler/translator/tree_util/FindPreciseNodes.h
+    src/compiler/translator/tree_util/FindSymbolNode.h
+    src/compiler/translator/tree_util/IntermNodePatternMatcher.h
+    src/compiler/translator/tree_util/IntermNode_util.h
+    src/compiler/translator/tree_util/IntermTraverse.h
+    src/compiler/translator/tree_util/ReplaceArrayOfMatrixVarying.h
+    src/compiler/translator/tree_util/ReplaceClipCullDistanceVariable.h
+    src/compiler/translator/tree_util/ReplaceShadowingVariables.h
+    src/compiler/translator/tree_util/ReplaceVariable.h
+    src/compiler/translator/tree_util/RewriteSampleMaskVariable.h
+    src/compiler/translator/tree_util/RunAtTheBeginningOfShader.h
+    src/compiler/translator/tree_util/RunAtTheEndOfShader.h
+    src/compiler/translator/tree_util/Visit.h
+    src/compiler/translator/util.h
+)
+set(angle_version_content "")
+foreach(angle_version_input IN LISTS angle_version_inputs)
+    set(angle_version_path "${CMAKE_CURRENT_SOURCE_DIR}/${angle_version_input}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${angle_version_path}")
+    file(SHA256 "${angle_version_path}" angle_version_file_hash)
+    string(APPEND angle_version_content "${angle_version_input}:${angle_version_file_hash}\n")
+endforeach()
+string(MD5 angle_program_version "${angle_version_content}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/angle_commit.h" CONTENT
+    "#define ANGLE_COMMIT_HASH \"unknown hash\"\n#define ANGLE_COMMIT_HASH_SIZE 12\n#define ANGLE_COMMIT_DATE \"unknown date\"\n#define ANGLE_COMMIT_POSITION 0\n" @ONLY)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ANGLEShaderProgramVersion.h" CONTENT
+    "#define ANGLE_PROGRAM_VERSION \"@angle_program_version@\"\n#define ANGLE_PROGRAM_VERSION_HASH_SIZE 16\n" @ONLY)

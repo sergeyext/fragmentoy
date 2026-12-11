@@ -117,6 +117,7 @@ block()
     endif()
 endblock()
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
+add_subdirectory(third_party/angle EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/miniaudio EXCLUDE_FROM_ALL SYSTEM)
 # Upstream's common options carry the platform link dependencies, but the
 # miniaudio library itself does not link them in version 0.11.26.
@@ -293,7 +294,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 add_executable(fragmentoy main.cpp)
-target_link_libraries(fragmentoy PRIVATE fragmentoy_application)
+target_link_libraries(fragmentoy PRIVATE fragmentoy_application angle_translator)
 target_include_directories(fragmentoy PRIVATE third_party/cxxopts)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
