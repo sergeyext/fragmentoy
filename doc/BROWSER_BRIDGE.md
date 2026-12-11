@@ -26,8 +26,11 @@ for terminal replies. An error can include a short `message` string. Successful 
 Project is original Shadertoy interchange, not native v3 JSON: inline code and renderpass inputs/outputs
 with original IDs. The native converter owns mapping supported passes/assets/samplers. Unsupported
 features are ignored with contextual console warnings; compile errors do not prevent transfer.
-No path on disk, credentials, or playback state is exchanged. The native save-before-replace workflow
-is described in #70. A failed connection or transfer is logged, not retried automatically.
+No path on disk, credentials, or playback state is exchanged. A dirty project with an existing path is saved
+before replacement; an unsaved project prompts for Save, Discard or Cancel. An imported project has no native
+path. Import from Fragmentoy reads current authored state without saving or compiling it. A failed connection
+or transfer is logged, not retried automatically. Generated Volume A channel bindings are skipped with a
+warning because their interchange representation has not been verified.
 
 ## Firefox behavior
 
@@ -52,11 +55,10 @@ challenge handling. Only import into a new editor, retain the new draft identity
 submission functions. If hooks are absent, log and report the limitation. Live verification is
 deferred to the user. No live Shadertoy access or browser automation was performed.
 
-## Native implementation follow-up
+## Verification and security
 
-Use an existing approved WebSocket-capable dependency if available; the current top-level CMake
-has no explicit WebSocket library. A small pinned cross-platform library (e.g. IXWebSocket) is a
-candidate if reuse is unavailable, subject to approval under AGENTS.md; do not hand-roll framing.
-No native dependency or implementation is introduced here. Native v1 listens only on loopback,
-checks the Firefox moz-extension Origin at handshake (not real authentication), and documents
-residual risks in one code comment as specified in #69.
+Automated C++ tests cover conversion, application session workflows and local WebSocket requests; JavaScript
+tests exercise a mocked editor and delayed tab readiness. They do not prove that undocumented hooks work with
+the live website or that its media identifiers remain stable. Owner verification in Firefox is still needed.
+The endpoint listens only on loopback and checks the Firefox moz-extension Origin at handshake; this is not
+authentication and does not prevent access by other local processes or extensions.

@@ -15,7 +15,7 @@ The following areas define the direction of the project, including features stil
 - **MCP integration.** A local Model Context Protocol (MCP) server allows compatible agents to interact with the editor, manage projects, edit shader code, and retrieve compilation diagnostics. See [MCP documentation](doc/MCP.md) for setup and available tools.
 - **Usability for both humans and agents.** Fragmentoy aims to be comfortable for manual shader development while providing straightforward file formats and programmatic access for agent-assisted workflows. Neither workflow should come at the expense of the other.
 
-The experimental [Firefox Browser Bridge extension](browser-extension/README.md) is available for browser-side testing with a local mock server. Native integration is not implemented yet.
+The experimental [Firefox Browser Bridge extension](browser-extension/README.md) exchanges projects with the native application over a local connection.
 
 ## Out of scope
 

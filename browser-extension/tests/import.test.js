@@ -49,6 +49,23 @@ test('closing destination cancels pending import', async () => {
         assert.equal(s.calls(), 0);
     } finally { importer.stop(); }
 });
+test('waits for editor readiness after the new tab finishes loading', async () => {
+    const s = setup(); let attempts = 0;
+    const execute = async () => ++attempts === 1 ? {status: 'waiting', reason: 'Editor not ready'} : {status: 'success'};
+    const importer = createImporter(s.api, s.bridge, execute, quiet, 100000);
+    try {
+        await importer.start({id: 1}, () => {});
+        s.tabs.set(2, {id: 2, url: newShaderUrl, status: 'complete'});
+        await importer.check();
+        assert.equal(attempts, 1);
+        assert.equal(await importer.pending(), true);
+        await importer.check();
+        assert.equal(attempts, 2);
+        assert.equal(await importer.pending(), false);
+        await importer.check();
+        assert.equal(attempts, 2);
+    } finally { importer.stop(); }
+});
 test('local editor import retains draft identity and source, warns and never saves or publishes', async () => {
     const warnings = []; let loaded; let loadCalls = 0;
     const toy = {mInfo: {id: '-1', username: 'None', published: 0}, mEffect: {}, mPass: [{}],

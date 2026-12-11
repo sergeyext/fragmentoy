@@ -126,3 +126,32 @@ TEST_F(BrowserImportTest, ReportsMissingCreationDate)
     ASSERT_EQ(warnings.size(), 1);
     EXPECT_NE(warnings.front().find("info.date"), std::string::npos);
 }
+
+TEST_F(BrowserImportTest, RoundTripsMultipassWithWarningForUnsupportedInput)
+{
+    constexpr auto project = R"({"info":{"name":"Round trip","date":"1709164800"},"renderpass":[
+      {"name":"Image","type":"image","code":"invalid image","inputs":[
+        {"channel":0,"type":"texture","id":"4dXGR8"},
+        {"channel":1,"type":"webcam"}],"outputs":[{"id":"4dfGRr"}]},
+      {"name":"Buffer A","type":"buffer","code":"uncompiled buffer","inputs":[
+        {"channel":2,"type":"texture","id":"4dXGR8"}],"outputs":[{"id":"4dXGR8"}]}]})";
+    ProjectSession session(FRAGMENTOY_RESOURCES);
+    BrowserImport importer(session);
+    auto warnings = std::vector<std::string> {};
+    ASSERT_TRUE(importer.prepare(project, warnings));
+    ASSERT_EQ(warnings.size(), 1);
+    EXPECT_NE(warnings.front().find("Image channel 1"), std::string::npos);
+    ASSERT_EQ(importer.finish(BrowserImportChoice::Discard, {}), BrowserImportResult::Success);
+    EXPECT_TRUE(session.getPath().empty());
+    const auto before = session.getProject();
+    const auto exported = importer.exportProject();
+    EXPECT_TRUE(exported.warnings.empty());
+    const auto restored = Ftoy::Project::importShadertoy(exported.json, {});
+    EXPECT_EQ(restored.project, before);
+    EXPECT_EQ(restored.project.image.source, "invalid image");
+    ASSERT_TRUE(restored.project.buffers[0]);
+    EXPECT_EQ(restored.project.buffers[0]->source, "uncompiled buffer");
+    EXPECT_EQ(restored.project.image.channels[0].buffer, 0);
+    EXPECT_EQ(restored.project.buffers[0]->channels[2].buffer, 0);
+    EXPECT_EQ(restored.project.image.channels[1].source, Ftoy::Project::ChannelSource::None);
+}
