@@ -22,6 +22,13 @@ struct ShadertoyImport
     std::vector<std::string> warnings;
 };
 
+struct ShadertoyExport
+{
+    std::string json;
+    std::vector<std::string> warnings;
+};
+
 // Throws on invalid interchange; no shader compilation or filesystem access occurs.
 ShadertoyImport importShadertoy(std::string_view json, std::span<const ShadertoyAsset> catalog);
+ShadertoyExport exportShadertoy(const Project& project, std::span<const ShadertoyAsset> catalog);
 }
