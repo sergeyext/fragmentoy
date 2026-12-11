@@ -418,8 +418,7 @@ static Json writeProject(const Project& project)
         Json values = Json::object();
         if (!metadata.title.empty())
             values["title"] = metadata.title;
-        if (!metadata.author.empty())
-            values["author"] = metadata.author;
+        values["author"] = metadata.author;
         if (!metadata.description.empty())
             values["description"] = metadata.description;
         if (!metadata.createdDate.empty())

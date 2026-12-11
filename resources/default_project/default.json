@@ -2,7 +2,8 @@
   "format": "fragmentoy",
   "version": 3,
   "metadata": {
-    "title": "Untitled"
+    "title": "Untitled",
+    "author": ""
   },
   "passes": {
     "image": {

@@ -19,6 +19,8 @@ the complete multi-file save is not atomic.
 
 The optional `metadata` object has string fields `title`, `author`,
 `description`, and `createdDate`. Omitted fields default to empty strings.
+When metadata is written, `author` is included even if empty. New projects
+have no author; Shadertoy imports supply the author, which is read-only in the UI.
 Title and author are single-line text. Description can span multiple lines.
 A nonempty creation date uses the local civil date in `YYYY-MM-DD` format
 and must be a valid calendar date. Fragmentoy assigns it on the first

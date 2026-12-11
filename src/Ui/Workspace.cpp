@@ -509,8 +509,11 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     ImGui::PushFont(frame.titleFont, titleFontSize);
     const auto titleHeight = ImGui::GetTextLineHeightWithSpacing();
     ImGui::PopFont();
-    const float metadataHeight =
-        ImGui::GetTextLineHeightWithSpacing() * 4.0f + titleHeight + 35.0f + wrappedExtra + channelsHeight;
+    const auto hasAuthor = !project.metadata.author.empty();
+    const auto hasDate = !project.metadata.createdDate.empty();
+    const auto attributionHeight = hasAuthor || hasDate ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
+    const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 2.0f + titleHeight +
+        attributionHeight + 35.0f + wrappedExtra + channelsHeight;
     const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - metadataHeight) * 16.0f / 9.0f));
     const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
     const auto [width, height] = drawPreview(size, frame);
@@ -539,11 +542,22 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     ImGui::PushFont(frame.titleFont, titleFontSize);
     editMetadataField("Title", "Untitled", project.metadata.title, false, false);
     ImGui::PopFont();
-    editMetadataField("Author", "Add author", project.metadata.author, false);
-    ImGui::TextDisabled("Created");
-    ImGui::SameLine();
-    ImGui::TextUnformatted(
-        project.metadata.createdDate.empty() ? "Not saved yet" : project.metadata.createdDate.c_str());
+    if (hasAuthor)
+    {
+        ImGui::TextUnformatted("Created by");
+        ImGui::SameLine();
+        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextLink), "%s", project.metadata.author.c_str());
+    }
+    if (hasDate)
+    {
+        if (hasAuthor)
+        {
+            ImGui::SameLine();
+            ImGui::Text("in %s", project.metadata.createdDate.c_str());
+        }
+        else
+            ImGui::Text("Created in %s", project.metadata.createdDate.c_str());
+    }
     editMetadataField("Description", "Add description", project.metadata.description, true);
     channelSlots[0] = ImGui::GetCursorScreenPos();
     if (channelDock == ChannelDock::Left)
