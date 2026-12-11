@@ -548,7 +548,8 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     {
         ImGui::TextUnformatted("Created by");
         ImGui::SameLine();
-        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextLink), "%s", project.metadata.author.c_str());
+        const auto url = "https://www.shadertoy.com/user/" + project.metadata.author;
+        ImGui::TextLinkOpenURL(project.metadata.author.c_str(), url.c_str());
     }
     if (hasDate)
     {
