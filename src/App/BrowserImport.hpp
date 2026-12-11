@@ -10,6 +10,7 @@
 #include "BrowserImportChoice.h"
 #include "BrowserImportResult.h"
 #include "ProjectSession.hpp"
+#include "Project/ShadertoyImport.hpp"
 
 
 namespace Ftoy::App
@@ -20,6 +21,7 @@ public:
     explicit BrowserImport(ProjectSession& session);
     // Converts before saving; returns true if an unsaved project requires a choice.
     bool prepare(std::string_view json, std::vector<std::string>& warnings);
+    [[nodiscard]] Project::ShadertoyExport exportProject() const;
     BrowserImportResult finish(BrowserImportChoice choice, const std::function<BrowserImportResult()>& saveAs);
     void cancel();
     [[nodiscard]] bool isPending() const;

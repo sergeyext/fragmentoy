@@ -28,7 +28,8 @@ public:
     void stop();
     [[nodiscard]] bool isRunning() const;
     [[nodiscard]] std::optional<Request> takeRequest();
-    void respond(std::uint64_t token, const std::string& status, const std::string& message = {});
+    void respond(std::uint64_t token, const std::string& status, const std::string& message = {},
+        const std::string& project = {});
 
 private:
     struct State;

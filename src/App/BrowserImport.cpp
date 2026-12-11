@@ -3,6 +3,8 @@
 #include <utility>
 #include <vector>
 
+// #include <fstream> // Enable with the temporary diagnostic capture below.
+
 #include "Project/ShadertoyImport.hpp"
 
 #include "BrowserImport.hpp"
@@ -10,11 +12,7 @@
 
 namespace Ftoy::App
 {
-BrowserImport::BrowserImport(ProjectSession& session) : session(session)
-{
-}
-
-bool BrowserImport::prepare(const std::string_view json, std::vector<std::string>& warnings)
+static std::vector<Project::ShadertoyAsset> shadertoyCatalog(const ProjectSession& session)
 {
     auto catalog = std::vector<Project::ShadertoyAsset> {};
     for (const auto& asset : session.getCatalog())
@@ -24,7 +22,16 @@ bool BrowserImport::prepare(const std::string_view json, std::vector<std::string
             Project::ChannelSource::Texture2D;
         catalog.emplace_back(Project::ShadertoyAsset { asset.path.stem().string(), kind });
     }
-    auto converted = Project::importShadertoy(json, catalog);
+    return catalog;
+}
+
+BrowserImport::BrowserImport(ProjectSession& session) : session(session)
+{
+}
+
+bool BrowserImport::prepare(const std::string_view json, std::vector<std::string>& warnings)
+{
+    auto converted = Project::importShadertoy(json, shadertoyCatalog(session));
     warnings = std::move(converted.warnings);
     if (converted.project.metadata.createdDate.empty())
         warnings.emplace_back("info.date: creation date is missing or invalid in the incoming project");
@@ -32,6 +39,11 @@ bool BrowserImport::prepare(const std::string_view json, std::vector<std::string
         session.save(session.getPath());
     candidate = std::move(converted.project);
     return session.getPath().empty();
+}
+
+Project::ShadertoyExport BrowserImport::exportProject() const
+{
+    return Project::exportShadertoy(session.getProject(), shadertoyCatalog(session));
 }
 
 BrowserImportResult BrowserImport::finish(
@@ -70,13 +82,24 @@ void BrowserImport::cancel()
 std::optional<bool> handleBrowserImportRequest(BrowserImport& importer, BrowserBridge::Server& server,
     const BrowserBridge::Request& request, const std::function<void()>& resetForProject)
 {
-    if (request.method != "export_project")
+    if (request.method != "export_project" && request.method != "import_project")
     {
         server.respond(request.token, "error", "Operation is not supported");
         return std::nullopt;
     }
     try
     {
+        if (request.method == "import_project")
+        {
+            const auto result = importer.exportProject();
+            for (const auto& warning : result.warnings)
+                std::cerr << "Browser Bridge: " << warning << '\n';
+            server.respond(request.token, "success", {}, result.json);
+            return false;
+        }
+        // Temporary diagnostic capture of the incoming JSON, enabled only when needed:
+        // std::ofstream capture("/tmp/fragmentoy-shadertoy-import.json", std::ios::binary | std::ios::trunc);
+        // capture << request.project;
         auto warnings = std::vector<std::string> {};
         const auto needsChoice = importer.prepare(request.project, warnings);
         for (const auto& warning : warnings)
@@ -93,9 +116,17 @@ std::optional<bool> handleBrowserImportRequest(BrowserImport& importer, BrowserB
     }
     catch (const std::exception&)
     {
-        importer.cancel();
-        std::cerr << "Browser Bridge: project import or save failed\n";
-        server.respond(request.token, "error", "Cannot import project or save current project");
+        if (request.method == "import_project")
+        {
+            std::cerr << "Browser Bridge: project export failed\n";
+            server.respond(request.token, "error", "Cannot export current project");
+        }
+        else
+        {
+            importer.cancel();
+            std::cerr << "Browser Bridge: project import or save failed\n";
+            server.respond(request.token, "error", "Cannot import project or save current project");
+        }
         return std::nullopt;
     }
 }

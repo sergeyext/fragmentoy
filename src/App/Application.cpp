@@ -588,9 +588,9 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             else if (const auto result = handleBrowserImportRequest(browserImport, browserBridge, *request,
                 resetForProject))
             {
-                desktop.requestAttention();
                 if (*result)
                 {
+                    desktop.requestAttention();
                     browserImportToken = request->token;
                     actions.confirmAction = Ui::ProjectAction::BrowserImport;
                     actions.showConfirm = true;

@@ -110,6 +110,8 @@ Server::Server(const int port) : state(std::make_unique<State>(port))
                 lock.unlock();
                 const auto sent = socket.send(reply);
                 lock.lock();
+                if (!sent)
+                    std::cerr << "Browser Bridge: cannot send response\n";
                 if (!sent || (status != "pending" && status != "awaiting_user"))
                 {
                     std::clog << "Browser Bridge result " << id << ": " << status << '\n';
@@ -188,12 +190,19 @@ std::optional<Request> Server::takeRequest()
     return std::exchange(state->request, std::nullopt);
 }
 
-void Server::respond(const std::uint64_t token, const std::string& status, const std::string& message)
+void Server::respond(const std::uint64_t token, const std::string& status, const std::string& message,
+    const std::string& project)
 {
     std::lock_guard lock(state->mutex);
     if (!state->running || !state->occupied || state->activeToken != token) return;
     Json reply = {{"version", 1}, {"id", state->activeId}, {"status", status}};
     if (!message.empty()) reply["message"] = message;
+    if (!project.empty())
+    {
+        reply["project"] = Json::parse(project);
+        if (!reply["project"].is_object())
+            throw std::runtime_error("Browser Bridge project must be an object");
+    }
     state->replies.emplace(reply.dump());
     state->changed.notify_one();
 }
