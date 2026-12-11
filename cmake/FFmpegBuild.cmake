@@ -1,0 +1,11 @@
+# Read the common job limit at build time, not CMake configure time.
+set(jobs "$ENV{CMAKE_BUILD_PARALLEL_LEVEL}")
+if(jobs STREQUAL "")
+    set(jobs 1)
+elseif(NOT jobs MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "CMAKE_BUILD_PARALLEL_LEVEL must be a positive integer")
+endif()
+execute_process(COMMAND "${FFMPEG_MAKE}" "-j${jobs}" RESULT_VARIABLE result)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "FFmpeg build failed: ${result}")
+endif()

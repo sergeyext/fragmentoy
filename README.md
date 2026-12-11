@@ -32,6 +32,8 @@ Requirements:
 - Git
 - CMake 3.25 or newer
 - A C++20-compatible compiler
+- GNU Make and a POSIX shell (`sh`) for the FFmpeg build
+- NASM for FFmpeg's x86/x86-64 assembly optimizations
 - An OpenGL 4.3 Core-capable graphics driver
 - Platform development dependencies required by GLFW and the native file dialog library
 
@@ -55,6 +57,27 @@ On Linux, `FT_X11` and `FT_WAYLAND` select the window backends. Each accepts
 available). Defaults are `FT_X11=ON` and `FT_WAYLAND=AUTO`. Both backends can
 be enabled in one build; at least one must be enabled. For example, configure
 with `-DFT_X11=ON -DFT_WAYLAND=OFF` for an X11-only build.
+
+FFmpeg is built as static libraries in the CMake build directory, not in its
+submodule. It is not linked to Fragmentoy yet. On Windows, use MSYS2's
+POSIX shell and GNU Make (put its `usr/bin` on PATH along with NASM).
+For MSVC builds, also use a Visual Studio developer environment with
+`cl.exe` and the Microsoft linker available. FFmpeg requires source and
+build paths without spaces.
+
+With GNU Make as the CMake generator, FFmpeg inherits the parent make
+jobserver and its parallelism limit. With other generators, set
+`CMAKE_BUILD_PARALLEL_LEVEL` to a positive integer to pass the same job
+limit to FFmpeg, for example:
+
+```sh
+CMAKE_BUILD_PARALLEL_LEVEL=8 cmake --build build --config Release
+```
+
+In PowerShell, set `$env:CMAKE_BUILD_PARALLEL_LEVEL = "8"` before running
+the build. A command-line `--parallel N` alone is not propagated to FFmpeg
+by non-Make generators; without the environment variable, FFmpeg uses
+one job. The separate schedulers do not share a global job budget.
 
 ### Instrumented builds
 

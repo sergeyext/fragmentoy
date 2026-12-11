@@ -293,7 +293,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
 endif()
 
+include(cmake/FFmpeg.cmake)
 add_executable(fragmentoy main.cpp)
+add_dependencies(fragmentoy ffmpeg)
 target_link_libraries(fragmentoy PRIVATE fragmentoy_application angle_translator)
 target_include_directories(fragmentoy PRIVATE third_party/cxxopts)
 
