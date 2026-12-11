@@ -132,6 +132,8 @@ Desktop::Desktop(const float codeFontSize, const bool headless)
     codeFont = io.Fonts->AddFontFromFileTTF(fontPath, codeFontSize);
     if (!codeFont)
         throw std::runtime_error("Cannot load JetBrains Mono Regular");
+    titleFont = io.Fonts->AddFontDefaultVector();
+    io.Fonts->AddFontFromFileTTF(fontPath, 0.0f, &uiGlyphFallback);
     glfwSetWindowUserPointer(lifetime.window.get(), this);
     glfwSetKeyCallback(lifetime.window.get(), [](GLFWwindow* window, int key, int, int action, int)
     {
@@ -216,6 +218,11 @@ void Desktop::setProjectTitle(const std::filesystem::path& path, const bool dirt
 ImFont* Desktop::getCodeFont() const
 {
     return codeFont;
+}
+
+ImFont* Desktop::getTitleFont() const
+{
+    return titleFont;
 }
 
 std::filesystem::path Desktop::chooseProjectPath(const bool save, const std::filesystem::path& currentPath) const

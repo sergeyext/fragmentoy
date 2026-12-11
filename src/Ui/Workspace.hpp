@@ -56,6 +56,7 @@ enum class McpStatus
 
 struct WorkspaceFrame
 {
+    ImFont* titleFont;
     const std::vector<Assets::ChannelAsset>& assets;
     const std::array<std::vector<Git::LineChange>, Project::sourceCount>& gitMarkers;
     std::size_t catalogSize;

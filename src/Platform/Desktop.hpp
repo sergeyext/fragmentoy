@@ -33,6 +33,7 @@ public:
     void setProjectTitle(const std::filesystem::path& path, bool dirty);
 
     [[nodiscard]] ImFont* getCodeFont() const;
+    [[nodiscard]] ImFont* getTitleFont() const;
     [[nodiscard]] std::filesystem::path chooseProjectPath(bool save, const std::filesystem::path& currentPath) const;
     void beginFrame() const;
     void present(const std::function<void()>& afterRender = {}) const;
@@ -62,6 +63,7 @@ private:
     Keyboard keyboard;
     Lifetime lifetime;
     ImFont* codeFont = nullptr;
+    ImFont* titleFont = nullptr;
     std::string windowTitle;
     int windowX = 0;
     int windowY = 0;

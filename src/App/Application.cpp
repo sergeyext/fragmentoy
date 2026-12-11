@@ -444,6 +444,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     };
 
     Ui::WorkspaceFrame frame {
+        .titleFont = desktop.getTitleFont(),
         .assets = session.getAssets(),
         .gitMarkers = gitGutter.getMarkers(),
         .catalogSize = session.getCatalog().size(),

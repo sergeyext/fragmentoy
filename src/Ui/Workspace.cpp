@@ -506,7 +506,7 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     const auto channelsHeight = channelDock == ChannelDock::Left && selected != Project::SourceId::Common ?
         channelPanelHeight(content.x) + ImGui::GetStyle().ItemSpacing.y : 0.0f;
     constexpr float titleFontSize = 18.0f;
-    ImGui::PushFont(nullptr, titleFontSize);
+    ImGui::PushFont(frame.titleFont, titleFontSize);
     const auto titleHeight = ImGui::GetTextLineHeightWithSpacing();
     ImGui::PopFont();
     const float metadataHeight =
@@ -536,8 +536,8 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     if (playbackButton("Fullscreen", PlaybackIcon::Fullscreen, buttonSize))
         frame.toggleFullscreen = true;
     ImGui::Spacing();
-    ImGui::PushFont(nullptr, titleFontSize);
-    editMetadataField("Title", "Add title", project.metadata.title, false, false);
+    ImGui::PushFont(frame.titleFont, titleFontSize);
+    editMetadataField("Title", "Untitled", project.metadata.title, false, false);
     ImGui::PopFont();
     editMetadataField("Author", "Add author", project.metadata.author, false);
     ImGui::TextDisabled("Created");

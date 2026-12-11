@@ -95,15 +95,23 @@ TEST(ProjectOperationsTest, NewLoadsTemplateAndFailurePreservesSession)
     EXPECT_TRUE(session.getPath().empty());
     EXPECT_FALSE(session.isDirty());
     EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
+    EXPECT_EQ(session.getProject().metadata.title, "Untitled");
     EXPECT_FALSE(session.getProject().common);
     EXPECT_FALSE(session.getProject().buffers[0]);
     { std::ofstream(templateDir / "image.glsl") << "changed template"; }
+    session.getProject().metadata.title = "Previous title";
     session.create();
     EXPECT_EQ(session.getProject().image.source, "changed template");
+    EXPECT_EQ(session.getProject().metadata.title, "Untitled");
     EXPECT_TRUE(session.getPath().empty());
     EXPECT_FALSE(session.isDirty());
     const auto savedPath = dir / "saved.json";
     session.save(savedPath);
+    {
+        std::ifstream manifest(savedPath);
+        const auto json = mcp::protocol::Json::parse(std::string(std::istreambuf_iterator<char>(manifest), {}));
+        EXPECT_EQ(json["metadata"]["title"], "Untitled");
+    }
     session.getProject().image.source = "unsaved";
     const auto previous = session.getProject();
     fs::remove(templateDir / "image.glsl");

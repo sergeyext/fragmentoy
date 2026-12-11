@@ -1,6 +1,9 @@
 {
   "format": "fragmentoy",
   "version": 3,
+  "metadata": {
+    "title": "Untitled"
+  },
   "passes": {
     "image": {
       "sourceFile": "image.glsl",
