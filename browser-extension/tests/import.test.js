@@ -80,3 +80,20 @@ test('local editor import retains draft identity and source, warns and never sav
     assert.equal(loaded.renderpass[0].inputs.length, 1); assert.equal(toy.mNeedsSave, true);
     assert.match(warnings.join(' '), /channel 1/); assert.match(warnings.join(' '), /compilation/);
 });
+
+test('import populates the metadata fields used by the Shadertoy save form', async () => {
+    const fields = {sTitle: {value: ''}, sDescription: {value: ''}, sTags: {value: 'draft tag'}};
+    const toy = {mInfo: {id: '-1', username: 'Draft'}, mEffect: {}, mPass: [{}],
+        Save() {throw new Error('Must not save');}, async Load() {}, SetNeedSave() {}};
+    const metadata = {name: 'Имя <shader>', description: 'First line\nSecond line'};
+    const context = {location: new URL(newShaderUrl), URL, window: {gShaderToy: toy},
+        document: {getElementById: id => fields[id] ?? null}, console: quiet,
+        payload: {id: 'metadata', project: {...project, info: metadata}}};
+    const reply = await runInNewContext('(' + pageOperation.toString() + ')("import", payload)', context);
+    assert.equal(reply.status, 'success');
+    assert.equal(fields.sTitle.value, metadata.name);
+    assert.equal(fields.sDescription.value, metadata.description);
+    assert.equal(fields.sTags.value, 'draft tag');
+    assert.equal(toy.mInfo.name, metadata.name);
+    assert.equal(toy.mInfo.description, metadata.description);
+});

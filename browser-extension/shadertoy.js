@@ -65,7 +65,8 @@ export async function pageOperation(action, payload) {
         project.info = {...info, id: '-1', published: 0};
         await toy.Load(project, false);
         if (toy.mInfo) Object.assign(toy.mInfo, project.info);
-        for (const [id, value] of [['shaderTitle', info.name], ['shaderDescription', info.description], ['shaderTags', info.tags?.join(', ')]]) {
+        // Shadertoy's save form reads these fields directly; mInfo alone does not update them.
+        for (const [id, value] of [['sTitle', info.name], ['sDescription', info.description], ['sTags', info.tags?.join(', ')]]) {
             const el = document.getElementById(id);
             if (!el || typeof value !== 'string') continue;
             if ('value' in el) el.value = value;
