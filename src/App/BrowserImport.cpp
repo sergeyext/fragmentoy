@@ -38,7 +38,7 @@ bool BrowserImport::prepare(const std::string_view json, std::vector<std::string
     if (!session.getPath().empty() && session.isDirty())
         session.save(session.getPath());
     candidate = std::move(converted.project);
-    return session.getPath().empty();
+    return session.getPath().empty() && session.isDirty();
 }
 
 Project::ShadertoyExport BrowserImport::exportProject() const

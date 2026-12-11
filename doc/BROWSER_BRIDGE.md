@@ -26,9 +26,10 @@ for terminal replies. An error can include a short `message` string. Successful 
 Project is original Shadertoy interchange, not native v3 JSON: inline code and renderpass inputs/outputs
 with original IDs. The native converter owns mapping supported passes/assets/samplers. Unsupported
 features are ignored with contextual console warnings; compile errors do not prevent transfer.
-No path on disk, credentials, or playback state is exchanged. A dirty project with an existing path is saved
-before replacement; an unsaved project prompts for Save, Discard or Cancel. An imported project has no native
-path. Import from Fragmentoy reads current authored state without saving or compiling it. A failed connection
+No path on disk, credentials, or playback state is exchanged. A clean project is replaced immediately. A dirty
+project with a native path is saved before replacement; a dirty project without a native path prompts for Save,
+Discard or Cancel. An imported project remains dirty and has no native path until saved. Import from Fragmentoy
+reads current authored state without saving or compiling it. A failed connection
 or transfer is logged, not retried automatically. Generated Volume A channel bindings are skipped with a
 warning because their interchange representation has not been verified.
 

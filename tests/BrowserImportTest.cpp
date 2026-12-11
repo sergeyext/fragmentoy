@@ -30,6 +30,37 @@ protected:
     }
 };
 
+TEST_F(BrowserImportTest, CleanPathlessProjectsReplaceWithoutConfirmation)
+{
+    for (const auto scenario : { 0, 1, 2 })
+    {
+        ProjectSession session(FRAGMENTOY_RESOURCES);
+        if (scenario == 1)
+        {
+            session.getProject().image.source = "changed";
+            session.create();
+        }
+        if (scenario == 2)
+        {
+            const auto original = session.getProject().image.source;
+            session.getProject().image.source = "changed";
+            ASSERT_TRUE(session.isDirty());
+            session.getProject().image.source = original;
+        }
+        ASSERT_TRUE(session.getPath().empty());
+        ASSERT_FALSE(session.isDirty());
+        BrowserImport importer(session);
+        auto warnings = std::vector<std::string> {};
+        ASSERT_FALSE(importer.prepare(incoming, warnings));
+        ASSERT_EQ(importer.finish(BrowserImportChoice::Discard, {}), BrowserImportResult::Success);
+        EXPECT_EQ(session.getProject().image.source, "invalid GLSL");
+        EXPECT_TRUE(session.getPath().empty());
+        EXPECT_TRUE(session.isDirty());
+        EXPECT_TRUE(importer.prepare(incoming, warnings));
+        importer.cancel();
+    }
+}
+
 TEST_F(BrowserImportTest, SavedProjectsReplaceAfterConversionAndDirtyProjectSavesFirst)
 {
     ProjectSession session(FRAGMENTOY_RESOURCES);
@@ -121,7 +152,7 @@ TEST_F(BrowserImportTest, ReportsMissingCreationDate)
     ProjectSession session(FRAGMENTOY_RESOURCES);
     BrowserImport importer(session);
     auto warnings = std::vector<std::string> {};
-    ASSERT_TRUE(importer.prepare(R"({"info":{},"renderpass":[
+    ASSERT_FALSE(importer.prepare(R"({"info":{},"renderpass":[
       {"name":"Image","type":"image","code":"x"}]})", warnings));
     ASSERT_EQ(warnings.size(), 1);
     EXPECT_NE(warnings.front().find("info.date"), std::string::npos);
@@ -138,7 +169,7 @@ TEST_F(BrowserImportTest, RoundTripsMultipassWithWarningForUnsupportedInput)
     ProjectSession session(FRAGMENTOY_RESOURCES);
     BrowserImport importer(session);
     auto warnings = std::vector<std::string> {};
-    ASSERT_TRUE(importer.prepare(project, warnings));
+    ASSERT_FALSE(importer.prepare(project, warnings));
     ASSERT_EQ(warnings.size(), 1);
     EXPECT_NE(warnings.front().find("Image channel 1"), std::string::npos);
     ASSERT_EQ(importer.finish(BrowserImportChoice::Discard, {}), BrowserImportResult::Success);
