@@ -10,6 +10,7 @@
 #include <utility>
 
 #include <GL/glew.h>
+#include <GLSLANG/ShaderLang.h>
 
 #include "ImageRenderer.hpp"
 
@@ -152,6 +153,60 @@ static unsigned shader(unsigned type, const std::string& source, std::string& er
     return s;
 }
 
+static bool translateFragmentShader(const std::string& source, std::string& translated,
+    std::map<std::string, std::string>& uniformNames, std::string& error)
+{
+    if (!sh::Initialize())
+    {
+        error = "ANGLE initialization failed";
+        return false;
+    }
+    struct AngleLifetime
+    {
+        ~AngleLifetime() { sh::Finalize(); }
+    } lifetime;
+    ShBuiltInResources resources;
+    sh::InitBuiltInResources(&resources);
+    GLint value = 0;
+    glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, &value);
+    resources.MaxFragmentUniformVectors = value / 4;
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &resources.MaxTextureImageUnits);
+    glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &resources.MaxCombinedTextureImageUnits);
+    glGetIntegerv(GL_MAX_DRAW_BUFFERS, &resources.MaxDrawBuffers);
+    const auto compiler = sh::ConstructCompiler(GL_FRAGMENT_SHADER, SH_GLES3_SPEC, SH_ESSL_OUTPUT, &resources);
+    if (!compiler)
+    {
+        error = "ANGLE compiler initialization failed";
+        return false;
+    }
+    struct CompilerLifetime
+    {
+        ShHandle handle;
+        ~CompilerLifetime() { sh::Destruct(handle); }
+    } compilerLifetime{compiler};
+    ShCompileOptions options;
+    options.objectCode = true;
+    options.initializeUninitializedLocals = true;
+    const char* text = source.c_str();
+    if (!sh::Compile(compiler, &text, 1, options))
+    {
+        error = sh::GetInfoLog(compiler);
+        if (error.empty())
+            error = "ANGLE shader compilation failed without a diagnostic";
+        return false;
+    }
+    translated = sh::GetObjectCode(compiler);
+    const auto* uniforms = sh::GetUniforms(compiler);
+    if (!uniforms)
+    {
+        error = "ANGLE did not provide uniform reflection";
+        return false;
+    }
+    for (const auto& uniform : *uniforms)
+        uniformNames.emplace(uniform.name, uniform.mappedName);
+    return true;
+}
+
 ImageRenderer::ImageRenderer()
 {
     while (glGetError() != GL_NO_ERROR)
@@ -241,6 +296,7 @@ ImageRenderer::Pass& ImageRenderer::Pass::operator=(Pass&& other) noexcept
         cubes = other.cubes;
         volumes = other.volumes;
         faceUniform = std::move(other.faceUniform);
+        uniformNames = std::move(other.uniformNames);
         widths = other.widths;
         heights = other.heights;
         depths = other.depths;
@@ -552,12 +608,19 @@ bool ImageRenderer::compilePass(
             "; outputColor=mainSound(samp,float(samp)/iSampleRate); }\n";
     else
         frag += "out vec4 outputColor; void main(){ mainImage(outputColor, gl_FragCoord.xy); }\n";
-    auto fs = shader(GL_FRAGMENT_SHADER, frag, error);
-    if (!fs)
+    std::string translated;
+    std::map<std::string, std::string> uniformNames;
+    if (!translateFragmentShader(frag, translated, uniformNames, error))
     {
         if (diagnostics != nullptr)
             appendShaderDiagnostics(error, passSource, common, source, *diagnostics);
-        error = name + " (source 1: Common, source 2: " + name + "): " + error;
+        error = name + " (ANGLE; source 1: Common, source 2: " + name + "): " + error;
+        return false;
+    }
+    auto fs = shader(GL_FRAGMENT_SHADER, translated, error);
+    if (!fs)
+    {
+        error = name + " (driver, translated shader): " + error;
         return false;
     }
     unsigned candidate = glCreateProgram();
@@ -620,12 +683,20 @@ bool ImageRenderer::compilePass(
         }
         bool channel = false;
         for (int slot = 0; slot < 4; ++slot)
-            if (std::string(uniformName) == "iChannel" + std::to_string(slot) && size == 1 &&
+            if (const auto it = uniformNames.find("iChannel" + std::to_string(slot));
+                it != uniformNames.end() && uniformName == it->second && size == 1 &&
                 type == channelType(channels[slot]).uniform)
                 channel = true;
         if (sampler && !channel)
         {
-            error = name + ": Unsupported sampler: " + uniformName;
+            std::string originalName = uniformName;
+            for (const auto& [original, mapped] : uniformNames)
+                if (originalName == mapped || originalName.starts_with(mapped + "["))
+                {
+                    originalName.replace(0, mapped.size(), original);
+                    break;
+                }
+            error = name + ": Unsupported sampler: " + originalName;
             glDeleteProgram(candidate);
             return false;
         }
@@ -737,6 +808,7 @@ bool ImageRenderer::compilePass(
         return false;
     }
     result.faceUniform = std::move(faceUniform);
+    result.uniformNames = std::move(uniformNames);
     result.program = candidate;
     result.textures = uploaded;
     result.samplers = samplers;
@@ -997,7 +1069,16 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glUseProgram(pass.program);
     glBindVertexArray(vao);
-    auto loc = [&pass](const char* name) { return glGetUniformLocation(pass.program, name); };
+    auto loc = [&pass](const char* name)
+    {
+        const std::string original(name);
+        const auto index = original.find('[');
+        const auto it = pass.uniformNames.find(original.substr(0, index));
+        if (it == pass.uniformNames.end())
+            return -1;
+        const auto mapped = it->second + (index == std::string::npos ? "" : original.substr(index));
+        return glGetUniformLocation(pass.program, mapped.c_str());
+    };
     glUniform3f(loc("iResolution"), width, height, layer >= 0 ? VolumeSize : 1);
     if (face >= 0 || soundFramebuffer || layer >= 0)
         glUniform1i(loc(pass.faceUniform.c_str()), soundFramebuffer ? firstSample : layer >= 0 ? layer : face);

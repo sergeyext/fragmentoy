@@ -325,7 +325,15 @@ TEST_F(ImageRendererTest, ChannelSamplersUseHighPrecision)
 {
     ImageRenderer renderer;
     ImageProject project;
-    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, p); }";
+    project.image.channels[1].kind = Ftoy::Render::StaticMediaKind::Cubemap;
+    project.image.channels[1].width = project.image.channels[1].height = 1;
+    for (auto& face : project.image.channels[1].pixels)
+        face = {0, 0, 0, 255};
+    project.image.channels[2].kind = Ftoy::Render::StaticMediaKind::Volume;
+    project.image.channels[2].width = project.image.channels[2].height = project.image.channels[2].depth = 1;
+    project.image.channels[2].pixels[0] = {0, 0, 0, 255};
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, p) + "
+                           "texture(iChannel1, vec3(p, 1)) + texture(iChannel2, vec3(p, 0)); }";
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_TRUE(renderer.render(1, 1, {}));
@@ -346,9 +354,9 @@ TEST_F(ImageRendererTest, ChannelSamplersUseHighPrecision)
         glGetShaderiv(shaders[i], GL_SHADER_SOURCE_LENGTH, &length);
         std::string source(static_cast<std::size_t>(length), '\0');
         glGetShaderSource(shaders[i], length, nullptr, source.data());
-        EXPECT_NE(source.find("precision highp sampler2D;"), std::string::npos);
-        EXPECT_NE(source.find("precision highp samplerCube;"), std::string::npos);
-        EXPECT_NE(source.find("precision highp sampler3D;"), std::string::npos);
+        EXPECT_NE(source.find("uniform highp sampler2D "), std::string::npos) << source;
+        EXPECT_NE(source.find("uniform highp samplerCube "), std::string::npos) << source;
+        EXPECT_NE(source.find("uniform highp sampler3D "), std::string::npos) << source;
         found = true;
     }
     EXPECT_TRUE(found);
@@ -642,6 +650,37 @@ TEST_F(ImageRendererTest, FallbackAndCustomUniformAreZero)
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 0, 0, 255}));
 }
 
+TEST_F(ImageRendererTest, UninitializedLocalsAndOutParametersStartAtZero)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.common = "void partial(out vec4 result) { result.x = 0.25; }\n";
+    project.image.source = R"(
+void mainImage(out vec4 color, in vec2 p)
+{
+    float scalar;
+    vec2 vectorValue;
+    float values[2];
+    float alreadyInitialized = 0.5;
+    vec4 partialResult;
+    partial(partialResult);
+    color = vec4(partialResult.x + scalar, alreadyInitialized + vectorValue.x,
+                 values[1] + partialResult.y, 1.0);
+}
+)";
+    const auto originalCommon = project.common;
+    const auto originalImage = project.image.source;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_EQ(project.common, originalCommon);
+    EXPECT_EQ(project.image.source, originalImage);
+    const auto result = pixel(renderer);
+    EXPECT_NEAR(result[0], 64, 1);
+    EXPECT_NEAR(result[1], 128, 1);
+    EXPECT_EQ(result[2], 0);
+    EXPECT_EQ(result[3], 255);
+}
+
 TEST_F(ImageRendererTest, FailedCompileKeepsPreviousProgram)
 {
     ImageRenderer renderer;
@@ -679,6 +718,28 @@ TEST_F(ImageRendererTest, CompilerDiagnosticsMapToAuthoredSourcesAndClearAfterSu
     ASSERT_TRUE(renderer.compile(project, error, &diagnostics)) << error;
     EXPECT_TRUE(error.empty());
     EXPECT_TRUE(diagnostics.empty());
+}
+
+TEST_F(ImageRendererTest, AngleDiagnosticsPreserveInvalidAuthoredSources)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.common = "// common stays untouched\nfloat helper() { return 1.0; }\n";
+    project.image.source = "// image stays untouched\nvoid mainImage(out vec4 c, in vec2 p) {\n"
+                           "    c = vec4(missingIdentifier);\n}\n";
+    const auto originalCommon = project.common;
+    const auto originalImage = project.image.source;
+    std::string error;
+    std::vector<Ftoy::Render::ShaderDiagnostic> diagnostics;
+    ASSERT_FALSE(renderer.compile(project, error, &diagnostics));
+    EXPECT_NE(error.find("ANGLE"), std::string::npos) << error;
+    EXPECT_EQ(project.common, originalCommon);
+    EXPECT_EQ(project.image.source, originalImage);
+    EXPECT_TRUE(std::ranges::any_of(diagnostics, [](const auto& diagnostic)
+    {
+        return diagnostic.source == Ftoy::Render::ShaderSource::Image && diagnostic.line == 3 &&
+               diagnostic.message.find("missingIdentifier") != std::string::npos;
+    })) << error;
 }
 
 TEST_F(ImageRendererTest, CompilerDiagnosticsIncludeEachFailingPass)

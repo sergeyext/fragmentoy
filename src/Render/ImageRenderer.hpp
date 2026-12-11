@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -71,6 +72,7 @@ private:
         std::array<unsigned, 4> targets{};
         std::array<bool, 4> mipmaps{}, keyboards{}, cubes{}, volumes{};
         std::string faceUniform;
+        std::map<std::string, std::string> uniformNames;
         std::array<int, 4> widths{}, heights{}, depths{}, buffers{{-1, -1, -1, -1}};
         void release();
     };
