@@ -501,8 +501,7 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
 {
     ImGui::BeginChild("Preview column", {columnWidth, 0});
     const auto content = ImGui::GetContentRegionAvail();
-    const auto descriptionWidth = std::max(1.0f, content.x - ImGui::CalcTextSize("Description").x -
-        ImGui::GetStyle().ItemSpacing.x);
+    const auto descriptionWidth = std::max(1.0f, content.x);
     const auto descriptionHeight = project.metadata.description.empty() ? ImGui::GetTextLineHeight() :
         ImGui::CalcTextSize(project.metadata.description.c_str(), nullptr, false, descriptionWidth).y;
     const auto wrappedExtra = std::max(0.0f, descriptionHeight - ImGui::GetTextLineHeight());
@@ -561,7 +560,7 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
         else
             ImGui::Text("Created in %s", project.metadata.createdDate.c_str());
     }
-    editMetadataField("Description", "Add description", project.metadata.description, true);
+    editMetadataField("Description", "Add description", project.metadata.description, true, false);
     channelSlots[0] = ImGui::GetCursorScreenPos();
     if (channelDock == ChannelDock::Left)
         drawChannelPanel(frame);
