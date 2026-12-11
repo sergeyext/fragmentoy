@@ -706,6 +706,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             actions.showConfirm || actions.projectErrorOpen;
         if (!modalOpen)
         {
+            if (shortcuts.newProject)
+                actions.pendingAction = Ui::ProjectAction::New;
             if (shortcuts.open)
                 actions.pendingAction = Ui::ProjectAction::Open;
             if (shortcuts.save && save(false))

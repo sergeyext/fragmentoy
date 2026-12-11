@@ -51,7 +51,8 @@ static std::array<int, 2> drawPreview(const ImVec2 size, const WorkspaceFrame& f
 
 WorkspaceShortcuts getWorkspaceShortcuts()
 {
-    return {ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O),
+    return {ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_N),
+        ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O),
         ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S),
         ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_Enter) ||
             ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_KeypadEnter),
@@ -129,7 +130,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     {
         if (ImGui::BeginMenu("File"))
         {
-            if (ImGui::MenuItem("New"))
+            if (ImGui::MenuItem("New", "Ctrl+N"))
                 pendingAction = ProjectAction::New;
             if (ImGui::MenuItem("Open...", "Ctrl+O"))
                 pendingAction = ProjectAction::Open;
@@ -142,17 +143,13 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                 pendingAction = ProjectAction::Close;
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Browser Bridge"))
-        {
-            if (ImGui::MenuItem("Enable Browser Bridge", nullptr, frame.browserBridgeEnabled))
-                frame.setBrowserBridgeEnabled(!frame.browserBridgeEnabled);
-            ImGui::EndMenu();
-        }
-        if (ImGui::BeginMenu("MCP"))
+        if (ImGui::BeginMenu("Tools"))
         {
             const auto enabled = frame.mcpStatus == McpStatus::Enabled;
             if (ImGui::MenuItem("Enable MCP server", nullptr, enabled, frame.mcpStatus != McpStatus::Stopping))
                 frame.setMcpEnabled(!enabled);
+            if (ImGui::MenuItem("Enable Browser Bridge", nullptr, frame.browserBridgeEnabled))
+                frame.setBrowserBridgeEnabled(!frame.browserBridgeEnabled);
             ImGui::Separator();
             if (ImGui::MenuItem("Enable get_app_image", nullptr, frame.appImageEnabled))
                 frame.setAppImageEnabled(!frame.appImageEnabled);

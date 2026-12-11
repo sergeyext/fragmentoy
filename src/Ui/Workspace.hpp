@@ -97,6 +97,7 @@ struct WorkspaceFrame
 
 struct WorkspaceShortcuts
 {
+    bool newProject = false;
     bool open = false;
     bool save = false;
     bool compile = false;
