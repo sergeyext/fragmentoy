@@ -423,12 +423,20 @@ static bool playbackButton(const char* label, const PlaybackIcon icon, float siz
     return pressed;
 }
 
-static void editMetadataField(const char* label, const char* placeholder, std::string& value, const bool multiline)
+static void editMetadataField(
+    const char* label,
+    const char* placeholder,
+    std::string& value,
+    const bool multiline,
+    const bool showLabel = true)
 {
     ImGui::PushID(label);
     ImGui::BeginGroup();
-    ImGui::TextDisabled("%s", label);
-    ImGui::SameLine();
+    if (showLabel)
+    {
+        ImGui::TextDisabled("%s", label);
+        ImGui::SameLine();
+    }
     if (value.empty())
         ImGui::TextDisabled("%s", placeholder);
     else if (multiline)
@@ -497,7 +505,12 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     const auto wrappedExtra = std::max(0.0f, descriptionHeight - ImGui::GetTextLineHeight());
     const auto channelsHeight = channelDock == ChannelDock::Left && selected != Project::SourceId::Common ?
         channelPanelHeight(content.x) + ImGui::GetStyle().ItemSpacing.y : 0.0f;
-    const float metadataHeight = ImGui::GetTextLineHeightWithSpacing() * 5.0f + 35.0f + wrappedExtra + channelsHeight;
+    constexpr float titleFontSize = 18.0f;
+    ImGui::PushFont(nullptr, titleFontSize);
+    const auto titleHeight = ImGui::GetTextLineHeightWithSpacing();
+    ImGui::PopFont();
+    const float metadataHeight =
+        ImGui::GetTextLineHeightWithSpacing() * 4.0f + titleHeight + 35.0f + wrappedExtra + channelsHeight;
     const float previewWidth = std::max(0.0f, std::min(content.x, (content.y - metadataHeight) * 16.0f / 9.0f));
     const ImVec2 size(previewWidth, previewWidth * 9.0f / 16.0f);
     const auto [width, height] = drawPreview(size, frame);
@@ -523,7 +536,9 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     if (playbackButton("Fullscreen", PlaybackIcon::Fullscreen, buttonSize))
         frame.toggleFullscreen = true;
     ImGui::Spacing();
-    editMetadataField("Title", "Add title", project.metadata.title, false);
+    ImGui::PushFont(nullptr, titleFontSize);
+    editMetadataField("Title", "Add title", project.metadata.title, false, false);
+    ImGui::PopFont();
     editMetadataField("Author", "Add author", project.metadata.author, false);
     ImGui::TextDisabled("Created");
     ImGui::SameLine();
