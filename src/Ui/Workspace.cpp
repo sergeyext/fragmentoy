@@ -334,6 +334,12 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         }
         else
             ImGui::Text("MCP: Enabled — 127.0.0.1:%d", frame.mcpPort);
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
+        ImGui::AlignTextToFramePadding();
+        if (frame.browserBridgeEnabled)
+            ImGui::TextUnformatted("Browser Bridge: Enabled");
+        else
+            ImGui::TextDisabled("Browser Bridge: Disabled");
         ImGui::EndChild();
     }
     ImGui::End();
