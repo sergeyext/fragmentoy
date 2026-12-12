@@ -82,10 +82,10 @@ Sound is not a channel source or image capture target.
   Set validates the entire change before committing it; unspecified settings survive source changes and removal.
 
   Source objects are `{"type":"none"}`, `{"type":"keyboard"}`, `{"type":"cubeA"}`, `{"type":"volumeA"}`,
-  `{"type":"buffer","buffer":"A"}`, or a `texture2d`, `cubemap` or `volume` with
+  `{"type":"buffer","buffer":"A"}`, or a `texture2d`, `cubemap`, `volume` or `video` with
   `"asset":{"id":"..."}` for a standard catalog ID or `"asset":{"path":"..."}` for a
   project-relative path. The referenced producer must exist. The sampler fields are `repeat` (boolean),
-  `filter` (`nearest`, `linear`, `mipmap`) and `anisotropy` (integer 1–16). Texture 2D, buffers and
+  `filter` (`nearest`, `linear`, `mipmap`) and `anisotropy` (integer 1–16). Texture 2D, video, buffers and
   static and generated volumes allow all three; static cubemap and Cube A allow filter and anisotropy, with fixed clamp;
   Keyboard and None allow none. Explicitly inapplicable fields are rejected. Values returned are authored
   preferences, even if hardware limits anisotropy. `flipY` remains separate channel orientation metadata;

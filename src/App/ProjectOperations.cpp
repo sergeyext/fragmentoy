@@ -168,7 +168,7 @@ Project::ProjectChannel& getChannel(Project::Project& project, const std::string
 Project::ProjectChannel makeChannelCandidate(const Project::Project& project,
     const Project::ProjectChannel& current, const ChannelPatch& patch)
 {
-    if (!patch.source && !patch.repeat && !patch.filter && !patch.anisotropy)
+    if (!patch.source && !patch.repeat && !patch.filter && !patch.anisotropy && !patch.flipY)
         throw std::runtime_error("Channel update is empty");
     auto candidate = current;
     if (patch.source)
@@ -208,7 +208,21 @@ Project::ProjectChannel makeChannelCandidate(const Project::Project& project,
     if (patch.repeat) candidate.sampler.repeat = *patch.repeat;
     if (patch.filter) candidate.sampler.filter = *patch.filter;
     if (patch.anisotropy) candidate.sampler.anisotropy = *patch.anisotropy;
+    if (patch.flipY) candidate.flipY = *patch.flipY;
     return candidate;
+}
+
+ChannelPatch copyVideoBinding(const Project::ProjectChannel& channel)
+{
+    if (channel.source != Project::ChannelSource::Video)
+        throw std::runtime_error("Only video bindings can be copied");
+    ChannelPatch patch;
+    patch.source = ChannelSourceValue {channel.source, channel.assetId, channel.assetPath, channel.buffer};
+    patch.repeat = channel.sampler.repeat;
+    patch.filter = channel.sampler.filter;
+    patch.anisotropy = channel.sampler.anisotropy;
+    patch.flipY = channel.flipY;
+    return patch;
 }
 
 Project::SourceId setShaderSource(Project::Project& project, const std::string_view pass, std::string code)

@@ -388,7 +388,7 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project fragmentoy_video GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)
 
-    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/Platform/FramebufferCapture.cpp
+    add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/Platform/FramebufferCapture.cpp src/Platform/ChannelThumbnails.cpp
         src/App/SoundPlayback.cpp src/App/SoundSchedule.cpp src/Audio/AudioOutput.cpp ${fragmentoy_render_sources})
     target_include_directories(fragmentoy_gpu_tests PRIVATE src)
     target_compile_definitions(fragmentoy_gpu_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")

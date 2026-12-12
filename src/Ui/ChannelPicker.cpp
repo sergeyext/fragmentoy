@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cassert>
+#include <cstring>
 #include <functional>
 #include <span>
 #include <string>
@@ -14,6 +15,15 @@
 
 namespace Ftoy::Ui
 {
+namespace
+{
+struct VideoChannelDrag
+{
+    Project::SourceId pass;
+    int channel;
+};
+}
+
 static void drawChannelAssets(
     Project::ProjectChannel& channel,
     const Project::ChannelSource source,
@@ -35,7 +45,7 @@ static void drawChannelAssets(
     {
         constexpr float height = 100.0f;
         const auto& asset = assets[i];
-        if (asset.isVideo || asset.kind != kind)
+        if (asset.isVideo != (source == Project::ChannelSource::Video) || asset.kind != kind)
             continue;
         ImGui::PushID(static_cast<int>(i));
         if (visible++ % columns != 0)
@@ -180,10 +190,11 @@ static void drawChannelSourceTabs(
         ImGui::EndTabItem();
     }
     for (const auto media : {Project::ChannelSource::Texture2D, Project::ChannelSource::Cubemap,
-                             Project::ChannelSource::Volume})
+                             Project::ChannelSource::Volume, Project::ChannelSource::Video})
     {
         const char*const label = media == Project::ChannelSource::Texture2D ? "Textures" :
-            media == Project::ChannelSource::Cubemap ? "Cubemaps" : "Volumes";
+            media == Project::ChannelSource::Cubemap ? "Cubemaps" :
+            media == Project::ChannelSource::Volume ? "Volumes" : "Videos";
         if (ImGui::BeginTabItem(label, nullptr, selectOnOpen(source == media)))
         {
             if (ImGui::BeginChild("source list", ImVec2(0.0f, 0.0f)))
@@ -202,7 +213,6 @@ static void drawChannelSourceTabs(
             ImGui::EndTabItem();
         }
     };
-    unavailableTab("Videos", "Video inputs are unavailable.");
     unavailableTab("Music", "Music inputs are unavailable.");
     ImGui::EndTabBar();
 }
@@ -248,13 +258,40 @@ void drawChannelCards(
         const ImVec2 end(start.x + size.x, start.y + size.y);
         if (ImGui::InvisibleButton("channel", size))
             ImGui::OpenPopup("Channel settings");
+        if (channel.source == Project::ChannelSource::Video && ImGui::BeginDragDropSource())
+        {
+            const VideoChannelDrag drag {consumer, i};
+            ImGui::SetDragDropPayload("FRAGMENTOY_VIDEO_CHANNEL", &drag, sizeof(drag));
+            ImGui::Text("Video channel %d", i);
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget())
+        {
+            if (const auto* payload = ImGui::AcceptDragDropPayload("FRAGMENTOY_VIDEO_CHANNEL"))
+            {
+                if (payload->DataSize == sizeof(VideoChannelDrag))
+                {
+                    VideoChannelDrag drag {};
+                    std::memcpy(&drag, payload->Data, sizeof(drag));
+                    const auto source = drag.channel;
+                    if (drag.pass == consumer && source >= 0 && source < static_cast<int>(channels.size()) &&
+                        source != i && channels[source].source == Project::ChannelSource::Video)
+                    {
+                        const auto patch = App::copyVideoBinding(channels[source]);
+                        frame.compilePending |= frame.updateChannel(Project::sourceName(consumer), i, patch);
+                    }
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
         auto* draw = ImGui::GetWindowDrawList();
         assert(draw != nullptr);
         draw->AddRectFilled(start, end, IM_COL32(8, 12, 18, 255), 4.0f);
         if (texture)
         {
             const bool flipPreview = channel.source == Project::ChannelSource::Buffer ||
-                (channel.source == Project::ChannelSource::Texture2D && !channel.flipY);
+                ((channel.source == Project::ChannelSource::Texture2D ||
+                  channel.source == Project::ChannelSource::Video) && !channel.flipY);
             const ImVec2 uv0 = flipPreview ? ImVec2(0, 1) : ImVec2(0, 0);
             const ImVec2 uv1 = flipPreview ? ImVec2(1, 0) : ImVec2(1, 1);
             draw->AddImage(static_cast<ImTextureID>(texture), start, end, uv0, uv1);
@@ -266,7 +303,7 @@ void drawChannelCards(
             const auto label = std::string("Buffer ") + static_cast<char>('A' + channel.buffer);
             draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), label.c_str());
         }
-        else if (channel.source == Project::ChannelSource::Texture2D)
+        else if (channel.source == Project::ChannelSource::Texture2D || channel.source == Project::ChannelSource::Video)
         {
             const auto label = "Channel " + std::to_string(i);
             draw->AddText({start.x + 6.0f, start.y + 6.0f}, IM_COL32(220, 225, 230, 255), label.c_str());

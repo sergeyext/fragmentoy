@@ -630,7 +630,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         if (channel.source == Project::ChannelSource::Buffer)
             return renderer->getBufferTexture(channel.buffer);
         if (channel.source != Project::ChannelSource::Texture2D && channel.source != Project::ChannelSource::Cubemap &&
-            channel.source != Project::ChannelSource::Volume)
+            channel.source != Project::ChannelSource::Volume && channel.source != Project::ChannelSource::Video)
             return 0;
 
         try

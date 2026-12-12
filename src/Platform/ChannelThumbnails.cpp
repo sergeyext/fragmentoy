@@ -19,7 +19,7 @@ ChannelThumbnails::~ChannelThumbnails()
 
 std::optional<std::array<int, 3>> ChannelThumbnails::add(const Assets::ChannelAsset& asset)
 {
-    if (asset.isVideo)
+    if (asset.isVideo && asset.previewPath.empty())
     {
         textures.push_back(0);
         return asset.dimensions;
@@ -28,8 +28,14 @@ std::optional<std::array<int, 3>> ChannelThumbnails::add(const Assets::ChannelAs
     std::optional<std::array<int, 3>> dimensions;
     try
     {
-        const auto image = Assets::decodeChannel(asset, false);
-        dimensions = std::array {image.width, image.height, image.depth};
+        auto previewAsset = asset;
+        if (asset.isVideo)
+        {
+            previewAsset.path = asset.previewPath;
+            previewAsset.isVideo = false;
+        }
+        const auto image = Assets::decodeChannel(previewAsset, false);
+        dimensions = asset.isVideo ? asset.dimensions : std::optional {std::array {image.width, image.height, image.depth}};
         const int width = std::min(image.width, 128);
         const int height = std::min(image.height, 128);
         std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 4);
@@ -84,6 +90,7 @@ std::optional<std::array<int, 3>> ChannelThumbnails::add(const Assets::ChannelAs
     catch (const std::exception& error)
     {
         std::cerr << "Thumbnail: " << error.what() << '\n';
+        if (asset.isVideo) dimensions = asset.dimensions;
     }
     textures.push_back(texture);
     return dimensions;

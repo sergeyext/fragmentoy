@@ -67,9 +67,11 @@ bool parseControlChannelArguments(const protocol::Json& args, Command& command, 
         else if (type == "texture2d") value.type = Project::ChannelSource::Texture2D;
         else if (type == "cubemap") value.type = Project::ChannelSource::Cubemap;
         else if (type == "volume") value.type = Project::ChannelSource::Volume;
+        else if (type == "video") value.type = Project::ChannelSource::Video;
         else return invalid("Unknown channel source type");
         const bool asset = value.type == Project::ChannelSource::Texture2D ||
-            value.type == Project::ChannelSource::Cubemap || value.type == Project::ChannelSource::Volume;
+            value.type == Project::ChannelSource::Cubemap || value.type == Project::ChannelSource::Volume ||
+            value.type == Project::ChannelSource::Video;
         if (value.type == Project::ChannelSource::Buffer)
         {
             if (source.size() != 2 || !source.contains("buffer") || !source["buffer"].is_string())
@@ -250,7 +252,7 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             {"buffer", {{"type", "string"}, {"enum", {"A", "B", "C", "D"}}}}}},
             {"required", {"type", "buffer"}}, {"additionalProperties", false}},
         {{"type", "object"}, {"properties", {{"type", {{"type", "string"},
-            {"enum", {"texture2d", "cubemap", "volume"}}}}, {"asset", assetSchema}}},
+            {"enum", {"texture2d", "cubemap", "volume", "video"}}}}, {"asset", assetSchema}}},
             {"required", {"type", "asset"}}, {"additionalProperties", false}}
     }}};
     const protocol::Json samplerSchema = {{"type", "object"}, {"properties", {

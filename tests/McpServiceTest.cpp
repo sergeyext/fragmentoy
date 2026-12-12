@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <thread>
 #include <limits>
 #include <stdexcept>
@@ -212,6 +213,62 @@ TEST(McpServiceTest, DynamicDiscoveryAndDisabledCalls)
     EXPECT_EQ((*channel)["inputSchema"]["properties"]["action"]["default"], "get");
     EXPECT_EQ((*channel)["inputSchema"]["required"], (mcp::protocol::Json::array({"pass", "channel"})));
     EXPECT_EQ((*channel)["inputSchema"]["additionalProperties"], false);
+    const auto& mediaTypes = (*channel)["inputSchema"]["properties"]["source"]["oneOf"][2]
+        ["properties"]["type"]["enum"];
+    EXPECT_NE(std::find(mediaTypes.begin(), mediaTypes.end(), "video"), mediaTypes.end());
+    Ftoy::Project::ProjectChannel current;
+    const auto callChannel = [&](const mcp::protocol::Json& arguments)
+    {
+        const mcp::protocol::Json request = {{"jsonrpc", "2.0"}, {"id", 21}, {"method", "tools/call"},
+            {"params", {{"name", "control_channel"}, {"arguments", arguments}}}};
+        auto response = std::async(std::launch::async, [&]
+        {
+            httplib::Client caller("127.0.0.1", port);
+            caller.set_read_timeout(3, 0);
+            return caller.Post("/mcp", headers(first), request.dump(), "application/json");
+        });
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (dispatcher.pending() == 0 && response.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready &&
+               std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
+        dispatcher.drain([&](Ftoy::Mcp::Command command)
+        {
+            if (command.channelAction == Ftoy::Mcp::Command::ChannelAction::Set)
+            {
+                const auto& source = *command.channelPatch.source;
+                current.source = source.type;
+                current.assetId = source.assetId;
+                current.assetPath = source.assetPath;
+                current.sampler.filter = *command.channelPatch.filter;
+                current.sampler.repeat = *command.channelPatch.repeat;
+                current.sampler.anisotropy = *command.channelPatch.anisotropy;
+            }
+            else if (command.channelAction == Ftoy::Mcp::Command::ChannelAction::Remove)
+                current.source = Ftoy::Project::ChannelSource::None;
+            Ftoy::Mcp::DispatchResult result;
+            result.channel = current;
+            if (current.source == Ftoy::Project::ChannelSource::Video)
+                result.samplerApplicability = {true, true, true};
+            return result;
+        });
+        const auto reply = response.get();
+        EXPECT_TRUE(reply);
+        return reply ? mcp::protocol::Json::parse(reply->body)["result"]["structuredContent"] : mcp::protocol::Json {};
+    };
+    for (const auto& identity : {mcp::protocol::Json {{"id", "video-stem"}},
+                                 mcp::protocol::Json {{"path", "media/video.webm"}}})
+    {
+        const auto set = callChannel({{"pass", "image"}, {"channel", 0}, {"action", "set"},
+            {"source", {{"type", "video"}, {"asset", identity}}},
+            {"sampler", {{"repeat", false}, {"filter", "mipmap"}, {"anisotropy", 8}}}});
+        EXPECT_EQ(set["source"]["type"], "video");
+        EXPECT_EQ(set["source"]["asset"], identity);
+        EXPECT_EQ(set["sampler"], (mcp::protocol::Json {{"repeat", false}, {"filter", "mipmap"}, {"anisotropy", 8}}));
+        const auto get = callChannel({{"pass", "image"}, {"channel", 0}, {"action", "get"}});
+        EXPECT_EQ(get["source"], set["source"]);
+        const auto remove = callChannel({{"pass", "image"}, {"channel", 0}, {"action", "remove"}});
+        EXPECT_EQ(remove["source"]["type"], "none");
+    }
     EXPECT_EQ(std::count_if(tools.begin(), tools.end(), [](const auto& tool)
         { return tool["name"] == "get_app_image"; }), 1);
     EXPECT_NE(response->body.find("fragmentoy_status"), std::string::npos);
@@ -333,4 +390,32 @@ TEST(McpServiceTest, GeneratedVolumeChannelArguments)
         {"action", "set"}, {"source", {{"type", "volumeA"}, {"asset", {{"id", "x"}}}}}}, command, error));
     EXPECT_FALSE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0},
         {"action", "set"}, {"sampler", {{"flipY", true}}}}, command, error));
+}
+
+TEST(McpServiceTest, VideoChannelArguments)
+{
+    auto command = Ftoy::Mcp::Command(Ftoy::Mcp::Command::Type::ControlChannel);
+    auto error = std::string {};
+    for (const auto& key : {"id", "path"})
+    {
+        const mcp::protocol::Json source = {{"type", "video"}, {"asset", {{key, "movie.webm"}}}};
+        ASSERT_TRUE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0},
+            {"action", "set"}, {"source", source},
+            {"sampler", {{"repeat", false}, {"filter", "mipmap"}, {"anisotropy", 8}}}}, command, error)) << error;
+        ASSERT_TRUE(command.channelPatch.source);
+        EXPECT_EQ(command.channelPatch.source->type, Ftoy::Project::ChannelSource::Video);
+        EXPECT_EQ(key == std::string_view("id") ? command.channelPatch.source->assetId :
+            command.channelPatch.source->assetPath, "movie.webm");
+        EXPECT_EQ(command.channelPatch.filter, Ftoy::Project::ProjectSampler::Filter::Mipmap);
+        EXPECT_EQ(command.channelPatch.repeat, false);
+        EXPECT_EQ(command.channelPatch.anisotropy, 8);
+    }
+    for (const auto& asset : std::vector<mcp::protocol::Json> {
+        mcp::protocol::Json::object(), {{"id", ""}}, {{"id", "a"}, {"path", "b"}}, {{"path", 3}}})
+        EXPECT_FALSE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0},
+            {"action", "set"}, {"source", {{"type", "video"}, {"asset", asset}}}}, command, error));
+    EXPECT_TRUE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0},
+        {"action", "get"}}, command, error));
+    EXPECT_TRUE(Ftoy::Mcp::parseControlChannelArguments({{"pass", "image"}, {"channel", 0},
+        {"action", "remove"}}, command, error));
 }

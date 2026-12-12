@@ -24,6 +24,7 @@ struct ChannelPatch
     std::optional<bool> repeat;
     std::optional<Project::ProjectSampler::Filter> filter;
     std::optional<int> anisotropy;
+    std::optional<bool> flipY;
 };
 struct SamplerApplicability
 {
@@ -39,6 +40,7 @@ void removePass(Project::Project& project, std::string_view pass);
 Project::ProjectChannel& getChannel(Project::Project& project, std::string_view pass, int index);
 Project::ProjectChannel makeChannelCandidate(const Project::Project& project,
     const Project::ProjectChannel& current, const ChannelPatch& patch);
+ChannelPatch copyVideoBinding(const Project::ProjectChannel& channel);
 void openProject(ProjectSession& session, const std::filesystem::path& path, bool discardUnsaved,
     bool requireAbsolute = true);
 void reloadProject(ProjectSession& session, bool discardUnsaved);

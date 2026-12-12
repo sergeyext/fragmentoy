@@ -16,6 +16,7 @@
 #include "Assets/VideoConfig.hpp"
 #include "App/SoundPlayback.hpp"
 #include "Platform/FramebufferCapture.hpp"
+#include "Platform/ChannelThumbnails.hpp"
 #include "Render/ImageRenderer.hpp"
 
 
@@ -76,6 +77,40 @@ protected:
         return {pixels[0], pixels[1], pixels[2], pixels[3]};
     }
 };
+
+TEST_F(ImageRendererTest, VideoThumbnailsUsePackagedFirstFrameAndKeepDimensions)
+{
+    const auto assets = Ftoy::Assets::channelAssets(FRAGMENTOY_RESOURCES);
+    Ftoy::Platform::ChannelThumbnails thumbnails;
+    auto count = std::size_t {0};
+    for (const auto& asset : assets)
+    {
+        if (!asset.isVideo) continue;
+        SCOPED_TRACE(asset.path.string());
+        const auto dimensions = thumbnails.add(asset);
+        ASSERT_EQ(dimensions, asset.dimensions);
+        const auto texture = thumbnails.getTexture(count++);
+        ASSERT_NE(texture, 0u);
+        auto preview = asset;
+        preview.isVideo = false;
+        preview.path = asset.previewPath;
+        const auto decoded = Ftoy::Assets::decodeChannel(preview, false);
+        GLint width = 0, height = 0;
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+        ASSERT_EQ(width, std::min(decoded.width, 128));
+        ASSERT_EQ(height, std::min(decoded.height, 128));
+        std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 4);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        EXPECT_TRUE(std::equal(pixels.begin(), pixels.begin() + 4, decoded.pixels[0].begin()));
+    }
+    EXPECT_EQ(count, 4u);
+    Ftoy::Assets::ChannelAsset relative;
+    relative.isVideo = true;
+    EXPECT_FALSE(thumbnails.add(relative));
+    EXPECT_EQ(thumbnails.getTexture(count), 0u);
+}
 
 struct VideoTextureCalls
 {

@@ -1106,3 +1106,63 @@ TEST(ProjectOperationsTest, VideoRejectsMissingFilesAndStagesExistingFiles)
     EXPECT_EQ(session.getProject().image.channels[0].assetPath, "invalid.webm");
     fs::remove_all(dir);
 }
+
+TEST(ProjectOperationsTest, VideoChannelCanBeSetQueriedAndRemoved)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-video-channel-controls";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    Ftoy::App::ProjectSession session(FRAGMENTOY_RESOURCES);
+    Ftoy::App::saveProject(session, dir / "project.json");
+    const auto& catalog = session.getCatalog();
+    const auto video = std::ranges::find_if(catalog, [](const auto& asset) { return asset.isVideo; });
+    ASSERT_NE(video, catalog.end());
+    Ftoy::App::ChannelPatch patch;
+    patch.source = Ftoy::App::ChannelSourceValue {Ftoy::Project::ChannelSource::Video,
+        Ftoy::Project::pathUtf8(video->path.stem()), {}, -1};
+    patch.filter = Ftoy::Project::ProjectSampler::Filter::Mipmap;
+    patch.repeat = false;
+    patch.anisotropy = 8;
+    ASSERT_TRUE(session.updateChannel("image", 0, patch));
+    const auto& byId = Ftoy::App::getChannel(session.getProject(), "image", 0);
+    EXPECT_EQ(byId.source, Ftoy::Project::ChannelSource::Video);
+    EXPECT_EQ(byId.assetId, patch.source->assetId);
+    EXPECT_FALSE(byId.sampler.repeat);
+    EXPECT_EQ(byId.sampler.filter, Ftoy::Project::ProjectSampler::Filter::Mipmap);
+    EXPECT_EQ(byId.sampler.anisotropy, 8);
+    const auto snapshot = mcp::protocol::Json::parse(Ftoy::Project::serializeProjectSnapshot(session.getProject()));
+    EXPECT_EQ(snapshot["passes"]["image"]["channels"][0]["type"], "video");
+    EXPECT_EQ(snapshot["passes"]["image"]["channels"][0]["asset"]["id"], byId.assetId);
+    fs::copy_file(video->path, dir / "external.webm");
+    patch.source = Ftoy::App::ChannelSourceValue {Ftoy::Project::ChannelSource::Video, {}, "external.webm", -1};
+    ASSERT_TRUE(session.updateChannel("image", 0, patch));
+    EXPECT_EQ(Ftoy::App::getChannel(session.getProject(), "image", 0).assetPath, "external.webm");
+    patch = {};
+    patch.source = Ftoy::App::ChannelSourceValue {};
+    ASSERT_TRUE(session.updateChannel("image", 0, patch));
+    const auto& removed = Ftoy::App::getChannel(session.getProject(), "image", 0);
+    EXPECT_EQ(removed.source, Ftoy::Project::ChannelSource::None);
+    EXPECT_EQ(removed.sampler.anisotropy, 8);
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, CopyVideoBindingPreservesIdentitySamplerAndOrientation)
+{
+    Ftoy::Project::Project project;
+    auto source = Ftoy::Project::ProjectChannel {};
+    source.source = Ftoy::Project::ChannelSource::Video;
+    source.assetId = "video-stem";
+    source.sampler.repeat = false;
+    source.sampler.filter = Ftoy::Project::ProjectSampler::Filter::Mipmap;
+    source.sampler.anisotropy = 8;
+    source.flipY = false;
+    const auto byId = Ftoy::App::makeChannelCandidate(project, {}, Ftoy::App::copyVideoBinding(source));
+    EXPECT_EQ(byId, source);
+    source.assetId.clear();
+    source.assetPath = "media/video.webm";
+    source.flipY = true;
+    const auto byPath = Ftoy::App::makeChannelCandidate(project, byId, Ftoy::App::copyVideoBinding(source));
+    EXPECT_EQ(byPath, source);
+    source.source = Ftoy::Project::ChannelSource::Texture2D;
+    EXPECT_THROW(Ftoy::App::copyVideoBinding(source), std::runtime_error);
+}
