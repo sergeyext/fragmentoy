@@ -295,7 +295,6 @@ endif()
 
 include(cmake/FFmpeg.cmake)
 add_executable(fragmentoy main.cpp)
-add_dependencies(fragmentoy ffmpeg)
 target_link_libraries(fragmentoy PRIVATE fragmentoy_application angle_translator)
 target_include_directories(fragmentoy PRIVATE third_party/cxxopts)
 
@@ -319,6 +318,10 @@ elseif(SANITIZE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(fragmentoy_ffmpeg_tests tests/FFmpegTest.cpp)
+    target_link_libraries(fragmentoy_ffmpeg_tests PRIVATE FFmpeg::Video)
+    add_test(NAME fragmentoy_ffmpeg_tests COMMAND fragmentoy_ffmpeg_tests)
+
     add_executable(fragmentoy_browser_bridge_tests tests/BrowserBridgeTest.cpp)
     target_include_directories(fragmentoy_browser_bridge_tests PRIVATE third_party/cxxmcp/third_party/httplib)
     target_link_libraries(fragmentoy_browser_bridge_tests PRIVATE fragmentoy_browser_bridge GTest::gtest_main nlohmann_json::nlohmann_json)

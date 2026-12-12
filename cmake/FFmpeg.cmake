@@ -17,13 +17,14 @@ endif()
 set(ffmpeg_configure_args
     --disable-everything
     --disable-autodetect
+    --disable-iconv
     --disable-programs
     --disable-doc
     --disable-checkasm
     --disable-network
     --disable-avdevice
     --disable-avfilter
-    --disable-swscale
+    --enable-swscale
     --disable-swresample
     --disable-shared
     --enable-static
@@ -39,6 +40,17 @@ elseif(NOT WIN32)
 else()
     list(APPEND ffmpeg_configure_args "--cc=${CMAKE_C_COMPILER}")
 endif()
+
+file(MAKE_DIRECTORY "${ffmpeg_binary_dir}")
+set(ffmpeg_archives)
+foreach(component IN ITEMS avformat avcodec swscale avutil)
+    if(MSVC)
+        set(archive "${ffmpeg_binary_dir}/lib${component}/${component}.lib")
+    else()
+        set(archive "${ffmpeg_binary_dir}/lib${component}/lib${component}.a")
+    endif()
+    list(APPEND ffmpeg_archives "${archive}")
+endforeach()
 
 if(CMAKE_GENERATOR MATCHES "^(Unix|MSYS|MinGW) Makefiles$")
     # Recursive GNU Make inherits the parent's jobserver, including --parallel N.
@@ -58,6 +70,31 @@ ExternalProject_Add(ffmpeg
     UPDATE_COMMAND ""
     CONFIGURE_COMMAND "${FRAGMENTOY_FFMPEG_SH}" "${ffmpeg_source_dir}/configure" ${ffmpeg_configure_args}
     BUILD_COMMAND ${ffmpeg_build_command}
+    BUILD_BYPRODUCTS ${ffmpeg_archives} "${ffmpeg_binary_dir}/ffbuild/config.mak"
     BUILD_ALWAYS TRUE
     INSTALL_COMMAND ""
     TEST_COMMAND "")
+
+# FFmpeg determines its system libraries during configure. Preserve those exact
+# results rather than assuming a particular platform or toolchain's libraries.
+set(ffmpeg_link_response "${ffmpeg_binary_dir}/fragmentoy-system-libs.rsp")
+add_custom_command(OUTPUT "${ffmpeg_link_response}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DFFMPEG_CONFIG=${ffmpeg_binary_dir}/ffbuild/config.mak"
+        "-DFFMPEG_RESPONSE=${ffmpeg_link_response}"
+        "-DFFMPEG_MSVC=${MSVC}"
+        -P "${CMAKE_CURRENT_LIST_DIR}/FFmpegLink.cmake"
+    DEPENDS ffmpeg "${ffmpeg_binary_dir}/ffbuild/config.mak" "${CMAKE_CURRENT_LIST_DIR}/FFmpegLink.cmake"
+    VERBATIM)
+add_custom_target(ffmpeg_link_metadata DEPENDS "${ffmpeg_link_response}")
+
+add_library(fragmentoy_ffmpeg INTERFACE)
+add_library(FFmpeg::Video ALIAS fragmentoy_ffmpeg)
+add_dependencies(fragmentoy_ffmpeg ffmpeg_link_metadata)
+target_include_directories(fragmentoy_ffmpeg SYSTEM INTERFACE "${ffmpeg_source_dir}" "${ffmpeg_binary_dir}")
+target_link_libraries(fragmentoy_ffmpeg INTERFACE ${ffmpeg_archives})
+if(MSVC)
+    target_link_options(fragmentoy_ffmpeg INTERFACE "@${ffmpeg_link_response}")
+else()
+    target_link_libraries(fragmentoy_ffmpeg INTERFACE "-Wl,@${ffmpeg_link_response}")
+endif()

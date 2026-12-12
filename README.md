@@ -58,8 +58,9 @@ available). Defaults are `FT_X11=ON` and `FT_WAYLAND=AUTO`. Both backends can
 be enabled in one build; at least one must be enabled. For example, configure
 with `-DFT_X11=ON -DFT_WAYLAND=OFF` for an X11-only build.
 
-FFmpeg is built as static libraries in the CMake build directory, not in its
-submodule. It is not linked to Fragmentoy yet. On Windows, use MSYS2's
+FFmpeg's minimal static decoding libraries are built in the CMake build directory,
+not in its submodule. The FFmpeg link test uses them directly; no FFmpeg
+command-line tools are needed at runtime. On Windows, use MSYS2's
 POSIX shell and GNU Make (put its `usr/bin` on PATH along with NASM).
 For MSVC builds, also use a Visual Studio developer environment with
 `cl.exe` and the Microsoft linker available. FFmpeg requires source and
