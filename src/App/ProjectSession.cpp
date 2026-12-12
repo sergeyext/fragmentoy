@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Assets/ChannelAssets.hpp"
+#include "Assets/VideoDecoder.hpp"
 #include "Project/ProjectFile.hpp"
 #include "Project/ProjectPaths.hpp"
 #include "Render/ImageInputs.hpp"
@@ -180,15 +181,19 @@ static std::pair<Project::Project, std::vector<Assets::ChannelAsset>> loadCandid
                                          channel.assetPath);
             if (channel.source != Project::ChannelSource::Texture2D &&
                 channel.source != Project::ChannelSource::Cubemap &&
-                channel.source != Project::ChannelSource::Volume)
+                channel.source != Project::ChannelSource::Volume && channel.source != Project::ChannelSource::Video)
                 continue;
             const auto asset = Assets::resolveChannelAsset(channel, catalog, assetBase);
-            static_cast<void>(Assets::decodeChannel(asset, channel.flipY));
+            if (asset.isVideo)
+            {
+                const Assets::VideoDecoder probe(asset.path);
+            }
+            else static_cast<void>(Assets::decodeChannel(asset, channel.flipY));
             if (channel.assetPath.empty())
                 continue;
             const auto found = std::ranges::find_if(candidateAssets,
                                                     [&](const Assets::ChannelAsset& item)
-                                                    { return item.path == asset.path && item.kind == asset.kind; });
+                                                    { return item.path == asset.path && item.kind == asset.kind && item.isVideo == asset.isVideo; });
             if (found == candidateAssets.end())
                 candidateAssets.emplace_back(asset);
         }
@@ -276,14 +281,19 @@ bool ProjectSession::updateChannel(const std::string_view pass, const int index,
     if (candidate == current)
         return false;
     if (patch.source && (candidate.source == Project::ChannelSource::Texture2D ||
-        candidate.source == Project::ChannelSource::Cubemap || candidate.source == Project::ChannelSource::Volume))
+        candidate.source == Project::ChannelSource::Cubemap || candidate.source == Project::ChannelSource::Volume ||
+        candidate.source == Project::ChannelSource::Video))
     {
         if (!candidate.assetPath.empty() && Project::utf8Path(candidate.assetPath).is_absolute())
             throw std::runtime_error("Asset path must be relative to the project");
         const auto asset = Assets::resolveChannelAsset(candidate, getCatalog(), path);
-        static_cast<void>(Assets::decodeChannel(asset, candidate.flipY));
+        if (asset.isVideo)
+        {
+            const Assets::VideoDecoder probe(asset.path);
+        }
+        else static_cast<void>(Assets::decodeChannel(asset, candidate.flipY));
         if (!candidate.assetPath.empty() && std::ranges::none_of(assets, [&](const auto& item)
-            { return item.path == asset.path && item.kind == asset.kind; }))
+            { return item.path == asset.path && item.kind == asset.kind && item.isVideo == asset.isVideo; }))
             assets.push_back(asset);
     }
     current = std::move(candidate);
@@ -321,6 +331,8 @@ Render::ImageProject ProjectSession::prepareRenderProject() const
                 const auto asset = Assets::resolveChannelAsset(selection, getCatalog(), path);
                 channel = Assets::decodeChannel(asset, selection.flipY);
             }
+            if (selection.source == Project::ChannelSource::Video)
+                throw std::runtime_error("Video playback is not yet available");
             if (selection.source == Project::ChannelSource::Keyboard)
                 channel.keyboard = true;
             if (selection.source == Project::ChannelSource::Buffer)

@@ -18,6 +18,8 @@ struct ChannelAsset
     std::string name;
     Render::PixelFormat format;
     std::optional<std::array<int, 3>> dimensions;
+    bool isVideo = false;
+    std::filesystem::path previewPath {};
 };
 
 std::vector<ChannelAsset> channelAssets(const std::filesystem::path& root);

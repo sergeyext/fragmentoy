@@ -422,7 +422,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             const auto& assets = session.getAssets();
             const auto found = std::ranges::find_if(assets, [&](const Assets::ChannelAsset& asset)
             {
-                return asset.path == resolved.path && asset.kind == resolved.kind;
+                return asset.path == resolved.path && asset.kind == resolved.kind && asset.isVideo == resolved.isVideo;
             });
             if (found != assets.end())
                 return thumbnails.getTexture(static_cast<std::size_t>(found - assets.begin()));

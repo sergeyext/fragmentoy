@@ -19,6 +19,11 @@ ChannelThumbnails::~ChannelThumbnails()
 
 std::optional<std::array<int, 3>> ChannelThumbnails::add(const Assets::ChannelAsset& asset)
 {
+    if (asset.isVideo)
+    {
+        textures.push_back(0);
+        return asset.dimensions;
+    }
     unsigned texture = 0;
     std::optional<std::array<int, 3>> dimensions;
     try

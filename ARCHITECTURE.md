@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-Fragmentoy is a native Shadertoy playground for Windows and Linux. The target is Image, optional Buffer A–D, Cube A, Volume A and procedural Sound, Common, four input channels per rendering pass, static 2D/3D/cubemap assets, keyboard and mouse. Audio file/video playback, audio input and webcam are outside the scope. Arbitrary shader stages, custom render graphs, online services and material systems are outside the product scope.
+Fragmentoy is a native Shadertoy playground for Windows and Linux. The target is Image, optional Buffer A–D, Cube A, Volume A and procedural Sound, Common, four input channels per rendering pass, static 2D/3D/cubemap assets, local video inputs, keyboard and mouse. Audio file playback, audio input and webcam are outside the scope. Arbitrary shader stages, custom render graphs, online services and material systems are outside the product scope.
 
 Use the existing C++20 stack in `CMakeLists.txt`, including the goossens ImGuiColorTextEdit editor. Keep the two stb headers vendored as ordinary files with their implementations compiled once in `third_party/stb/stb.cpp`.
 
@@ -38,6 +38,8 @@ Use one GL context on the main thread. Make the context current before initializ
 | `src/Project/` | Defines the authored model, paths and [native JSON storage](doc/PROJECT_FORMAT.md). The `fragmentoy_project` CMake target keeps its JSON dependency private. |
 | `src/Git/` | Reads shader baselines from Git HEAD and calculates line changes without exposing libgit2 types. |
 
+Local video assets use stable catalog IDs or project-relative paths, with packaged first-frame previews. Authored bindings and sampler settings are saved; decoder, queue and playback state are transient.
+
 The application borrows the platform context and destroys the renderer and thumbnail cache before the context. The media decoder uses the CPU input contract. The workspace receives the authored project and borrows textures for the duration of the frame.
 
 The executable and in-process automated runs link the same application code. Automated runs provide a hidden context,
@@ -50,7 +52,7 @@ C++ namespaces use the root `Ftoy` followed by the PascalCase paths under `src/`
 ## Shader and frame contract
 
 - Each enabled rendering pass has source and exactly four channel slots. Prepend Common to the fragment source of every enabled pass. Generate the ES header (including precision), uniforms, Common, pass source and fragment entry point in one place. Translate the assembled source using ANGLE with uninitialized locals initialized to zero; preserve the authored source unchanged. The wrapper passes the output color and `gl_FragCoord.xy` to `mainImage`. Cube A instead calls `mainCubemap(out vec4, in vec2, in vec3, in vec3)` with face-local pixel coordinates, zero ray origin and normalized OpenGL cubemap face direction. Map ANGLE diagnostics back to Common or the named pass and original line. Report subsequent driver errors without claiming a mapping from translated source to authored source.
-- Derive sampler declarations and runtime bindings from the same channel description. Use `sampler2D` for static images, buffers and keyboard, `sampler3D` for volumes and `samplerCube` for cubemaps. Honor per-channel filtering and wrapping even when two channels share a texture. Apply vertical flip where supported. Preserve original media and identifiers in `resources/`. Record provenance and licensing alongside catalog entries.
+- Derive sampler declarations and runtime bindings from the same channel description. Use `sampler2D` for static images, video, buffers and keyboard, `sampler3D` for volumes and `samplerCube` for cubemaps. Honor per-channel filtering and wrapping even when two channels share a texture. Apply vertical flip where supported. Preserve original media and identifiers in `resources/`. Record provenance and licensing alongside catalog entries.
 - For each unbound channel use the renderer’s shared 1×1 RGBA8 texture with normalized RGBA (0, 0, 0, 1), a `sampler2D`, nearest filtering and clamp-to-edge. Report zero for its channel resolution and time. This fallback is a Fragmentoy convention.
 - Allow ordinary user-declared uniforms and leave them at their GLSL ES link-time zero values. Reflect each linked candidate before publication. Reject unsupported active custom samplers and active uniform blocks with a pass diagnostic. Custom uniform controls are outside scope.
 - Supply `vec3 iResolution` (target pixels, pixel aspect 1), `float iTime`, `float iTimeDelta`, `int iFrame` (first frame 0), `float iFrameRate`, `vec4 iMouse`, `vec4 iDate`, `float iSampleRate`, `float iChannelTime[4]` and `vec3 iChannelResolution[4]`. For bound channels, report the input dimensions.

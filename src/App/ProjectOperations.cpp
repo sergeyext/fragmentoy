@@ -11,6 +11,7 @@ SamplerApplicability samplerApplicability(const Project::ChannelSource source)
     switch (source)
     {
     case Project::ChannelSource::Texture2D:
+    case Project::ChannelSource::Video:
     case Project::ChannelSource::Buffer:
     case Project::ChannelSource::Volume:
     case Project::ChannelSource::VolumeA: return {true, true, true};
@@ -174,7 +175,8 @@ Project::ProjectChannel makeChannelCandidate(const Project::Project& project,
     {
         const auto& source = *patch.source;
         const bool asset = source.type == Project::ChannelSource::Texture2D ||
-            source.type == Project::ChannelSource::Cubemap || source.type == Project::ChannelSource::Volume;
+            source.type == Project::ChannelSource::Cubemap || source.type == Project::ChannelSource::Volume ||
+            source.type == Project::ChannelSource::Video;
         if (asset ? (source.assetId.empty() == source.assetPath.empty()) :
             (!source.assetId.empty() || !source.assetPath.empty()))
             throw std::runtime_error("Invalid channel asset identity");
@@ -188,7 +190,7 @@ Project::ProjectChannel makeChannelCandidate(const Project::Project& project,
             throw std::runtime_error("Cube A is not enabled");
         if (source.type == Project::ChannelSource::VolumeA && !project.volumeA)
             throw std::runtime_error("Volume A is not enabled");
-        if (source.type < Project::ChannelSource::None || source.type > Project::ChannelSource::VolumeA)
+        if (source.type < Project::ChannelSource::None || source.type > Project::ChannelSource::Video)
             throw std::runtime_error("Invalid channel source");
         candidate.source = source.type;
         candidate.assetId = source.assetId;

@@ -1394,9 +1394,16 @@ TEST(ChannelAssetsTest, BundledFilesDecode)
     const auto assets = Ftoy::Assets::channelAssets(FRAGMENTOY_RESOURCES);
     bool foundTexture = false;
     bool foundCube = false;
+    int videoCount = 0;
     for (const auto& asset : assets)
     {
         SCOPED_TRACE(asset.path.string());
+        if (asset.isVideo)
+        {
+            ++videoCount;
+            EXPECT_TRUE(std::filesystem::is_regular_file(asset.previewPath));
+            continue; // CPU decoder and preview pixels are covered by ChannelAssets tests.
+        }
         const auto channel = Ftoy::Assets::decodeChannel(asset, true);
         EXPECT_GT(channel.width, 0);
         EXPECT_GT(channel.height, 0);
@@ -1414,6 +1421,7 @@ TEST(ChannelAssetsTest, BundledFilesDecode)
     }
     EXPECT_TRUE(foundTexture);
     EXPECT_TRUE(foundCube);
+    EXPECT_EQ(videoCount, 4);
 }
 
 TEST_F(ImageRendererTest, RejectsCustomSamplerAndUniformBlock)

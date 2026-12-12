@@ -131,4 +131,6 @@ Fragmentoy's own source code is licensed under the [MIT License](LICENSE). Third
 
 The bundled Shadertoy texture files were obtained from the [brisingre/shadertoy-media](https://github.com/brisingre/shadertoy-media) repository.
 
+The packaged video previews are first frames derived from the bundled videos. The source and licensing of those videos have not been independently verified; `resources/LICENSE` contains an unverified claim about the resources.
+
 All textures originate from the Shadertoy media library and are included solely for shader compatibility. They are not part of Fragmentoy, remain the property of their respective copyright holders, and are not relicensed by this project.

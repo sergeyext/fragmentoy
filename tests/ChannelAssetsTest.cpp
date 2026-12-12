@@ -5,6 +5,9 @@
 
 #include <gtest/gtest.h>
 #include <stb_image_write.h>
+#include <stb_image.h>
+
+#include "Assets/VideoDecoder.hpp"
 
 #include "Assets/ChannelAssets.hpp"
 
@@ -180,5 +183,56 @@ TEST(ChannelAssets, VolumeHeaderAndRelativeResolution)
     different.kind = Ftoy::Render::StaticMediaKind::Texture2D;
     EXPECT_THROW(Ftoy::Assets::resolveChannelAsset(channel, std::span(&different, 1), root / "project.json"),
                  std::runtime_error);
+    std::filesystem::remove_all(root);
+}
+
+TEST(ChannelAssets, BundledVideoPreviewsMatchDecodedFirstFrame)
+{
+    const auto catalog = Ftoy::Assets::channelAssets(FRAGMENTOY_RESOURCES);
+    int count = 0;
+    for (const auto& asset : catalog)
+    {
+        if (!asset.isVideo) continue;
+        ++count;
+        ASSERT_TRUE(asset.dimensions);
+        EXPECT_EQ(asset.format.channels, 4);
+        EXPECT_EQ(asset.format.componentType, Ftoy::Render::PixelFormat::ComponentType::UInt8);
+        Ftoy::Assets::VideoDecoder decoder(asset.path);
+        EXPECT_EQ(decoder.width(), (*asset.dimensions)[0]);
+        EXPECT_EQ(decoder.height(), (*asset.dimensions)[1]);
+        std::vector<std::uint8_t> pixels(decoder.frameBytes());
+        Ftoy::Assets::VideoFrameInfo info;
+        ASSERT_TRUE(decoder.next(pixels, info));
+        int width = 0, height = 0, channels = 0;
+        auto* const preview = stbi_load(asset.previewPath.string().c_str(), &width, &height, &channels, 4);
+        ASSERT_NE(preview, nullptr);
+        ASSERT_EQ(width, decoder.width());
+        ASSERT_EQ(height, decoder.height());
+        EXPECT_TRUE(std::equal(pixels.begin(), pixels.end(), preview));
+        stbi_image_free(preview);
+        EXPECT_THROW(Ftoy::Assets::decodeChannel(asset, false), std::runtime_error);
+        Ftoy::Project::ProjectChannel selection;
+        selection.source = Ftoy::Project::ChannelSource::Video;
+        selection.assetId = asset.path.stem().string();
+        EXPECT_EQ(Ftoy::Assets::resolveChannelAsset(selection, catalog, {}).path, asset.path);
+        selection.source = Ftoy::Project::ChannelSource::Texture2D;
+        EXPECT_THROW(Ftoy::Assets::resolveChannelAsset(selection, catalog, {}), std::runtime_error);
+    }
+    EXPECT_EQ(count, 4);
+}
+
+TEST(ChannelAssets, MissingVideoPreviewIsSafeAndInvalidMetadataIsRejected)
+{
+    const auto root = std::filesystem::temp_directory_path() / "fragmentoy-video-manifest-test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "videos");
+    std::ofstream(root / "videos" / "sample.webm") << "video fixture";
+    std::ofstream(root / "assets.json") << R"({"videos":{"sample":{"name":"Video","channels":4,"componentType":"uint8","width":4,"height":3}}})";
+    const auto assets = Ftoy::Assets::channelAssets(root);
+    ASSERT_EQ(assets.size(), 1u);
+    EXPECT_TRUE(assets.front().isVideo);
+    EXPECT_FALSE(std::filesystem::exists(assets.front().previewPath));
+    std::ofstream(root / "assets.json") << R"({"videos":{"sample":{"name":"Video","channels":3,"componentType":"uint8","width":4,"height":3}}})";
+    EXPECT_THROW(Ftoy::Assets::channelAssets(root), std::runtime_error);
     std::filesystem::remove_all(root);
 }

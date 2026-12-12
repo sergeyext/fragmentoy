@@ -176,6 +176,8 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
         channel.source = ChannelSource::CubeA;
     else if (type == "volumeA")
         channel.source = ChannelSource::VolumeA;
+    else if (type == "video")
+        channel.source = ChannelSource::Video;
     else
         invalid(where + ".type", "unsupported channel type " + type);
 
@@ -195,7 +197,7 @@ static ProjectChannel readChannel(const Json& value, const std::string& where, s
     else if (hasLegacy)
         channel.flipY = legacy->get<bool>();
     const bool assetType = channel.source == ChannelSource::Texture2D || channel.source == ChannelSource::Cubemap ||
-                           channel.source == ChannelSource::Volume;
+                           channel.source == ChannelSource::Volume || channel.source == ChannelSource::Video;
     if (assetType)
     {
         const auto& asset = required(value, "asset", where);
@@ -345,6 +347,9 @@ static Json writeChannel(const ProjectChannel& channel)
         break;
     case ChannelSource::VolumeA:
         type = "volumeA";
+        break;
+    case ChannelSource::Video:
+        type = "video";
         break;
     default:
         throw std::runtime_error("Invalid project channel type");

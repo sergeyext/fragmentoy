@@ -29,11 +29,11 @@ subsequent saves, including Save As.
 
 An empty channel is `null`, or an object with `"type": "none"` to retain
 sampler and orientation preferences. Other channel types are `texture2d`, `cubemap`,
-`buffer`, `volume`, `keyboard`, `cubeA`, and `volumeA`. A `cubeA` channel references the
+`buffer`, `volume`, `video`, `keyboard`, `cubeA`, and `volumeA`. A `cubeA` channel references the
 generated Cube A pass, which must be present. It has no asset or buffer field;
 self-references and cross-pass cycles are allowed. A `volumeA` channel similarly references the enabled generated Volume A pass without an asset or buffer field; it is distinct from a static `volume` asset. A buffer channel has a `buffer`
 field containing `"A"`, `"B"`, `"C"`, or `"D"`; the corresponding
-buffer pass must be present. A texture, cubemap, or volume channel has an
+buffer pass must be present. A texture, cubemap, volume, or video channel has an
 `asset` object with exactly one of `id` or `path`. Bundled catalog IDs
 are file stems, scoped to the channel type. A path is a UTF-8 relative
 path using forward slashes, resolved against the project file's directory.
@@ -44,14 +44,14 @@ Save As updates relative paths to keep pointing to the same assets.
 An object channel may contain a `sampler` object with `filter` set to
 `nearest`, `linear`, or `mipmap`, `wrap` set to `repeat` or `clamp`, and
 integer `anisotropy` from 1 through 16. Defaults are `linear`, `repeat`, and 1.
-Texture 2D, buffer, static volume and generated Volume A channels use all three settings. Cubemaps use
+Texture 2D, video, buffer, static volume and generated Volume A channels use all three settings. Cubemaps use
 filter and anisotropy with fixed clamp addressing; generated Cube A bindings use
 the same rules. Keyboard and empty channels use fixed nearest,
 clamp and anisotropy 1 while retaining saved preferences. The GPU may apply a
 lower anisotropy limit; the requested value remains in the project.
 
 The channel-level boolean `flipY` defaults to true and controls Texture 2D
-orientation. Other source types do not apply it; non-default values for bound
+orientation and video orientation. Other source types do not apply it; non-default values for bound
 non-2D sources produce a warning. Existing version 3 files with `sampler.flipY` still load;
 saving moves it to the channel level. If both fields occur, they must agree.
 Files using the new fields may not open in older versions of Fragmentoy.

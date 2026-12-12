@@ -35,7 +35,7 @@ static void drawChannelAssets(
     {
         constexpr float height = 100.0f;
         const auto& asset = assets[i];
-        if (asset.kind != kind)
+        if (asset.isVideo || asset.kind != kind)
             continue;
         ImGui::PushID(static_cast<int>(i));
         if (visible++ % columns != 0)

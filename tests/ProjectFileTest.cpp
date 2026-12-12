@@ -478,3 +478,27 @@ TEST_F(ProjectFileTest, GeneratedVolumeRequiresFourChannelsAndAnEnabledProducer)
     const auto snapshot = Ftoy::Project::serializeProjectSnapshot(Ftoy::Project::Project {});
     EXPECT_EQ(snapshot.find("volumeA"), std::string::npos);
 }
+
+TEST_F(ProjectFileTest, VideoIdentityAndSamplerRoundTrip)
+{
+    Ftoy::Project::Project project;
+    project.image.source = "source";
+    auto& a = project.image.channels[0];
+    a.source = Ftoy::Project::ChannelSource::Video;
+    a.assetId = "video-stem";
+    a.flipY = false;
+    a.sampler.filter = Ftoy::Project::ProjectSampler::Filter::Mipmap;
+    a.sampler.repeat = false;
+    a.sampler.anisotropy = 8;
+    auto& b = project.image.channels[1];
+    b.source = Ftoy::Project::ChannelSource::Video;
+    b.assetPath = "../media/video.webm";
+    const auto path = directory / "video.json";
+    ASSERT_NO_THROW(Ftoy::Project::saveProject(path, project));
+    std::vector<std::string> warnings;
+    EXPECT_EQ(Ftoy::Project::loadProject(path, warnings), project);
+    EXPECT_TRUE(warnings.empty());
+    EXPECT_NE(read(path).find("\"video\""), std::string::npos);
+    a.assetPath = "also.webm";
+    EXPECT_THROW(Ftoy::Project::saveProject(directory / "invalid.json", project), std::exception);
+}

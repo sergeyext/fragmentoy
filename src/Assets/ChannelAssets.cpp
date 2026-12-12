@@ -20,7 +20,7 @@ std::vector<ChannelAsset> channelAssets(const fs::path& root)
     std::vector<ChannelAsset> assets;
     nlohmann::json manifest;
     if (fs::is_directory(root / "textures") || fs::is_directory(root / "cubemaps") ||
-        fs::is_directory(root / "volumes"))
+        fs::is_directory(root / "volumes") || fs::is_directory(root / "videos"))
     {
         std::ifstream input(root / "assets.json");
         if (!input)
@@ -28,10 +28,11 @@ std::vector<ChannelAsset> channelAssets(const fs::path& root)
         try { input >> manifest; }
         catch (const std::exception& e) { throw std::runtime_error("Invalid asset manifest: " + std::string(e.what())); }
     }
-    for (const auto& directory : {root / "textures", root / "cubemaps", root / "volumes"})
+    for (const auto& directory : {root / "textures", root / "cubemaps", root / "volumes", root / "videos"})
     {
         if (!fs::is_directory(directory))
             continue;
+        const bool video = directory.filename() == "videos";
         const bool cube = directory.filename() == "cubemaps";
         const bool volume = directory.filename() == "volumes";
         const auto kind = cube ? Render::StaticMediaKind::Cubemap :
@@ -48,12 +49,13 @@ std::vector<ChannelAsset> channelAssets(const fs::path& root)
                 if (!fs::is_regular_file(path))
                     path.replace_extension(".png");
             }
-            const bool supported = volume ? path.extension() == ".bin" :
+            const bool supported = video ? (path.extension() == ".webm" || path.extension() == ".ogv") :
+                volume ? path.extension() == ".bin" :
                 (path.extension() == ".png" || path.extension() == ".jpg");
             if (fs::is_regular_file(path) && supported)
             {
                 const auto id = path.stem().string();
-                const auto category = cube ? "cubemaps" : volume ? "volumes" : "textures";
+                const auto category = video ? "videos" : cube ? "cubemaps" : volume ? "volumes" : "textures";
                 try
                 {
                     const auto& record = manifest.at(category).at(id);
@@ -69,6 +71,17 @@ std::vector<ChannelAsset> channelAssets(const fs::path& root)
                     if (type == "uint8") asset.format.componentType = Render::PixelFormat::ComponentType::UInt8;
                     else if (type == "uint16") asset.format.componentType = Render::PixelFormat::ComponentType::UInt16;
                     else throw std::runtime_error("unsupported componentType " + type);
+                    if (video)
+                    {
+                        const auto width = record.at("width").get<int>();
+                        const auto height = record.at("height").get<int>();
+                        if (width <= 0 || height <= 0 || asset.format.channels != 4 ||
+                            asset.format.componentType != Render::PixelFormat::ComponentType::UInt8)
+                            throw std::runtime_error("invalid video dimensions or decoded format");
+                        asset.dimensions = std::array {width, height, 1};
+                        asset.isVideo = true;
+                        asset.previewPath = root / "video_previews" / (id + ".png");
+                    }
                     assets.push_back(std::move(asset));
                 }
                 catch (const std::exception& e)
@@ -98,7 +111,8 @@ ChannelAsset resolveChannelAsset(
         const fs::path id(std::u8string(channel.assetId.begin(), channel.assetId.end()));
         const auto found = std::ranges::find_if(catalog, [&](const ChannelAsset& asset)
         {
-            return asset.kind == kind && asset.path.stem() == id;
+            return asset.isVideo == (channel.source == Project::ChannelSource::Video) &&
+                   asset.kind == kind && asset.path.stem() == id;
         });
         if (found == catalog.end())
             throw std::runtime_error("Unresolved asset ID: " + channel.assetId);
@@ -107,11 +121,14 @@ ChannelAsset resolveChannelAsset(
     if (projectPath.empty())
         throw std::runtime_error("Relative asset has no project directory");
     const fs::path relative(std::u8string(channel.assetPath.begin(), channel.assetPath.end()));
-    return {fs::weakly_canonical(projectPath.parent_path() / relative), kind, {}, {}, {}};
+    ChannelAsset asset {fs::weakly_canonical(projectPath.parent_path() / relative), kind, {}, {}, {}};
+    asset.isVideo = channel.source == Project::ChannelSource::Video;
+    return asset;
 }
 
 Render::ImageChannel decodeChannel(const ChannelAsset& asset, bool flip)
 {
+    if (asset.isVideo) throw std::runtime_error("Video is not a static image: " + asset.path.string());
     Render::ImageChannel result;
     result.kind = asset.kind;
     result.format = asset.format;

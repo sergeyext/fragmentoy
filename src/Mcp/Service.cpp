@@ -418,8 +418,10 @@ Service::Service(const int port, const std::string& token, Dispatcher& dispatche
             case Project::ChannelSource::Texture2D:
             case Project::ChannelSource::Cubemap:
             case Project::ChannelSource::Volume:
+            case Project::ChannelSource::Video:
                 source = {{"type", channel.source == Project::ChannelSource::Texture2D ? "texture2d" :
-                    channel.source == Project::ChannelSource::Cubemap ? "cubemap" : "volume"},
+                    channel.source == Project::ChannelSource::Cubemap ? "cubemap" :
+                    channel.source == Project::ChannelSource::Volume ? "volume" : "video"},
                     {"asset", channel.assetId.empty() ? protocol::Json{{"path", channel.assetPath}} :
                         protocol::Json{{"id", channel.assetId}}}};
                 break;

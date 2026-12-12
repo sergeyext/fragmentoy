@@ -1063,3 +1063,45 @@ TEST(ProjectOperationsTest, GeneratedVolumeChannelsUseSharedAtomicOperations)
         EXPECT_EQ(channel.sampler.anisotropy, 16);
     }
 }
+
+TEST(ProjectOperationsTest, VideoSaveAsRelocatesRelativeAsset)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-video-rebase-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "new");
+    const auto source = fs::path(FRAGMENTOY_RESOURCES) / "videos" /
+        "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm";
+    fs::copy_file(source, dir / "video.webm");
+    Ftoy::App::ProjectSession session(FRAGMENTOY_RESOURCES);
+    auto& channel = session.getProject().image.channels[0];
+    channel.source = Ftoy::Project::ChannelSource::Video;
+    channel.assetPath = "video.webm";
+    Ftoy::App::saveProject(session, dir / "original.json");
+    Ftoy::App::openProject(session, dir / "original.json", false);
+    Ftoy::App::saveProject(session, dir / "new" / "copy.json");
+    EXPECT_EQ(session.getProject().image.channels[0].assetPath, "../video.webm");
+    Ftoy::App::openProject(session, dir / "new" / "copy.json", false);
+    EXPECT_EQ(session.getProject().image.channels[0].assetPath, "../video.webm");
+    fs::remove_all(dir);
+}
+
+TEST(ProjectOperationsTest, VideoRejectsMissingOrInvalidFiles)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-invalid-video-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    { std::ofstream file(dir / "invalid.webm"); file << "not a video"; }
+    Ftoy::App::ProjectSession session(FRAGMENTOY_RESOURCES);
+    Ftoy::App::saveProject(session, dir / "project.json");
+    Ftoy::App::ChannelPatch patch;
+    Ftoy::App::ChannelSourceValue source;
+    source.type = Ftoy::Project::ChannelSource::Video;
+    source.assetPath = "missing.webm";
+    patch.source = source;
+    EXPECT_THROW(session.updateChannel("image", 0, patch), std::exception);
+    source.assetPath = "invalid.webm";
+    patch.source = source;
+    EXPECT_THROW(session.updateChannel("image", 0, patch), std::exception);
+    EXPECT_EQ(session.getProject().image.channels[0].source, Ftoy::Project::ChannelSource::None);
+    fs::remove_all(dir);
+}

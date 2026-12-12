@@ -154,5 +154,35 @@
             "channels": 4,
             "componentType": "uint8"
         }
+    },
+    "videos": {
+        "3405e48f74815c7baa49133bdc835142948381fbe003ad2f12f5087715731153": {
+            "name": "Video 1",
+            "channels": 4,
+            "componentType": "uint8",
+            "width": 400,
+            "height": 300
+        },
+        "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17": {
+            "name": "Video 2",
+            "channels": 4,
+            "componentType": "uint8",
+            "width": 640,
+            "height": 360
+        },
+        "c3a071ecf273428bc72fc72b2dd972671de8da420a2d4f917b75d20e1c24b34c": {
+            "name": "Video 3",
+            "channels": 4,
+            "componentType": "uint8",
+            "width": 640,
+            "height": 360
+        },
+        "e81e818ac76a8983d746784b423178ee9f6cdcdf7f8e8d719341a6fe2d2ab303": {
+            "name": "Video 4",
+            "channels": 4,
+            "componentType": "uint8",
+            "width": 512,
+            "height": 396
+        }
     }
 }
