@@ -3,6 +3,7 @@
 #include <cmath>
 #include <exception>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "ApplicationSettings.hpp"
+#include "Assets/VideoQueue.hpp"
 #include "BrowserImport.hpp"
 #include "GitGutter.hpp"
 #include "McpRuntime.hpp"
@@ -32,48 +34,187 @@
 
 namespace Ftoy::App
 {
-static bool compileProject(const ProjectSession& session, Render::ImageRenderer& renderer, std::string& diagnostic,
-    std::vector<Render::ShaderDiagnostic>& shaderDiagnostics)
-{
-    try
-    {
-        return renderer.compile(session.prepareRenderProject(), diagnostic, &shaderDiagnostics);
-    }
-    catch (const std::exception& error)
-    {
-        shaderDiagnostics.clear();
-        diagnostic = error.what();
-        std::cerr << diagnostic << '\n';
-        return false;
-    }
-}
-
-static bool executeFrame(Render::ImageRenderer& renderer, Playback& playback, SoundPlayback& sound,
-    std::string& diagnostic, const PreviewInput& input,
-    const double now, const decltype(Render::ImageFrame::keyboard)& keyboard,
-    const std::optional<std::array<float, 4>>& date = std::nullopt)
-{
-    playback.setKeyboard(keyboard);
-    const auto& frame = playback.prepareFrame(input, now, date);
-    if (input.width <= 0 || input.height <= 0)
-        return false;
-    if (!renderer.render(input.width, input.height, frame, !playback.getPaused(),
-        [&] { sound.service(renderer, frame, diagnostic); }))
-        return false;
-    playback.advanceFrame();
-    return true;
-}
-
 namespace
 {
+struct VideoPending {};
+
+class VideoStreams
+{
+public:
+    explicit VideoStreams(const bool deterministic, const std::function<void()>* initializing = nullptr)
+        : deterministic(deterministic), initializing(initializing) {}
+
+    void beginCompile(const ProjectSession& session)
+    {
+        for (auto& [path, stream] : streams) stream->authored = false;
+        const auto& project = session.getProject();
+        for (std::size_t i = 0; i < Project::sourceCount; ++i)
+        {
+            const auto* pass = project.getPass(static_cast<Project::SourceId>(i));
+            if (pass == nullptr) continue;
+            for (const auto& channel : pass->channels)
+            {
+                if (channel.source != Project::ChannelSource::Video) continue;
+                try
+                {
+                    const auto asset = Assets::resolveChannelAsset(channel, session.getCatalog(), session.getPath());
+                    const auto found = streams.find(asset.path);
+                    if (found != streams.end()) found->second->authored = true;
+                }
+                catch (const std::exception&)
+                {
+                    // Preparation reports invalid bindings; keep scanning other authored sources.
+                }
+            }
+        }
+    }
+
+    void prepare(const ProjectSession& session, const Project::ProjectChannel& selection,
+                 Render::ImageChannel& channel, const double time)
+    {
+        const auto asset = Assets::resolveChannelAsset(selection, session.getCatalog(), session.getPath());
+        auto found = streams.find(asset.path);
+        if (found == streams.end())
+            found = streams.emplace(asset.path, std::make_unique<Stream>(asset.path, nextId++, initializing)).first;
+        auto& stream = found->second;
+        stream->authored = true;
+        if (!stream->initialized)
+        {
+            if (deterministic && !stream->queue.waitUntilInitialized())
+                throw std::runtime_error(stream->queue.error());
+            if (!stream->queue.initialized())
+            {
+                if (const auto error = stream->queue.error(); !error.empty()) throw std::runtime_error(error);
+                throw VideoPending {};
+            }
+            stream->firstFrame.resize(static_cast<std::size_t>(stream->queue.width()) *
+                static_cast<std::size_t>(stream->queue.height()) * 4);
+            stream->initialized = true;
+        }
+        if (!stream->ready)
+        {
+            if (deterministic && !stream->queue.waitUntilFull())
+                throw std::runtime_error(stream->queue.error());
+            Assets::VideoQueue::Frame frame;
+            if (!stream->queue.acquireFirst(frame))
+            {
+                if (const auto error = stream->queue.error(); !error.empty()) throw std::runtime_error(error);
+                throw VideoPending {};
+            }
+            std::copy(frame.pixels.begin(), frame.pixels.end(), stream->firstFrame.begin());
+            stream->queue.release(frame);
+            stream->ready = true;
+            if (time > 0) stream->queue.reset(time);
+        }
+        channel.videoId = stream->id;
+        channel.videoFlipY = selection.flipY;
+        channel.width = stream->queue.width();
+        channel.height = stream->queue.height();
+        channel.videoFirstFrame = stream->firstFrame;
+    }
+
+    void prune(const Render::ImageRenderer& renderer)
+    {
+        std::erase_if(streams, [&](const auto& item)
+        {
+            return !item.second->authored && !renderer.hasVideo(item.second->id);
+        });
+    }
+
+    bool update(Render::ImageRenderer& renderer, const double target, std::string& error)
+    {
+        for (auto& [path, stream] : streams)
+        {
+            if (!stream->ready || !renderer.hasVideo(stream->id)) continue;
+            if (deterministic && !stream->queue.waitForTarget(target))
+            {
+                error = stream->queue.error();
+                continue;
+            }
+            Assets::VideoQueue::Frame frame;
+            if (stream->queue.acquire(target, frame))
+            {
+                const bool changed = !stream->displayed || frame.generation != stream->generation ||
+                    frame.sequence != stream->sequence;
+                const bool uploaded = !changed || renderer.uploadVideoFrame(stream->id, frame.pixels, frame.pts, error);
+                if (uploaded && changed)
+                {
+                    stream->displayed = true;
+                    stream->generation = frame.generation;
+                    stream->sequence = frame.sequence;
+                }
+                stream->queue.release(frame);
+                if (!uploaded) return false;
+            }
+            else if (const auto failure = stream->queue.error(); !failure.empty())
+            {
+                error = failure;
+            }
+        }
+        return true;
+    }
+
+    bool restart(Render::ImageRenderer& renderer, std::string& error)
+    {
+        bool visible = false;
+        std::string failure;
+        for (auto& [path, stream] : streams)
+        {
+            stream->queue.reset();
+            stream->displayed = false;
+            if (stream->ready && renderer.hasVideo(stream->id))
+            {
+                std::string uploadError;
+                if (renderer.uploadVideoFrame(stream->id, stream->firstFrame, 0, uploadError)) visible = true;
+                else if (failure.empty()) failure = std::move(uploadError);
+            }
+        }
+        if (!failure.empty()) error = std::move(failure);
+        return visible;
+    }
+
+    void clear() { streams.clear(); }
+
+    bool waitUntilReady()
+    {
+        for (const auto& [path, stream] : streams)
+            if (!stream->queue.waitUntilFull()) return false;
+        return true;
+    }
+
+private:
+    struct Stream
+    {
+        Stream(const std::filesystem::path& path, const std::uint64_t id, const std::function<void()>* onInitializing)
+            : initializing(onInitializing), queue(path, {nullptr, this, nullptr,
+                onInitializing == nullptr ? nullptr : +[](void* context)
+                {
+                    const auto* stream = static_cast<const Stream*>(context);
+                    (*stream->initializing)();
+                }}), id(id) {}
+        const std::function<void()>* initializing;
+        Assets::VideoQueue queue;
+        std::uint64_t id;
+        std::vector<std::uint8_t> firstFrame;
+        std::uint64_t generation = 0;
+        std::uint64_t sequence = 0;
+        bool initialized = false, ready = false, authored = false, displayed = false;
+    };
+    std::map<std::filesystem::path, std::unique_ptr<Stream>> streams;
+    std::uint64_t nextId = 1;
+    bool deterministic;
+    const std::function<void()>* initializing;
+};
+
 class FrameLifecycle
 {
 public:
     FrameLifecycle(ProjectSession& session, std::unique_ptr<Render::ImageRenderer>& renderer,
                    Playback& playback, std::string& diagnostic, std::vector<Render::ShaderDiagnostic>& shaderDiagnostics,
-                   const bool deterministic = false)
+                   const bool deterministic = false, const std::function<void()>* initializing = nullptr,
+                   const bool asynchronousVideo = false)
         : session(session), renderer(renderer), playback(playback), diagnostic(diagnostic),
-          shaderDiagnostics(shaderDiagnostics), sound(deterministic)
+          shaderDiagnostics(shaderDiagnostics), sound(deterministic), videos(deterministic && !asynchronousVideo, initializing)
     {
     }
 
@@ -86,10 +227,49 @@ public:
 
     bool compile()
     {
-        const auto result = compileProject(session, *renderer, diagnostic, shaderDiagnostics);
-        if (result)
-            sound.publish(session.getProject().sound.has_value(), *renderer);
-        return result;
+        try
+        {
+            videos.beginCompile(session);
+            const auto project = session.prepareRenderProject([&](const auto& source, auto& channel)
+            {
+                videos.prepare(session, source, channel, projectResetPending ? 0 : playback.getFrame().time);
+            });
+            const auto result = renderer->compile(project, diagnostic, &shaderDiagnostics);
+            videos.prune(*renderer);
+            if (result)
+            {
+                if (projectResetPending)
+                {
+                    restartVideoFrame = videos.restart(*renderer, diagnostic);
+                    renderer->restart();
+                    sound.reset(*renderer);
+                    projectResetPending = false;
+                    restartClockOnRender = true;
+                }
+                sound.publish(session.getProject().sound.has_value(), *renderer);
+            }
+            return result;
+        }
+        catch (const VideoPending&)
+        {
+            compilePending = true;
+            diagnostic = "Video preparation is pending";
+            return false;
+        }
+        catch (const std::exception& error)
+        {
+            videos.prune(*renderer);
+            shaderDiagnostics.clear();
+            diagnostic = error.what();
+            std::cerr << diagnostic << '\n';
+            return false;
+        }
+    }
+
+    bool compileRequested()
+    {
+        compilePending = false;
+        return compile();
     }
 
     void resetSound()
@@ -97,10 +277,16 @@ public:
         sound.reset(*renderer);
     }
 
+    void restartVideo()
+    {
+        restartVideoFrame = videos.restart(*renderer, diagnostic);
+    }
+
     void resetForProject(const double now)
     {
-        sound.publish(false, *renderer);
-        renderer = std::make_unique<Render::ImageRenderer>();
+        // Keep the published renderer alive until the new project's media and
+        // shaders have both been staged successfully.
+        projectResetPending = true;
         playback.resetForProject(now);
         static_cast<void>(sound.setPaused(false));
         compilePending = true;
@@ -132,10 +318,28 @@ public:
     bool render(const PreviewInput& input, const double now, const decltype(Render::ImageFrame::keyboard)& keyboard,
                 const std::optional<std::array<float, 4>>& date = std::nullopt)
     {
-        return executeFrame(*renderer, playback, sound, diagnostic, input, now, keyboard, date);
+        if (restartClockOnRender)
+        {
+            playback.restart(now);
+            restartClockOnRender = false;
+        }
+        playback.setKeyboard(keyboard);
+        const auto& frame = playback.prepareFrame(input, now, date);
+        if (input.width <= 0 || input.height <= 0) return false;
+        if (!videos.update(*renderer, frame.time, diagnostic)) return false;
+        if (!renderer->render(input.width, input.height, frame, !playback.getPaused() || restartVideoFrame,
+            [&] { sound.service(*renderer, frame, diagnostic); })) return false;
+        restartVideoFrame = false;
+        playback.advanceFrame();
+        return true;
     }
 
     bool compilePending = true;
+
+    bool waitUntilVideoReady()
+    {
+        return videos.waitUntilReady();
+    }
 
 private:
     ProjectSession& session;
@@ -144,6 +348,10 @@ private:
     std::string& diagnostic;
     std::vector<Render::ShaderDiagnostic>& shaderDiagnostics;
     SoundPlayback sound;
+    VideoStreams videos;
+    bool restartVideoFrame = false;
+    bool projectResetPending = true;
+    bool restartClockOnRender = false;
 };
 }
 
@@ -162,23 +370,33 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
     Playback playback(0);
     std::string diagnostic;
     std::vector<Render::ShaderDiagnostic> shaderDiagnostics;
-    FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics, true);
+    FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics, true,
+        configuration.videoInitializing ? &configuration.videoInitializing : nullptr, configuration.asynchronousVideo);
     auto input = configuration.input;
     auto keyboard = configuration.keyboard;
     input.width = configuration.width;
     input.height = configuration.height;
     for (int i = 0; i < configuration.frames; ++i)
     {
+        const auto* action = static_cast<std::size_t>(i) < configuration.frameActions.size() ?
+            &configuration.frameActions[i] : nullptr;
+        if (action != nullptr && action->beforeFrame) action->beforeFrame();
+        if (action != nullptr && action->waitForVideo && !lifecycle.waitUntilVideoReady())
+            throw std::runtime_error("Video preparation failed");
         if (i == configuration.replaceProjectAtFrame)
         {
             session.open(configuration.replacementProjectPath);
             lifecycle.resetForProject(i * configuration.delta);
         }
         if (const auto compiled = lifecycle.beginFrame(); compiled && !*compiled)
-            throw std::runtime_error("Shader compilation failed: " + diagnostic);
+        {
+            if (configuration.asynchronousVideo && lifecycle.compilePending)
+                diagnostic.clear();
+            else if (i != configuration.replaceProjectAtFrame || !configuration.expectReplacementCompileFailure)
+                throw std::runtime_error("Shader compilation failed: " + diagnostic);
+            diagnostic.clear();
+        }
         const auto now = i * configuration.delta;
-        const auto* action = static_cast<std::size_t>(i) < configuration.frameActions.size() ?
-            &configuration.frameActions[i] : nullptr;
         if (action != nullptr)
         {
             if (action->edit)
@@ -192,10 +410,12 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
                 if (const auto compiled = lifecycle.beginFrame(); compiled && !*compiled)
                     throw std::runtime_error("Shader compilation failed: " + diagnostic);
             }
-            if (action->compile)
+            if (action->compile || action->requestCompile)
             {
-                const auto compiled = lifecycle.compile();
-                if (compiled == action->expectCompileFailure)
+                const auto compiled = action->requestCompile ? lifecycle.compileRequested() : lifecycle.compile();
+                if (action->expectCompilePending && (!lifecycle.compilePending || compiled))
+                    throw std::runtime_error("Expected deferred compilation");
+                if (!action->expectCompilePending && compiled == action->expectCompileFailure)
                     throw std::runtime_error("Unexpected shader compilation result: " + diagnostic);
                 if (!compiled)
                     diagnostic.clear();
@@ -211,6 +431,7 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
             {
                 playback.restart(now);
                 lifecycle.resetSound();
+                lifecycle.restartVideo();
                 renderer->restart();
             }
             if (action->togglePause)
@@ -398,10 +619,6 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         lifecycle.resetForProject(desktop.getTime());
         compileCurrent = false;
     };
-    const auto compile = [&]
-    {
-        return lifecycle.compile();
-    };
     const auto renderPreview = [&](const PreviewInput& input) -> unsigned
     {
         if (lifecycle.render(input, desktop.getTime(), desktop.getKeyboard().snapshot()))
@@ -494,6 +711,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         {
             playback.restart(desktop.getTime());
             lifecycle.resetSound();
+            lifecycle.restartVideo();
             renderer->restart();
         },
         .togglePause = [&]
@@ -653,10 +871,9 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             else if (command.type == Mcp::Command::Type::Compile)
             {
                 const auto started = desktop.getTime();
-                result.success = compile();
+                result.success = lifecycle.compileRequested();
                 compileDuration = desktop.getTime() - started;
-                compileCurrent = true;
-                compilePending = false;
+                compileCurrent = !compilePending;
                 shortcutCompilePending = false;
                 result.value = diagnostic;
                 for (const auto& item : shaderDiagnostics)
@@ -690,7 +907,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             const auto started = desktop.getTime();
             const auto success = *lifecycle.beginFrame();
             compileDuration = desktop.getTime() - started;
-            compileCurrent = true;
+            compileCurrent = !compilePending;
             if (std::exchange(shortcutCompilePending, false))
             {
                 compileFlashSuccess = success;

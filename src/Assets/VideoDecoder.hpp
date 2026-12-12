@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <stop_token>
 
 
 namespace Ftoy::Assets
@@ -19,7 +20,7 @@ struct VideoFrameInfo
 class VideoDecoder
 {
 public:
-    explicit VideoDecoder(const std::filesystem::path& path);
+    explicit VideoDecoder(const std::filesystem::path& path, std::stop_token stop = {});
     ~VideoDecoder();
     VideoDecoder(const VideoDecoder&) = delete;
     VideoDecoder& operator=(const VideoDecoder&) = delete;

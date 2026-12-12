@@ -26,6 +26,7 @@ public:
         double pts = 0;
         double absoluteTime = 0;
         std::uint64_t generation = 0;
+        std::uint64_t sequence = 0;
         std::size_t slot = 0;
     };
 
@@ -34,6 +35,7 @@ public:
         void (*onReserved)(void*) = nullptr;
         void* context = nullptr;
         void (*onDecoded)(void*, VideoFrameInfo&) = nullptr;
+        void (*onInitializing)(void*) = nullptr;
     };
 
     explicit VideoQueue(const std::filesystem::path& path);
@@ -44,8 +46,12 @@ public:
 
     [[nodiscard]] int width() const;
     [[nodiscard]] int height() const;
+    [[nodiscard]] bool initialized() const;
+    bool waitUntilInitialized();
     // Never waits for the worker. The returned frame must be released after use.
     bool acquire(double target, Frame& result);
+    // Reserve the earliest published frame without discarding later frames.
+    bool acquireFirst(Frame& result);
     void release(const Frame& frame);
     // For deterministic offline execution only; interactive playback uses acquire().
     bool waitUntilFull();
@@ -66,7 +72,7 @@ private:
         std::uint64_t sequence = 0;
         Ownership ownership = Ownership::Free;
     };
-    void run(const std::filesystem::path& path);
+    void run(const std::filesystem::path& path, std::stop_token stop);
 
     int videoWidth = 0;
     int videoHeight = 0;
@@ -79,6 +85,7 @@ private:
     Hooks hooks;
     bool producerBlocked = false;
     bool stopping = false;
+    bool initializationDone = false;
     std::jthread worker;
 };
 

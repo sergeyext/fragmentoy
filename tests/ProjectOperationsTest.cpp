@@ -1085,7 +1085,7 @@ TEST(ProjectOperationsTest, VideoSaveAsRelocatesRelativeAsset)
     fs::remove_all(dir);
 }
 
-TEST(ProjectOperationsTest, VideoRejectsMissingOrInvalidFiles)
+TEST(ProjectOperationsTest, VideoRejectsMissingFilesAndStagesExistingFiles)
 {
     const auto dir = fs::temp_directory_path() / "fragmentoy-invalid-video-test";
     fs::remove_all(dir);
@@ -1101,7 +1101,8 @@ TEST(ProjectOperationsTest, VideoRejectsMissingOrInvalidFiles)
     EXPECT_THROW(session.updateChannel("image", 0, patch), std::exception);
     source.assetPath = "invalid.webm";
     patch.source = source;
-    EXPECT_THROW(session.updateChannel("image", 0, patch), std::exception);
-    EXPECT_EQ(session.getProject().image.channels[0].source, Ftoy::Project::ChannelSource::None);
+    EXPECT_TRUE(session.updateChannel("image", 0, patch));
+    EXPECT_EQ(session.getProject().image.channels[0].source, Ftoy::Project::ChannelSource::Video);
+    EXPECT_EQ(session.getProject().image.channels[0].assetPath, "invalid.webm");
     fs::remove_all(dir);
 }

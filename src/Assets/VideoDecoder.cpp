@@ -29,6 +29,7 @@ static std::runtime_error failure(const char* operation, const int code)
 
 struct VideoDecoder::State
 {
+    std::stop_token stop;
     AVFormatContext* format = nullptr;
     AVCodecContext* codec = nullptr;
     AVFrame* frame = nullptr;
@@ -54,8 +55,14 @@ struct VideoDecoder::State
     }
 };
 
-VideoDecoder::VideoDecoder(const std::filesystem::path& path) : state(std::make_unique<State>())
+VideoDecoder::VideoDecoder(const std::filesystem::path& path, const std::stop_token stop) : state(std::make_unique<State>())
 {
+    state->stop = stop;
+    state->format = avformat_alloc_context();
+    if (state->format == nullptr) throw std::runtime_error("Allocating video format failed");
+    state->format->interrupt_callback = {[](void* opaque) -> int {
+        return static_cast<State*>(opaque)->stop.stop_requested() ? 1 : 0;
+    }, state.get()};
     auto result = avformat_open_input(&state->format, path.string().c_str(), nullptr, nullptr);
     if (result < 0) throw failure("Opening video", result);
     result = avformat_find_stream_info(state->format, nullptr);

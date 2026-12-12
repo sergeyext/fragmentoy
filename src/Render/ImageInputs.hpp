@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,11 @@ struct ImageChannel
     bool keyboard = false;
     bool cubeA = false;
     bool volumeA = false;
+    // A transient identity shared by all bindings of the same decoded video.
+    std::uint64_t videoId = 0;
+    bool videoFlipY = false;
+    // Borrowed only during compilation; never retained by the renderer.
+    std::span<const std::uint8_t> videoFirstFrame;
     int buffer = -1;
     int width = 0, height = 0, depth = 1;
     PixelFormat format;

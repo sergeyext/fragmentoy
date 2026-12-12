@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cassert>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -12,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "Assets/ChannelAssets.hpp"
+#include "Assets/VideoConfig.hpp"
 #include "App/SoundPlayback.hpp"
 #include "Platform/FramebufferCapture.hpp"
 #include "Render/ImageRenderer.hpp"
@@ -74,6 +76,233 @@ protected:
         return {pixels[0], pixels[1], pixels[2], pixels[3]};
     }
 };
+
+struct VideoTextureCalls
+{
+    PFNGLTEXTUREVIEWPROC textureView = __glewTextureView;
+    PFNGLTEXSTORAGE3DPROC storage = __glewTexStorage3D;
+    std::array<GLuint, 2 * Ftoy::Assets::videoQueueCapacity> views {};
+    std::array<GLuint, 2 * Ftoy::Assets::videoQueueCapacity> arrays {};
+    std::size_t viewCount = 0;
+    std::size_t storageCount = 0;
+    ~VideoTextureCalls();
+};
+
+static VideoTextureCalls* videoTextureCalls = nullptr;
+
+static void GLAPIENTRY recordVideoTextureView(const GLuint texture, const GLenum target, const GLuint original,
+    const GLenum format, const GLuint minLevel, const GLuint levels, const GLuint minLayer, const GLuint layers)
+{
+    assert(videoTextureCalls != nullptr);
+    auto& calls = *videoTextureCalls;
+    if (calls.viewCount < calls.views.size())
+    {
+        calls.views[calls.viewCount] = texture;
+        calls.arrays[calls.viewCount] = original;
+    }
+    ++calls.viewCount;
+    calls.textureView(texture, target, original, format, minLevel, levels, minLayer, layers);
+}
+
+static void GLAPIENTRY recordVideoStorage(const GLenum target, const GLsizei levels, const GLenum format,
+    const GLsizei width, const GLsizei height, const GLsizei depth)
+{
+    assert(videoTextureCalls != nullptr);
+    auto& calls = *videoTextureCalls;
+    ++calls.storageCount;
+    calls.storage(target, levels, format, width, height, depth);
+}
+
+VideoTextureCalls::~VideoTextureCalls()
+{
+    __glewTextureView = textureView;
+    __glewTexStorage3D = storage;
+    videoTextureCalls = nullptr;
+}
+
+TEST_F(ImageRendererTest, VideoStorageAliasesLayersWithoutSteadyStateAllocation)
+{
+    VideoTextureCalls calls;
+    videoTextureCalls = &calls;
+    __glewTextureView = recordVideoTextureView;
+    __glewTexStorage3D = recordVideoStorage;
+    const std::array<std::uint8_t, 16> first {
+        1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255
+    };
+    const std::array<std::uint8_t, 16> next {
+        20, 21, 22, 255, 23, 24, 25, 255, 26, 27, 28, 255, 29, 30, 31, 255
+    };
+    ImageProject project;
+    auto& channel = project.image.channels[0];
+    channel.videoId = 17;
+    channel.width = channel.height = 2;
+    channel.videoFirstFrame = first;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, vec2(0.5)); }";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_EQ(calls.storageCount, 2u);
+    ASSERT_EQ(calls.viewCount, 2 * Ftoy::Assets::videoQueueCapacity);
+    ASSERT_NE(calls.arrays[0], 0u);
+    EXPECT_NE(calls.arrays[0], calls.arrays[Ftoy::Assets::videoQueueCapacity]);
+    for (const auto index : {std::size_t {0}, Ftoy::Assets::videoQueueCapacity})
+    {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, calls.arrays[index]);
+        GLint immutable = 0, depth = 0;
+        glGetTexParameteriv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_DEPTH, &depth);
+        EXPECT_EQ(immutable, GL_TRUE);
+        EXPECT_EQ(depth, static_cast<GLint>(Ftoy::Assets::videoQueueCapacity));
+    }
+    ASSERT_TRUE(renderer.uploadVideoFrame(17, next, 0.25, error)) << error;
+    std::array<std::uint8_t, 2 * 2 * 4 * Ftoy::Assets::videoQueueCapacity> arrayPixels {};
+    std::array<std::uint8_t, 16> viewPixels {};
+    glBindTexture(GL_TEXTURE_2D_ARRAY, calls.arrays[0]);
+    glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA, GL_UNSIGNED_BYTE, arrayPixels.data());
+    glBindTexture(GL_TEXTURE_2D, calls.views[1]);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, viewPixels.data());
+    EXPECT_EQ(viewPixels, next);
+    EXPECT_TRUE(std::equal(next.begin(), next.end(), arrayPixels.begin() + next.size()));
+    const auto storageCount = calls.storageCount;
+    const auto viewCount = calls.viewCount;
+    for (std::size_t i = 0; i < 3 * Ftoy::Assets::videoQueueCapacity; ++i)
+    {
+        ASSERT_TRUE(renderer.uploadVideoFrame(17, next, 0.25, error)) << error;
+        ASSERT_TRUE(renderer.render(1, 1, {}));
+    }
+    EXPECT_EQ(calls.storageCount, storageCount);
+    EXPECT_EQ(calls.viewCount, viewCount);
+    for (const auto view : calls.views) EXPECT_TRUE(glIsTexture(view));
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, VideoViewsRotatePreserveStateAndRemainTransactional)
+{
+    const std::array<std::uint8_t, 16> first {
+        255, 0, 0, 255, 255, 0, 0, 255,
+        0, 0, 255, 255, 0, 0, 255, 255
+    };
+    const std::array<std::uint8_t, 16> second {
+        0, 255, 0, 255, 0, 255, 0, 255,
+        255, 255, 0, 255, 255, 255, 0, 255
+    };
+    ImageProject project;
+    auto& channel = project.image.channels[0];
+    channel.videoId = 42;
+    channel.videoFlipY = true;
+    channel.width = channel.height = 2;
+    channel.filter = ImageChannel::Filter::Nearest;
+    channel.videoFirstFrame = first;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    c = vec4(texture(iChannel0, vec2(0.25, 0.75)).rgb, iChannelTime[0]);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_TRUE(renderer.hasVideo(42));
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 0}));
+    GLint firstView = 0, immutable = 0, firstLayer = -1;
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &firstView);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_VIEW_MIN_LAYER, &firstLayer);
+    EXPECT_EQ(immutable, GL_TRUE);
+
+    GLuint unpack = 0;
+    glGenBuffers(1, &unpack);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 7);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 1);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 2);
+    ASSERT_TRUE(renderer.uploadVideoFrame(42, second, 0.5, error)) << error;
+    for (const auto [parameter, expected] : std::array<std::pair<GLenum, GLint>, 5> {{
+        {GL_PIXEL_UNPACK_BUFFER_BINDING, static_cast<GLint>(unpack)}, {GL_UNPACK_ALIGNMENT, 8},
+        {GL_UNPACK_ROW_LENGTH, 7}, {GL_UNPACK_SKIP_ROWS, 1}, {GL_UNPACK_SKIP_PIXELS, 2}}})
+    {
+        GLint value = 0;
+        glGetIntegerv(parameter, &value);
+        EXPECT_EQ(value, expected);
+    }
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glDeleteBuffers(1, &unpack);
+    const auto checkSecond = [&]
+    {
+        const auto sampled = pixel(renderer);
+        EXPECT_EQ(sampled[0], 0);
+        EXPECT_EQ(sampled[1], 255);
+        EXPECT_EQ(sampled[2], 0);
+        EXPECT_NEAR(sampled[3], 128, 1);
+    };
+    checkSecond();
+    GLint nextView = 0, nextLayer = -1;
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &nextView);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_VIEW_MIN_LAYER, &nextLayer);
+    EXPECT_NE(firstView, nextView);
+    EXPECT_EQ(nextLayer, (firstLayer + 1) % static_cast<GLint>(Ftoy::Assets::videoQueueCapacity));
+    for (std::size_t i = 1; i < Ftoy::Assets::videoQueueCapacity; ++i)
+        ASSERT_TRUE(renderer.uploadVideoFrame(42, second, 0.5, error)) << error;
+    checkSecond();
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &nextView);
+    EXPECT_EQ(firstView, nextView);
+    project.image.source = "invalid shader";
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_TRUE(renderer.hasVideo(42));
+    checkSecond();
+    EXPECT_FALSE(renderer.uploadVideoFrame(999, second, 0.5, error));
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, SharedVideoHasIndependentFlipAndMipmapSamplers)
+{
+    const std::array<std::uint8_t, 16> first {
+        255, 0, 0, 255, 255, 0, 0, 255,
+        0, 0, 255, 255, 0, 0, 255, 255
+    };
+    ImageProject project;
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        auto& channel = project.image.channels[i];
+        channel.videoId = 123;
+        channel.width = channel.height = 2;
+        channel.videoFirstFrame = first;
+    }
+    project.image.channels[0].videoFlipY = true;
+    project.image.channels[0].filter = ImageChannel::Filter::Nearest;
+    project.image.channels[1].filter = ImageChannel::Filter::Mipmap;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    c = vec4(texture(iChannel0, vec2(0.25, 0.75)).r,
+             texture(iChannel1, vec2(0.25, 0.75)).b,
+             textureLod(iChannel1, vec2(0.5), 1.0).r, iChannelResolution[1].x / 2.0);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    const auto sampled = pixel(renderer);
+    EXPECT_EQ(sampled[0], 255);
+    EXPECT_EQ(sampled[1], 255);
+    EXPECT_NEAR(sampled[2], 128, 1);
+    EXPECT_EQ(sampled[3], 255);
+    project.image.channels[0].videoFlipY = false;
+    project.image.channels[0].videoFirstFrame = {};
+    project.image.channels[1].videoFirstFrame = {};
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_EQ(pixel(renderer)[0], 0);
+    project.image.channels[0].videoId = 456;
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_TRUE(renderer.hasVideo(123));
+    EXPECT_FALSE(renderer.hasVideo(456));
+    EXPECT_EQ(pixel(renderer)[0], 0);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
 
 TEST_F(ImageRendererTest, DefaultFramebufferCaptureIsTopFirstAndRestoresReadState)
 {

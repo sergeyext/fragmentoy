@@ -317,8 +317,48 @@ TEST(VideoQueue, EqualPresentationTimesSelectMostRecentlyPublishedFrame)
     Ftoy::Assets::VideoQueue queue(path, {nullptr, nullptr, sameTimestamp});
     ASSERT_TRUE(queue.waitUntilProducerBlocked());
     Ftoy::Assets::VideoQueue::Frame frame;
+    ASSERT_TRUE(queue.acquireFirst(frame));
+    EXPECT_EQ(frame.sequence, 1u);
+    EXPECT_EQ(frame.slot, 0u);
+    queue.release(frame);
+    ASSERT_TRUE(queue.waitUntilFull());
     ASSERT_TRUE(queue.acquire(0, frame));
-    EXPECT_EQ(frame.slot, Ftoy::Assets::videoQueueCapacity - 1);
+    const auto firstSequence = frame.sequence;
+    queue.release(frame);
+    ASSERT_TRUE(queue.waitUntilFull());
+    ASSERT_TRUE(queue.acquire(0, frame));
+    EXPECT_GT(frame.sequence, firstSequence);
+    queue.release(frame);
+}
+
+TEST(VideoQueue, InitializesStorageOnWorkerBeforePublishingFrames)
+{
+    struct Gate
+    {
+        std::binary_semaphore started {0};
+        std::binary_semaphore proceed {0};
+    } gate;
+    const auto pause = +[](void* context)
+    {
+        auto& gate = *static_cast<Gate*>(context);
+        gate.started.release();
+        gate.proceed.acquire();
+    };
+    const auto path = std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
+        "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm";
+    Ftoy::Assets::VideoQueue queue(path, {nullptr, &gate, nullptr, pause});
+    gate.started.acquire();
+    EXPECT_FALSE(queue.initialized());
+    EXPECT_EQ(queue.width(), 0);
+    Ftoy::Assets::VideoQueue::Frame frame;
+    EXPECT_FALSE(queue.acquireFirst(frame));
+    gate.proceed.release();
+    ASSERT_TRUE(queue.waitUntilInitialized());
+    EXPECT_EQ(queue.width(), 640);
+    EXPECT_EQ(queue.height(), 360);
+    ASSERT_TRUE(queue.waitUntilFull());
+    ASSERT_TRUE(queue.acquireFirst(frame));
+    EXPECT_EQ(frame.pixels.size(), 640u * 360u * 4u);
     queue.release(frame);
 }
 

@@ -16,9 +16,13 @@ void runApplication(const char* projectPath, bool mcpEnabled, int mcpPort, const
 
 struct AutomatedFrame
 {
+    std::function<void()> beforeFrame;
     std::function<void(ProjectSession&)> edit;
+    bool waitForVideo = false;
     bool compile = false;
     bool expectCompileFailure = false;
+    bool requestCompile = false;
+    bool expectCompilePending = false;
     bool togglePause = false;
     // Temporarily resume a paused run for one frame; the desktop has no separate step command.
     bool resumeOneFrame = false;
@@ -44,6 +48,10 @@ struct AutomatedRun
     std::vector<float>* audioSamples = nullptr;
     int replaceProjectAtFrame = -1;
     std::filesystem::path replacementProjectPath;
+    bool expectReplacementCompileFailure = false;
+    // Exercise interactive video preparation with a synchronized worker hook.
+    bool asynchronousVideo = false;
+    std::function<void()> videoInitializing;
     std::vector<AutomatedFrame> frameActions;
     std::vector<Render::CapturedImage>* frameImages = nullptr;
 };

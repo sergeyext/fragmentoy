@@ -15,11 +15,7 @@ VideoQueue::VideoQueue(const std::filesystem::path& path) : VideoQueue(path, {})
 
 VideoQueue::VideoQueue(const std::filesystem::path& path, const Hooks hooks) : hooks(hooks)
 {
-    VideoDecoder probe(path);
-    videoWidth = probe.width();
-    videoHeight = probe.height();
-    for (auto& slot : slots) slot.pixels.resize(probe.frameBytes());
-    worker = std::jthread([this, path] { run(path); });
+    worker = std::jthread([this, path](const std::stop_token stop) { run(path, stop); });
 }
 
 VideoQueue::~VideoQueue()
@@ -35,12 +31,27 @@ VideoQueue::~VideoQueue()
 
 int VideoQueue::width() const
 {
+    std::lock_guard lock(mutex);
     return videoWidth;
 }
 
 int VideoQueue::height() const
 {
+    std::lock_guard lock(mutex);
     return videoHeight;
+}
+
+bool VideoQueue::initialized() const
+{
+    std::lock_guard lock(mutex);
+    return initializationDone;
+}
+
+bool VideoQueue::waitUntilInitialized()
+{
+    std::unique_lock lock(mutex);
+    changed.wait(lock, [&] { return initializationDone || !failure.empty() || stopping; });
+    return initializationDone && failure.empty();
 }
 
 bool VideoQueue::acquire(const double target, Frame& result)
@@ -60,8 +71,25 @@ bool VideoQueue::acquire(const double target, Frame& result)
         if (slot.ownership == Ownership::Ready && slot.generation == generation && slot.absoluteTime <= best.absoluteTime &&
             &slot != &best) slot.ownership = Ownership::Free;
     best.ownership = Ownership::Reading;
-    result = {best.pixels, best.frame.pts, best.absoluteTime, best.generation, selected};
+    result = {best.pixels, best.frame.pts, best.absoluteTime, best.generation, best.sequence, selected};
     changed.notify_all();
+    return true;
+}
+
+bool VideoQueue::acquireFirst(Frame& result)
+{
+    std::lock_guard lock(mutex);
+    auto selected = slots.size();
+    for (std::size_t i = 0; i < slots.size(); ++i)
+    {
+        const auto& slot = slots[i];
+        if (slot.ownership == Ownership::Ready && slot.generation == generation &&
+            (selected == slots.size() || slot.sequence < slots[selected].sequence)) selected = i;
+    }
+    if (selected == slots.size()) return false;
+    auto& first = slots[selected];
+    first.ownership = Ownership::Reading;
+    result = {first.pixels, first.frame.pts, first.absoluteTime, first.generation, first.sequence, selected};
     return true;
 }
 
@@ -146,11 +174,20 @@ std::string VideoQueue::error() const
     return failure;
 }
 
-void VideoQueue::run(const std::filesystem::path& path)
+void VideoQueue::run(const std::filesystem::path& path, const std::stop_token stop)
 {
     try
     {
-        VideoDecoder decoder(path);
+        if (hooks.onInitializing != nullptr) hooks.onInitializing(hooks.context);
+        VideoDecoder decoder(path, stop);
+        for (auto& slot : slots) slot.pixels.resize(decoder.frameBytes());
+        {
+            std::lock_guard lock(mutex);
+            videoWidth = decoder.width();
+            videoHeight = decoder.height();
+            initializationDone = true;
+        }
+        changed.notify_all();
         auto activeGeneration = std::uint64_t {0};
         auto target = 0.0;
         auto epoch = 0.0;

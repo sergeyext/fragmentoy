@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -36,7 +37,8 @@ public:
     void save(const std::filesystem::path& filePath);
     bool updateChannel(std::string_view pass, int index, const ChannelPatch& patch);
     void removePass(std::string_view pass);
-    [[nodiscard]] Render::ImageProject prepareRenderProject() const;
+    using PrepareVideo = std::function<void(const Project::ProjectChannel&, Render::ImageChannel&)>;
+    [[nodiscard]] Render::ImageProject prepareRenderProject(const PrepareVideo& prepareVideo = {}) const;
 
 private:
     Project::Project project;

@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "Assets/ChannelAssets.hpp"
-#include "Assets/VideoDecoder.hpp"
 #include "Project/ProjectFile.hpp"
 #include "Project/ProjectPaths.hpp"
 #include "Render/ImageInputs.hpp"
@@ -186,7 +185,8 @@ static std::pair<Project::Project, std::vector<Assets::ChannelAsset>> loadCandid
             const auto asset = Assets::resolveChannelAsset(channel, catalog, assetBase);
             if (asset.isVideo)
             {
-                const Assets::VideoDecoder probe(asset.path);
+                if (!std::filesystem::is_regular_file(asset.path))
+                    throw std::runtime_error("Video file not found: " + asset.path.string());
             }
             else static_cast<void>(Assets::decodeChannel(asset, channel.flipY));
             if (channel.assetPath.empty())
@@ -289,7 +289,8 @@ bool ProjectSession::updateChannel(const std::string_view pass, const int index,
         const auto asset = Assets::resolveChannelAsset(candidate, getCatalog(), path);
         if (asset.isVideo)
         {
-            const Assets::VideoDecoder probe(asset.path);
+            if (!std::filesystem::is_regular_file(asset.path))
+                throw std::runtime_error("Video file not found: " + asset.path.string());
         }
         else static_cast<void>(Assets::decodeChannel(asset, candidate.flipY));
         if (!candidate.assetPath.empty() && std::ranges::none_of(assets, [&](const auto& item)
@@ -309,7 +310,7 @@ void ProjectSession::removePass(const std::string_view pass)
         ++bufferGenerations[pass[6] - 'A'];
 }
 
-Render::ImageProject ProjectSession::prepareRenderProject() const
+Render::ImageProject ProjectSession::prepareRenderProject(const PrepareVideo& prepareVideo) const
 {
     auto rendered = Render::ImageProject {};
     rendered.bufferGenerations = bufferGenerations;
@@ -332,7 +333,10 @@ Render::ImageProject ProjectSession::prepareRenderProject() const
                 channel = Assets::decodeChannel(asset, selection.flipY);
             }
             if (selection.source == Project::ChannelSource::Video)
-                throw std::runtime_error("Video playback is not yet available");
+            {
+                if (!prepareVideo) throw std::runtime_error("Video playback is not available");
+                prepareVideo(selection, channel);
+            }
             if (selection.source == Project::ChannelSource::Keyboard)
                 channel.keyboard = true;
             if (selection.source == Project::ChannelSource::Buffer)

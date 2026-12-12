@@ -1,10 +1,15 @@
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <semaphore>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
 
 #include "App/Application.hpp"
+#include "Assets/VideoDecoder.hpp"
 #include "Project/ProjectFile.hpp"
 
 static Ftoy::App::AutomatedRun configuration()
@@ -33,6 +38,427 @@ static void checkImage(const Ftoy::Render::CapturedImage& image, const int frame
         EXPECT_NEAR(image.pixels[i + 2], blue, 1);
         EXPECT_EQ(image.pixels[i + 3], 255);
     }
+}
+
+TEST(AutomatedApplicationTest, VideoFollowsPlaybackPauseAndRestart)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    auto project = Ftoy::Project::Project {};
+    project.image.source =
+        "void mainImage(out vec4 c, vec2 p) { c = vec4(texture(iChannel1, vec2(0.5)).r, "
+        "iChannelResolution[0].x / 640.0, iChannelResolution[0].y / 360.0, 1.0); }";
+    project.image.channels[0].source = Ftoy::Project::ChannelSource::Video;
+    project.image.channels[0].assetId = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    project.buffers[0].emplace();
+    project.buffers[0]->source = "void mainImage(out vec4 c, vec2 p) { c = vec4(iChannelTime[0], 0, 0, 1); }";
+    project.buffers[0]->channels[0] = project.image.channels[0];
+    project.image.channels[1].source = Ftoy::Project::ChannelSource::Buffer;
+    project.image.channels[1].buffer = 0;
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 8;
+    run.delta = 0.1;
+    run.frameActions.resize(8);
+    run.frameActions[2].togglePause = true;
+    run.frameActions[3].restart = true;
+    run.frameActions[4].togglePause = true;
+    run.frameActions[6].edit = [](Ftoy::App::ProjectSession& session) { session.getProject().image.source = "invalid"; };
+    run.frameActions[6].compile = true;
+    run.frameActions[6].expectCompileFailure = true;
+    run.frameActions[7].edit = [source = project.image.source](Ftoy::App::ProjectSession& session)
+        { session.getProject().image.source = source; };
+    run.frameActions[7].compile = true;
+    run.frameActions[7].width = 8;
+    run.frameActions[7].height = 3;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 8u);
+    constexpr std::array<double, 8> times {0, 0.1, 0.1, 0, 0, 0.1, 0.2, 0.3};
+    for (std::size_t i = 0; i < frames.size(); ++i)
+    {
+        ASSERT_GE(frames[i].pixels.size(), 4u);
+        EXPECT_NEAR(frames[i].pixels[0], times[i] * 255, 1) << i;
+        EXPECT_EQ(frames[i].pixels[1], 255) << i;
+        EXPECT_EQ(frames[i].pixels[2], 255) << i;
+        EXPECT_EQ(frames[i].pixels[3], 255) << i;
+    }
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, PausedProjectPublishesFirstVideoFrameAfterDelayedPreparation)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video-delayed";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory / "first");
+    std::filesystem::create_directories(directory / "second");
+    auto project = Ftoy::Project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "first/project.json", project);
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(iTime, iChannelTime[0], 1, 1); }";
+    project.image.channels[0].source = Ftoy::Project::ChannelSource::Video;
+    project.image.channels[0].assetId = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    Ftoy::Project::saveProject(directory / "second/project.json", project);
+
+    auto proceed = std::binary_semaphore {0};
+    auto run = configuration();
+    run.projectPath = directory / "first/project.json";
+    run.replacementProjectPath = directory / "second/project.json";
+    run.replaceProjectAtFrame = 1;
+    run.frames = 4;
+    run.delta = 1;
+    run.asynchronousVideo = true;
+    run.videoInitializing = [&] { proceed.acquire(); };
+    run.frameActions.resize(4);
+    run.frameActions[1].togglePause = true;
+    run.frameActions[2].beforeFrame = [&] { proceed.release(); };
+    run.frameActions[2].waitForVideo = true;
+    auto frames = std::vector<Ftoy::Render::CapturedImage> {};
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 4u);
+    EXPECT_EQ(frames[1].pixels[1], 255);
+    for (std::size_t i = 2; i < frames.size(); ++i)
+    {
+        ASSERT_GE(frames[i].pixels.size(), 4u);
+        EXPECT_EQ(frames[i].pixels[0], 0) << i;
+        EXPECT_EQ(frames[i].pixels[1], 0) << i;
+        EXPECT_EQ(frames[i].pixels[2], 255) << i;
+    }
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, DeferredCompileRequestIsRetriedWhenVideoBecomesReady)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video-compile-request";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    auto project = Ftoy::Project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto proceed = std::binary_semaphore {0};
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 3;
+    run.asynchronousVideo = true;
+    run.videoInitializing = [&] { proceed.acquire(); };
+    run.frameActions.resize(3);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 0, 1, 1); }";
+        auto patch = Ftoy::App::ChannelPatch {};
+        auto source = Ftoy::App::ChannelSourceValue {};
+        source.type = Ftoy::Project::ChannelSource::Video;
+        source.assetId = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+        patch.source = source;
+        session.updateChannel("image", 0, patch);
+    };
+    run.frameActions[1].requestCompile = true;
+    run.frameActions[1].expectCompilePending = true;
+    run.frameActions[2].beforeFrame = [&] { proceed.release(); };
+    run.frameActions[2].waitForVideo = true;
+    auto frames = std::vector<Ftoy::Render::CapturedImage> {};
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 3u);
+    EXPECT_EQ(frames[1].pixels[1], 255);
+    EXPECT_EQ(frames[2].pixels[1], 0);
+    EXPECT_EQ(frames[2].pixels[2], 255);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, FailedCompilationRetainsLaterAuthoredVideoWorker)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video-retention";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    { std::ofstream file(directory / "invalid.webm"); file << "not a video"; }
+    auto project = Ftoy::Project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto workerStarts = std::atomic<int> {0};
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 4;
+    run.videoInitializing = [&] { ++workerStarts; };
+    run.frameActions.resize(4);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        auto& image = session.getProject().image;
+        image.source = "invalid shader";
+        image.channels[1].source = Ftoy::Project::ChannelSource::Video;
+        image.channels[1].assetId = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    };
+    run.frameActions[1].compile = true;
+    run.frameActions[1].expectCompileFailure = true;
+    run.frameActions[2].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        auto& channel = session.getProject().image.channels[0];
+        channel.source = Ftoy::Project::ChannelSource::Video;
+        channel.assetPath = "invalid.webm";
+    };
+    run.frameActions[2].compile = true;
+    run.frameActions[2].expectCompileFailure = true;
+    run.frameActions[3].edit = [source = project.image.source](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.channels[0] = {};
+        session.getProject().image.source = source;
+    };
+    run.frameActions[3].compile = true;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    EXPECT_EQ(workerStarts.load(), 2);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, VideoPixelsAndOrientationSurviveProjectReplacement)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video-replace";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory / "first");
+    std::filesystem::create_directories(directory / "second");
+    const std::array<std::string, 2> stems {
+        "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17",
+        "3405e48f74815c7baa49133bdc835142948381fbe003ad2f12f5087715731153"};
+    auto project = Ftoy::Project::Project {};
+    project.image.source =
+        "void mainImage(out vec4 c, vec2 p) { c = p.x < 1.0 ? "
+        "texelFetch(iChannel0, ivec2(64, 10), 0) : texelFetch(iChannel1, ivec2(64, 10), 0); }";
+    for (auto& channel : project.image.channels)
+    {
+        channel.source = Ftoy::Project::ChannelSource::None;
+    }
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& channel = project.image.channels[static_cast<std::size_t>(i)];
+        channel.source = Ftoy::Project::ChannelSource::Video;
+        channel.flipY = i != 0;
+        channel.sampler.filter = Ftoy::Project::ProjectSampler::Filter::Nearest;
+    }
+    for (std::size_t i = 0; i < stems.size(); ++i)
+    {
+        project.image.channels[0].assetId = stems[i];
+        project.image.channels[1].assetId = stems[i];
+        Ftoy::Project::saveProject(directory / (i == 0 ? "first/project.json" : "second/project.json"), project);
+    }
+    auto run = configuration();
+    run.projectPath = directory / "first/project.json";
+    run.replacementProjectPath = directory / "second/project.json";
+    run.replaceProjectAtFrame = 2;
+    run.width = 2;
+    run.height = 1;
+    run.frames = 4;
+    run.delta = 0.1;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 4u);
+    const auto resourceRoot = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS).parent_path().parent_path() / "resources/videos";
+    for (std::size_t video = 0; video < stems.size(); ++video)
+    {
+        Ftoy::Assets::VideoDecoder decoder(resourceRoot / (stems[video] + (video == 0 ? ".webm" : ".ogv")));
+        std::vector<std::uint8_t> decoded(decoder.frameBytes()), selected(decoder.frameBytes());
+        Ftoy::Assets::VideoFrameInfo info;
+        ASSERT_TRUE(decoder.next(selected, info));
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            const auto target = frame * 0.1;
+            if (frame > 0)
+            {
+                while (decoder.next(decoded, info) && info.pts <= target + 1e-6) selected = decoded;
+            }
+            const auto& actual = frames[video * 2 + static_cast<std::size_t>(frame)].pixels;
+            ASSERT_EQ(actual.size(), 8u);
+            for (int variant = 0; variant < 2; ++variant)
+            {
+                const auto row = variant == 0 ? 10 : decoder.height() - 1 - 10;
+                const auto offset = (static_cast<std::size_t>(row) * decoder.width() + 64) * 4;
+                for (std::size_t component = 0; component < 4; ++component)
+                    EXPECT_NEAR(actual[variant * 4 + component], selected[offset + component], 1)
+                        << "video " << video << ", frame " << frame << ", variant " << variant;
+            }
+        }
+    }
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, VideoLoopsAtItsDecodedPresentationDuration)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video-loop";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const std::string stem = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    const auto source = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS).parent_path().parent_path() /
+        "resources/videos" / (stem + ".webm");
+    Ftoy::Assets::VideoDecoder decoder(source);
+    std::vector<std::uint8_t> pixels(decoder.frameBytes());
+    Ftoy::Assets::VideoFrameInfo info;
+    double previous = 0, last = 0, lastDuration = 0, expected = 0;
+    while (decoder.next(pixels, info))
+    {
+        if (info.pts <= 0.11) expected = info.pts;
+        previous = last;
+        last = info.pts;
+        lastDuration = info.duration;
+    }
+    const auto duration = last + (lastDuration > 0 ? lastDuration : last - previous);
+    ASSERT_GT(duration, 0);
+    auto project = Ftoy::Project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(iChannelTime[0], 0, 0, 1); }";
+    project.image.channels[0].source = Ftoy::Project::ChannelSource::Video;
+    project.image.channels[0].assetId = stem;
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 2;
+    run.delta = duration + 0.11;
+    const auto image = Ftoy::App::runAutomated(run);
+    ASSERT_GE(image.pixels.size(), 4u);
+    EXPECT_NEAR(image.pixels[0], expected * 255, 2);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, VideoSnapshotIsSharedByCubeAndVolumePasses)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video-passes";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    auto project = Ftoy::Project::Project {};
+    auto video = Ftoy::Project::ProjectChannel {};
+    video.source = Ftoy::Project::ChannelSource::Video;
+    video.assetId = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    project.cubeA.emplace();
+    project.cubeA->channels[0] = video;
+    project.cubeA->source = "void mainCubemap(out vec4 c, vec2 p, vec3 o, vec3 d) { c = vec4(iChannelTime[0],0,0,1); }";
+    project.volumeA.emplace();
+    project.volumeA->channels[0] = video;
+    project.volumeA->source = "void mainVolume(out vec4 c, vec3 p) { c = vec4(iChannelTime[0],0,0,1); }";
+    project.image.channels[0] = video;
+    project.image.channels[1].source = Ftoy::Project::ChannelSource::CubeA;
+    project.image.channels[2].source = Ftoy::Project::ChannelSource::VolumeA;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(iChannelTime[0], "
+        "texture(iChannel1, vec3(1,0,0)).r, texture(iChannel2, vec3(0.5)).r, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 2;
+    run.delta = 0.11;
+    const auto image = Ftoy::App::runAutomated(run);
+    ASSERT_GE(image.pixels.size(), 4u);
+    for (std::size_t component = 0; component < 3; ++component)
+        EXPECT_NEAR(image.pixels[component], 25.5, 2);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, InvalidVideoReplacementKeepsTheWorkingBinding)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-invalid-video";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    { std::ofstream file(directory / "invalid.webm"); file << "not a video"; }
+    auto project = Ftoy::Project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(iChannelTime[0], 0, 0, 1); }";
+    project.image.channels[0].source = Ftoy::Project::ChannelSource::Video;
+    project.image.channels[0].assetId = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 3;
+    run.delta = 0.11;
+    run.frameActions.resize(3);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        Ftoy::App::ChannelPatch patch;
+        Ftoy::App::ChannelSourceValue source;
+        source.type = Ftoy::Project::ChannelSource::Video;
+        source.assetPath = "invalid.webm";
+        patch.source = source;
+        session.updateChannel("image", 0, patch);
+    };
+    run.frameActions[1].compile = true;
+    run.frameActions[1].expectCompileFailure = true;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 3u);
+    ASSERT_GE(frames[2].pixels.size(), 4u);
+    EXPECT_NEAR(frames[2].pixels[0], 0.2 * 255, 2);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, InvalidVideoProjectKeepsTheWorkingRenderer)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-invalid-video-project";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory / "first");
+    std::filesystem::create_directories(directory / "second");
+    { std::ofstream file(directory / "second/invalid.webm"); file << "not a video"; }
+    auto project = Ftoy::Project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    project.image.channels[0].source = Ftoy::Project::ChannelSource::Video;
+    project.image.channels[0].assetId = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    Ftoy::Project::saveProject(directory / "first/project.json", project);
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    project.image.channels[0].assetId.clear();
+    project.image.channels[0].assetPath = "invalid.webm";
+    Ftoy::Project::saveProject(directory / "second/project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "first/project.json";
+    run.replacementProjectPath = directory / "second/project.json";
+    run.replaceProjectAtFrame = 1;
+    run.expectReplacementCompileFailure = true;
+    run.frames = 3;
+    const auto result = Ftoy::App::runAutomated(run);
+    ASSERT_GE(result.pixels.size(), 4u);
+    EXPECT_EQ(result.pixels[0], 0);
+    EXPECT_EQ(result.pixels[1], 255);
+    EXPECT_EQ(result.pixels[2], 0);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, SoundSamplesTheCurrentVideoSnapshot)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video-sound";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const std::string stem = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    auto project = Ftoy::Project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0,0,0,1); }";
+    project.sound.emplace();
+    project.sound->source = "vec2 mainSound(int s, float t) { return vec2(texelFetch(iChannel0, ivec2(64,10), 0).r); }";
+    project.sound->channels[0].source = Ftoy::Project::ChannelSource::Video;
+    project.sound->channels[0].assetId = stem;
+    project.sound->channels[0].flipY = false;
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    const auto source = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS).parent_path().parent_path() /
+        "resources/videos" / (stem + ".webm");
+    Ftoy::Assets::VideoDecoder decoder(source);
+    std::vector<std::uint8_t> pixels(decoder.frameBytes());
+    Ftoy::Assets::VideoFrameInfo info;
+    ASSERT_TRUE(decoder.next(pixels, info));
+    const auto expected = pixels[(static_cast<std::size_t>(10) * decoder.width() + 64) * 4] / 255.0;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 50;
+    run.delta = 0.0001;
+    run.audioFramesPerFrame = 1;
+    std::vector<float> samples;
+    run.audioSamples = &samples;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_FALSE(samples.empty());
+    for (const auto sample : samples) EXPECT_NEAR(sample, expected, 0.001);
+    project.sound->source = "vec2 mainSound(int s, float t) { return vec2(iChannelTime[0]); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    samples.clear();
+    run.frames = 100;
+    run.delta = 0.01;
+    run.audioFramesPerFrame = 64;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_FALSE(samples.empty());
+    EXPECT_GT(*std::max_element(samples.begin(), samples.end()), 0.1f);
+    std::filesystem::remove_all(directory);
 }
 
 TEST(AutomatedApplicationTest, RendersExactFramesAndResetsAcrossRuns)

@@ -12,6 +12,7 @@
 #include <GL/glew.h>
 #include <GLSLANG/ShaderLang.h>
 
+#include "Assets/VideoConfig.hpp"
 #include "ImageRenderer.hpp"
 
 
@@ -25,6 +26,131 @@ static constexpr int CubePassIndex = 5;
 static constexpr int SoundPassIndex = 6;
 static constexpr int VolumePassIndex = 7;
 static constexpr int PassCount = 8;
+
+struct ImageRenderer::VideoTexture
+{
+    int width = 0;
+    int height = 0;
+    int layer = -1;
+    double pts = 0;
+    std::array<unsigned, 2> arrays {};
+    std::array<std::array<unsigned, Assets::videoQueueCapacity>, 2> views {};
+    std::vector<std::uint8_t> flipped;
+
+    ~VideoTexture()
+    {
+        for (auto& variant : views)
+            glDeleteTextures(static_cast<GLsizei>(variant.size()), variant.data());
+        glDeleteTextures(static_cast<GLsizei>(arrays.size()), arrays.data());
+    }
+
+    bool create(int videoWidth, int videoHeight, std::string& error);
+    bool upload(std::span<const std::uint8_t> rgba, double presentationTime, std::string& error);
+};
+
+bool ImageRenderer::VideoTexture::create(const int videoWidth, const int videoHeight, std::string& error)
+{
+    if (videoWidth <= 0 || videoHeight <= 0 ||
+        static_cast<std::size_t>(videoWidth) > std::numeric_limits<std::size_t>::max() / 4 /
+            static_cast<std::size_t>(videoHeight))
+    {
+        error = "Invalid video dimensions";
+        return false;
+    }
+    width = videoWidth;
+    height = videoHeight;
+    flipped.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+    auto levels = 1;
+    for (auto dimension = std::max(width, height); dimension > 1; dimension /= 2) ++levels;
+    GLint previousArray = 0, previous2d = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &previousArray);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous2d);
+    glGenTextures(static_cast<GLsizei>(arrays.size()), arrays.data());
+    for (std::size_t variant = 0; variant < arrays.size(); ++variant)
+    {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, arrays[variant]);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, levels, GL_RGBA8, width, height,
+            static_cast<GLsizei>(Assets::videoQueueCapacity));
+        glGenTextures(static_cast<GLsizei>(views[variant].size()), views[variant].data());
+        for (std::size_t i = 0; i < views[variant].size(); ++i)
+        {
+            glTextureView(views[variant][i], GL_TEXTURE_2D, arrays[variant], GL_RGBA8, 0,
+                static_cast<GLuint>(levels), static_cast<GLuint>(i), 1);
+            glBindTexture(GL_TEXTURE_2D, views[variant][i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, static_cast<GLuint>(previousArray));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous2d));
+    if (glGetError() != GL_NO_ERROR)
+    {
+        error = "Cannot allocate video texture storage";
+        return false;
+    }
+    return true;
+}
+
+bool ImageRenderer::VideoTexture::upload(const std::span<const std::uint8_t> rgba,
+    const double presentationTime, std::string& error)
+{
+    if (rgba.size() != flipped.size() || !std::isfinite(presentationTime) || presentationTime < 0)
+    {
+        error = "Invalid video frame";
+        return false;
+    }
+    const auto rowBytes = static_cast<std::size_t>(width) * 4;
+    for (int row = 0; row < height; ++row)
+        std::memcpy(flipped.data() + static_cast<std::size_t>(row) * rowBytes,
+            rgba.data() + static_cast<std::size_t>(height - 1 - row) * rowBytes, rowBytes);
+    GLint unpackBuffer = 0, alignment = 0, rowLength = 0, skipPixels = 0, skipRows = 0;
+    GLint imageHeight = 0, skipImages = 0, swapBytes = 0, previousArray = 0, previous2d = 0;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+    glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels);
+    glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows);
+    glGetIntegerv(GL_UNPACK_IMAGE_HEIGHT, &imageHeight);
+    glGetIntegerv(GL_UNPACK_SKIP_IMAGES, &skipImages);
+    glGetIntegerv(GL_UNPACK_SWAP_BYTES, &swapBytes);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &previousArray);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous2d);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
+    glPixelStorei(GL_UNPACK_SKIP_IMAGES, 0);
+    glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+    const auto next = (layer + 1) % static_cast<int>(Assets::videoQueueCapacity);
+    for (std::size_t variant = 0; variant < arrays.size(); ++variant)
+    {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, arrays[variant]);
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, next, width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+            variant == 0 ? rgba.data() : flipped.data());
+        glBindTexture(GL_TEXTURE_2D, views[variant][static_cast<std::size_t>(next)]);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
+    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, imageHeight);
+    glPixelStorei(GL_UNPACK_SKIP_IMAGES, skipImages);
+    glPixelStorei(GL_UNPACK_SWAP_BYTES, swapBytes);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
+    glBindTexture(GL_TEXTURE_2D_ARRAY, static_cast<GLuint>(previousArray));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous2d));
+    if (glGetError() != GL_NO_ERROR)
+    {
+        error = "Cannot upload video frame";
+        return false;
+    }
+    layer = next;
+    pts = presentationTime;
+    return true;
+}
 
 struct ChannelType
 {
@@ -295,6 +421,8 @@ ImageRenderer::Pass& ImageRenderer::Pass::operator=(Pass&& other) noexcept
         keyboards = other.keyboards;
         cubes = other.cubes;
         volumes = other.volumes;
+        videos = other.videos;
+        videoFlipY = other.videoFlipY;
         faceUniform = std::move(other.faceUniform);
         uniformNames = std::move(other.uniformNames);
         widths = other.widths;
@@ -427,6 +555,44 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
     }
     if (failed)
         return false;
+    std::map<std::uint64_t, std::shared_ptr<VideoTexture>> candidateVideos;
+    const auto stageVideos = [&](const ImagePass& pass)
+    {
+        for (const auto& channel : pass.channels)
+        {
+            if (channel.videoId == 0) continue;
+            if (const auto found = candidateVideos.find(channel.videoId); found != candidateVideos.end())
+            {
+                if (found->second->width != channel.width || found->second->height != channel.height)
+                {
+                    error = "Inconsistent video dimensions";
+                    return false;
+                }
+                continue;
+            }
+            if (const auto existing = videos.find(channel.videoId); existing != videos.end())
+            {
+                if (existing->second->width != channel.width || existing->second->height != channel.height)
+                {
+                    error = "Video dimensions changed";
+                    return false;
+                }
+                candidateVideos.emplace(channel.videoId, existing->second);
+                continue;
+            }
+            auto video = std::make_shared<VideoTexture>();
+            if (!video->create(channel.width, channel.height, error) ||
+                !video->upload(channel.videoFirstFrame, 0, error))
+                return false;
+            candidateVideos.emplace(channel.videoId, std::move(video));
+        }
+        return true;
+    };
+    if (!stageVideos(project.image) || (project.cubeA && !stageVideos(*project.cubeA)) ||
+        (project.volumeA && !stageVideos(*project.volumeA)) || (project.sound && !stageVideos(*project.sound)))
+        return false;
+    for (const auto& pass : project.buffers)
+        if (pass && !stageVideos(*pass)) return false;
     std::array<Buffer, 4> added{};
     std::array<bool, 4> replaceBuffer{};
     for (int i = 0; i < 4; ++i)
@@ -491,6 +657,7 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
     {
         passes[i] = std::move(candidates[i]);
     }
+    videos = std::move(candidateVideos);
     bufferGenerations = project.bufferGenerations;
     cubeGeneration = project.cubeGeneration;
     volumeGeneration = project.volumeGeneration;
@@ -536,7 +703,13 @@ bool ImageRenderer::compilePass(
             error = name + ": Invalid image format";
             return false;
         }
-        if (c.width)
+        if (c.videoId != 0 && (c.width <= 0 || c.height <= 0 || c.kind != StaticMediaKind::Texture2D ||
+            c.keyboard || c.cubeA || c.volumeA || c.buffer >= 0))
+        {
+            error = name + ": Invalid video channel";
+            return false;
+        }
+        if (c.width && c.videoId == 0)
         {
             std::size_t size = static_cast<std::size_t>(c.format.channels) *
                 (c.format.componentType == PixelFormat::ComponentType::UInt16 ? 2u : 1u);
@@ -742,7 +915,7 @@ bool ImageRenderer::compilePass(
     std::array<unsigned, 4> samplers{};
     glGenSamplers(4, samplers.data());
     for (int i = 0; i < 4; ++i)
-        if (channels[i].buffer < 0 && channels[i].width && !channels[i].keyboard)
+        if (channels[i].buffer < 0 && channels[i].width && !channels[i].keyboard && channels[i].videoId == 0)
         {
             const auto& c = channels[i];
             const auto target = channelType(c).target;
@@ -817,6 +990,8 @@ bool ImageRenderer::compilePass(
         result.keyboards[i] = channels[i].keyboard;
         result.cubes[i] = channels[i].cubeA;
         result.volumes[i] = channels[i].volumeA;
+        result.videos[i] = channels[i].videoId;
+        result.videoFlipY[i] = channels[i].videoFlipY;
         result.targets[i] = channelType(channels[i]).target;
         result.mipmaps[i] = channels[i].filter == ImageChannel::Filter::Mipmap;
         result.widths[i] = channels[i].keyboard ? KeyboardWidth : channels[i].width;
@@ -1090,12 +1265,16 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     glUniform4fv(loc("iDate"), 1, frame.date.data());
     glUniform1f(loc("iSampleRate"), static_cast<float>(Audio::sampleRate));
     float resolutions[12]{};
-    const float times[4]{};
+    float times[4]{};
     for (int i = 0; i < 4; ++i)
     {
         const int source = pass.buffers[i];
         const bool activeBuffer = source >= 0 && passes[source].program;
-        const unsigned texture = pass.volumes[i] ? volume.textures[volume.current] :
+        const auto video = videos.find(pass.videos[i]);
+        const bool activeVideo = video != videos.end() && video->second->layer >= 0;
+        const unsigned texture = activeVideo ? video->second->views[pass.videoFlipY[i] ? 1 : 0]
+                                     [static_cast<std::size_t>(video->second->layer)] :
+                                 pass.volumes[i] ? volume.textures[volume.current] :
                                  pass.cubes[i] ? cube.textures[cube.current]
                                  : activeBuffer        ? buffers[source].textures[buffers[source].current]
                                  : source >= 0       ? fallback
@@ -1126,6 +1305,7 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
             volume.mipDirty[volume.current] = false;
         }
         glBindSampler(i, source >= 0 && !activeBuffer ? 0 : pass.samplers[i]);
+        if (activeVideo) times[i] = static_cast<float>(video->second->pts);
         glUniform1i(loc(("iChannel" + std::to_string(i)).c_str()), i);
         const int channelWidth = pass.volumes[i] ? VolumeSize : pass.cubes[i] ? CubeSize :
             activeBuffer ? targetWidth : source >= 0 ? 0 : pass.widths[i];
@@ -1141,6 +1321,25 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     glUniform1fv(loc("iChannelTime[0]"), 4, times);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+bool ImageRenderer::uploadVideoFrame(const std::uint64_t id, const std::span<const std::uint8_t> rgba,
+    const double pts, std::string& error)
+{
+    const auto found = videos.find(id);
+    if (found == videos.end())
+    {
+        error = "Video is not published";
+        return false;
+    }
+    if (!found->second->upload(rgba, pts, error)) return false;
+    imageDirty = true;
+    return true;
+}
+
+bool ImageRenderer::hasVideo(const std::uint64_t id) const
+{
+    return videos.contains(id);
 }
 
 bool ImageRenderer::render(const int width, const int height, const ImageFrame& frame, const bool advance,

@@ -40,6 +40,12 @@ Use one GL context on the main thread. Make the context current before initializ
 
 Local video assets use stable catalog IDs or project-relative paths, with packaged first-frame previews. Authored bindings and sampler settings are saved; decoder, queue and playback state are transient.
 
+Each active video source has one CPU decoding worker shared by all bindings. The worker owns its FFmpeg decoder and publishes converted top-down RGBA8 frames into a fixed-capacity preallocated queue; the queue capacity is defined once in `Assets/VideoConfig.hpp`. The main thread selects a loop-aware presentation timestamp against the project playback clock and uploads the reserved frame through the CPU rendering input boundary. Workers never call OpenGL. Renderer-owned immutable array storage and texture views keep sampling compatible with `sampler2D`. The selected frame and its loop-local timestamp remain the same across all passes of a simulation frame. These timing choices are Fragmentoy conventions.
+
+The dedicated worker probes dimensions and preallocates all queue slots during initialization, before decoding or publishing frames. This keeps media setup off the context-owning thread. Shutdown requests cancellation and joins the worker before its storage is destroyed.
+
+Pause freezes the project clock and video frame. Restart publishes a retained first frame immediately and resets decoding generations, including while paused. Project replacement clears playback and workers; recompilation, sampler changes and viewport resize preserve them. Failed compilation retains the working bindings and their workers. Interactive rendering never waits for a decoded frame; deterministic automated execution can wait for its requested timestamp or an error.
+
 The application borrows the platform context and destroys the renderer and thumbnail cache before the context. The media decoder uses the CPU input contract. The workspace receives the authored project and borrows textures for the duration of the frame.
 
 The executable and in-process automated runs link the same application code. Automated runs provide a hidden context,

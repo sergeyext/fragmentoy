@@ -5,6 +5,8 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -48,6 +50,8 @@ public:
         std::vector<ShaderDiagnostic>* diagnostics = nullptr);
     bool render(int width, int height, const ImageFrame& frame, bool advance = true,
         const std::function<void()>& soundService = {});
+    bool uploadVideoFrame(std::uint64_t id, std::span<const std::uint8_t> rgba, double pts, std::string& error);
+    [[nodiscard]] bool hasVideo(std::uint64_t id) const;
     void restart();
     bool submitSound(std::uint64_t firstSample, const ImageFrame& frame, std::string& error);
     bool pollSound(SoundBlock& block, std::string& error);
@@ -71,6 +75,8 @@ private:
         std::array<unsigned, 4> textures{}, samplers{};
         std::array<unsigned, 4> targets{};
         std::array<bool, 4> mipmaps{}, keyboards{}, cubes{}, volumes{};
+        std::array<std::uint64_t, 4> videos{};
+        std::array<bool, 4> videoFlipY{};
         std::string faceUniform;
         std::map<std::string, std::string> uniformNames;
         std::array<int, 4> widths{}, heights{}, depths{}, buffers{{-1, -1, -1, -1}};
@@ -112,6 +118,8 @@ private:
     std::deque<std::size_t> soundPending;
     std::uint64_t soundGeneration = 0;
     std::array<Pass, 8> passes{};
+    struct VideoTexture;
+    std::map<std::uint64_t, std::shared_ptr<VideoTexture>> videos;
     std::array<Buffer, 4> buffers{};
     Buffer cube;
     Buffer volume;
