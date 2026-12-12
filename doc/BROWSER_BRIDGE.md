@@ -33,6 +33,15 @@ reads current authored state without saving or compiling it. A failed connection
 or transfer is logged, not retried automatically. Generated Volume A channel bindings are skipped with a
 warning because their interchange representation has not been verified.
 
+Bundled video inputs are resolved from local `/media/a/` paths on import. Export supports the
+`35c87bcb…` and `e81e818a…` WebM videos and the `c3a071ec…` and `3405e48f…` Ogg videos. IDs for the first
+three appear in archived Shadertoy input records ([35c87bcb](https://huggingface.co/datasets/ilabai/3dcodeverse/blob/2e9b5e0de466320377d9e78fbffc838a473eb861/shadertoy/tf/tf2BzR/shader.json),
+[e81e818a](https://huggingface.co/datasets/ilabai/3dcodeverse/blob/304b69d8580309ee9f0fd3736409d9057b00e75c/shadertoy/tf/tf2BWt/shader.json),
+[c3a071ec](https://huggingface.co/datasets/ilabai/3dcodeverse/blob/2e9b5e0de466320377d9e78fbffc838a473eb861/shadertoy/Xc/Xc33zr/shader.json)).
+The current Shadertoy editor reports MP4 paths for both Ogg assets, with the same stems and IDs
+`4sX3Rn` and `4df3zn` respectively; Fragmentoy resolves them to its bundled Ogg copies.
+Project-relative videos are omitted with a warning; the bridge never transfers or downloads local media.
+
 ## Firefox behavior
 
 Popup offers Export to Fragmentoy on a ready Shadertoy editor and Import from Fragmentoy on any tab.

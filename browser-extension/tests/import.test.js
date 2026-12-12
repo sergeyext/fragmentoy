@@ -97,3 +97,22 @@ test('import populates the metadata fields used by the Shadertoy save form', asy
     assert.equal(toy.mInfo.name, metadata.name);
     assert.equal(toy.mInfo.description, metadata.description);
 });
+
+test('import preserves video media paths and rejects nonlocal video filepaths', async () => {
+    let loaded;
+    const warnings = [];
+    const toy = {mInfo: {}, mEffect: {}, mPass: [{}], Save() {}, async Load(p) {loaded = p;}};
+    const videoProject = {...project, renderpass: [{...project.renderpass[0], inputs: [
+        {channel: 0, type: 'video', filepath: '/media/a/abc.webm'},
+        {channel: 1, type: 'video', filepath: 'https://shadertoy.com/media/a/def.ogv'},
+        {channel: 2, type: 'video', filepath: 'https://external.test/abc.webm'}
+    ]}]};
+    const context = {location: new URL(newShaderUrl), URL, window: {gShaderToy: toy},
+        document: {getElementById: () => null}, console: {warn: (...args) => warnings.push(args.join(' '))},
+        payload: {id: 'video', project: videoProject}};
+    const result = await runInNewContext('(' + pageOperation.toString() + ')("import", payload)', context);
+    assert.equal(result.status, 'success');
+    assert.deepEqual(Array.from(loaded.renderpass[0].inputs, input => input.channel), [0, 1]);
+    assert.equal(loaded.renderpass[0].inputs[1].filepath, '/media/a/def.ogv');
+    assert.match(warnings.join(' '), /channel 2/);
+});

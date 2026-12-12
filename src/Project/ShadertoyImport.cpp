@@ -15,6 +15,13 @@ namespace Ftoy::Project
 {
 using Json = nlohmann::json;
 
+struct VideoAlias { std::string_view stem, id; };
+// The editor reported MP4 paths for these videos; the bundled copies are Ogg.
+static constexpr std::array videoAliases {
+    VideoAlias {"3405e48f74815c7baa49133bdc835142948381fbe003ad2f12f5087715731153", "4df3zn"},
+    VideoAlias {"c3a071ecf273428bc72fc72b2dd972671de8da420a2d4f917b75d20e1c24b34c", "4sX3Rn"},
+};
+
 static std::string creationDate(const Json& value)
 {
     const auto text = value.is_string() ? value.get<std::string>() : value.dump();
@@ -95,7 +102,8 @@ static void sampler(const Json& input, ProjectChannel& channel, const std::strin
         else if (key == "filter" && value == "mipmap") channel.sampler.filter = ProjectSampler::Filter::Mipmap;
         else if (key == "wrap" && value == "repeat") channel.sampler.repeat = true;
         else if (key == "wrap" && value == "clamp") channel.sampler.repeat = false;
-        else if (key == "vflip" && boolean(value).has_value() && channel.source == ChannelSource::Texture2D)
+        else if (key == "vflip" && boolean(value).has_value() &&
+            (channel.source == ChannelSource::Texture2D || channel.source == ChannelSource::Video))
             channel.flipY = *boolean(value);
         else if (key == "vflip" && channel.source == ChannelSource::Cubemap && boolean(value) == false) continue;
         else if (key == "vflip" && boolean(value) == true) continue;
@@ -137,18 +145,29 @@ static void convertInput(const Json& input, ProjectPass& pass, const std::string
         else if (found != outputs.end() && type == "volume" && found->second == SourceId::VolumeA)
             channel.source = ChannelSource::VolumeA;
     }
-    if (channel.source == ChannelSource::None && (type == "texture" || type == "cubemap" || type == "volume"))
+    if (channel.source == ChannelSource::None && (type == "texture" || type == "cubemap" || type == "volume" || type == "video"))
     {
         const auto path = input.value("filepath", input.value("src", std::string{}));
+        if (type == "video" && (!path.starts_with("/media/a/") ||
+            !(path.ends_with(".webm") || path.ends_with(".ogv") || path.ends_with(".mp4")) || path.find('/', 9) != std::string::npos))
+        {
+            warnings.emplace_back(context + ": unsupported or unresolved video path " + path);
+            return;
+        }
         const auto start = path.find_last_of('/');
         auto id = path.substr(start == std::string::npos ? 0 : start + 1);
         const auto dot = id.find_last_of('.');
         if (dot != std::string::npos) id.erase(dot);
-        const auto kind = type == "texture" ? ChannelSource::Texture2D :
+        const auto kind = type == "video" ? ChannelSource::Video : type == "texture" ? ChannelSource::Texture2D :
             type == "cubemap" ? ChannelSource::Cubemap : ChannelSource::Volume;
         const auto found = std::ranges::find_if(catalog, [&](const auto& asset)
         {
-            return asset.id == id && asset.source == kind;
+            const bool observedAlias = kind == ChannelSource::Video && path.ends_with(".mp4") &&
+                asset.extension == ".ogv" && input.contains("id") && input.at("id").is_string() &&
+                std::ranges::any_of(videoAliases, [&](const auto& alias)
+                { return alias.stem == id && input.at("id").get<std::string>() == alias.id; });
+            return asset.id == id && asset.source == kind &&
+                (kind != ChannelSource::Video || (!asset.extension.empty() && path.ends_with(asset.extension)) || observedAlias);
         });
         if (found != catalog.end())
         {
@@ -232,6 +251,14 @@ ShadertoyExport exportShadertoy(const Project& project, const std::span<const Sh
     struct Media { std::string_view stem, id, extension; ChannelSource kind; };
     // Media IDs and paths were captured from the Shadertoy editor serializer.
     static constexpr std::array media {
+        // Archived editor input records:
+        // https://huggingface.co/datasets/ilabai/3dcodeverse/blob/2e9b5e0de466320377d9e78fbffc838a473eb861/shadertoy/tf/tf2BzR/shader.json
+        // https://huggingface.co/datasets/ilabai/3dcodeverse/blob/304b69d8580309ee9f0fd3736409d9057b00e75c/shadertoy/tf/tf2BWt/shader.json
+        // https://huggingface.co/datasets/ilabai/3dcodeverse/blob/2e9b5e0de466320377d9e78fbffc838a473eb861/shadertoy/Xc/Xc33zr/shader.json
+        Media { "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17", "XdfGRr", ".webm", ChannelSource::Video },
+        Media { "e81e818ac76a8983d746784b423178ee9f6cdcdf7f8e8d719341a6fe2d2ab303", "Xdf3Rn", ".webm", ChannelSource::Video },
+        Media { videoAliases[0].stem, videoAliases[0].id, ".mp4", ChannelSource::Video },
+        Media { videoAliases[1].stem, videoAliases[1].id, ".mp4", ChannelSource::Video },
         Media { "488bd40303a2e2b9a71987e48c66ef41f5e937174bf316d3ed0e86410784b919", "XdX3zn", ".jpg", ChannelSource::Cubemap },
         Media { "550a8cce1bf403869fde66dddf6028dd171f1852f4a704a465e1b80d23955663", "4dX3zn", ".png", ChannelSource::Cubemap },
         Media { "585f9546c092f53ded45332b343144396c0b2d70d9965f585ebc172080d8aa58", "XsfGzn", ".jpg", ChannelSource::Cubemap },
@@ -314,22 +341,31 @@ ShadertoyExport exportShadertoy(const Project& project, const std::span<const Sh
                     id = "4dXGRr"; path = "/presets/tex00.jpg"; kind = "keyboard";
                 }
                 else if (channel.source == ChannelSource::Texture2D || channel.source == ChannelSource::Cubemap ||
-                    channel.source == ChannelSource::Volume)
+                    channel.source == ChannelSource::Volume || channel.source == ChannelSource::Video)
                 {
                     const auto found = std::ranges::find_if(media, [&](const auto& entry)
                     { return entry.stem == channel.assetId && entry.kind == channel.source; });
                     const auto known = std::ranges::find_if(catalog, [&](const auto& asset)
-                    { return asset.id == channel.assetId && asset.source == channel.source; });
+                    {
+                        if (asset.id != channel.assetId || asset.source != channel.source) return false;
+                        if (channel.source != ChannelSource::Video) return true;
+                        if (found == media.end()) return false;
+                        return asset.extension == found->extension ||
+                            (asset.extension == ".ogv" && found->extension == ".mp4" &&
+                                std::ranges::any_of(videoAliases, [&](const auto& alias)
+                                { return alias.stem == found->stem && alias.id == found->id; }));
+                    });
                     if (found != media.end() && known != catalog.end())
                     {
                         id = found->id; path = "/media/a/" + std::string(found->stem) + std::string(found->extension);
-                        kind = channel.source == ChannelSource::Cubemap ? "cubemap" :
+                        kind = channel.source == ChannelSource::Video ? "video" : channel.source == ChannelSource::Cubemap ? "cubemap" :
                             channel.source == ChannelSource::Volume ? "volume" : "texture";
                     }
                 }
                 if (id.empty())
                 {
-                    result.warnings.emplace_back(context + ": unsupported or unresolved input");
+                    result.warnings.emplace_back(context + ": unsupported or unresolved input" +
+                        (channel.source == ChannelSource::Video && !channel.assetId.empty() ? " video " + channel.assetId : ""));
                     continue;
                 }
                 const auto filter = channel.source == ChannelSource::Keyboard ? "linear" :
@@ -338,7 +374,7 @@ ShadertoyExport exportShadertoy(const Project& project, const std::span<const Sh
                 const auto wrap = channel.source == ChannelSource::Keyboard || channel.source == ChannelSource::CubeA ||
                     channel.source == ChannelSource::Cubemap ?
                     "clamp" : channel.sampler.repeat ? "repeat" : "clamp";
-                const auto flip = channel.source == ChannelSource::Texture2D ? channel.flipY :
+                const auto flip = channel.source == ChannelSource::Texture2D || channel.source == ChannelSource::Video ? channel.flipY :
                     channel.source != ChannelSource::Cubemap;
                 Json sampler = { { "filter", filter }, { "wrap", wrap }, { "vflip", flip ? "true" : "false" },
                     { "srgb", "false" }, { "internal", "byte" },

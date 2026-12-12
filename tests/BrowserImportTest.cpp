@@ -186,3 +186,24 @@ TEST_F(BrowserImportTest, RoundTripsMultipassWithWarningForUnsupportedInput)
     EXPECT_EQ(restored.project.buffers[0]->channels[2].buffer, 0);
     EXPECT_EQ(restored.project.image.channels[1].source, Ftoy::Project::ChannelSource::None);
 }
+
+TEST_F(BrowserImportTest, UsesBundledVideoCatalogForImportAndExport)
+{
+    constexpr auto project = R"({"info":{"date":"1709164800"},"renderpass":[{"name":"Image","type":"image","code":"",
+        "inputs":[{"channel":0,"type":"video","id":"XdfGRr",
+        "filepath":"/media/a/35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm",
+        "sampler":{"vflip":"false","filter":"mipmap","wrap":"clamp"}}],"outputs":[]}]})";
+    ProjectSession session(FRAGMENTOY_RESOURCES);
+    BrowserImport importer(session);
+    auto warnings = std::vector<std::string> {};
+    ASSERT_FALSE(importer.prepare(project, warnings));
+    EXPECT_TRUE(warnings.empty());
+    ASSERT_EQ(importer.finish(BrowserImportChoice::Discard, {}), BrowserImportResult::Success);
+    const auto& channel = session.getProject().image.channels[0];
+    EXPECT_EQ(channel.source, Ftoy::Project::ChannelSource::Video);
+    EXPECT_FALSE(channel.flipY);
+    const auto exported = importer.exportProject();
+    EXPECT_TRUE(exported.warnings.empty());
+    EXPECT_NE(exported.json.find("XdfGRr"), std::string::npos);
+    EXPECT_NE(exported.json.find(channel.assetId), std::string::npos);
+}

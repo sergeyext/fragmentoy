@@ -14,6 +14,7 @@ struct ShadertoyAsset
 {
     std::string id;
     ChannelSource source;
+    std::string extension {};
 };
 
 struct ShadertoyImport

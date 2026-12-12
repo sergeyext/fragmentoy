@@ -11,7 +11,7 @@ const fixture = {ver: '0.1', info: {name: 'Example'}, renderpass: [
 function mockPage() {
     const warnings = [];
     const toy = {mInfo: {}, mEffect: {}, mPass: ['unsaved A', 'invalid GLSL'].map(code => ({mDocs: {getValue: () => code}})), Save: () => fixture};
-    const context = {location: new URL('https://www.shadertoy.com/view/abc123'), window: {gShaderToy: toy}, document: {body: {innerText: ''}}, console: {warn: (...args) => warnings.push(args.join(' '))}, fetch: () => {throw new Error('Unexpected network request');}};
+    const context = {location: new URL('https://www.shadertoy.com/view/abc123'), URL, window: {gShaderToy: toy}, document: {body: {innerText: ''}}, console: {warn: (...args) => warnings.push(args.join(' '))}, fetch: () => {throw new Error('Unexpected network request');}};
     const execute = (action, payload) => runInNewContext('(' + pageOperation.toString() + ')(action, payload)', {...context, action, payload});
     return {context, toy, execute, warnings};
 }
@@ -64,4 +64,28 @@ test('export adapter uses MAIN world and returns cancellation without mutating t
     assert.equal(await adapter.exportProject({id: 7}, () => {}), 'Export cancelled');
     assert.equal(calls[0].world, 'MAIN');
     assert.equal(calls[0].target.tabId, 7);
+});
+
+test('export preserves video inputs with local media paths and rejects unsupported sources', async () => {
+    const {toy, execute, warnings} = mockPage();
+    toy.Save = () => ({...fixture, renderpass: [fixture.renderpass[0], {...fixture.renderpass[1], inputs: [
+        {channel: 0, ctype: 'video', src: '/media/a/abc.webm'},
+        {channel: 1, type: 'video', filepath: 'https://shadertoy.com/media/a/def.ogv'},
+        {channel: 2, ctype: 'video', src: 'https://elsewhere.test/abc.webm'}
+    ]}]});
+    const result = JSON.parse(JSON.stringify(await execute('export')));
+    assert.equal(result.status, 'success');
+    assert.deepEqual(result.project.renderpass[1].inputs.map(input => input.channel), [0, 1]);
+    assert.equal(result.project.renderpass[1].inputs[1].filepath, '/media/a/def.ogv');
+    assert.match(warnings.join(' '), /Image.*channel 2/);
+});
+
+test('export keeps Shadertoy MP4 video paths', async () => {
+    const {toy, execute} = mockPage();
+    toy.Save = () => ({...fixture, renderpass: [fixture.renderpass[0], {...fixture.renderpass[1], inputs: [
+        {channel: 0, type: 'video', filepath: '/media/a/3405e48f.mp4'},
+        {channel: 3, type: 'video', filepath: '/media/a/c3a071ec.mp4'}
+    ]}]});
+    const result = JSON.parse(JSON.stringify(await execute('export')));
+    assert.deepEqual(result.project.renderpass[1].inputs.map(input => input.channel), [0, 3]);
 });

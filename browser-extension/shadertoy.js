@@ -41,11 +41,25 @@ export async function pageOperation(action, payload) {
             });
         } else if (!importing) warn('Editor pass count differs from snapshot; using serializer sources');
         const supportedPasses = ['image', 'common', 'buffer', 'cubemap', 'volume', 'sound'];
-        const supportedInputs = ['texture', 'cubemap', 'volume', 'buffer', 'keyboard'];
+        const supportedInputs = ['texture', 'cubemap', 'volume', 'buffer', 'keyboard', 'video'];
         project.renderpass = project.renderpass.filter(pass => {
             if (!supportedPasses.includes(pass.type)) { warn('Skipping unsupported pass: ' + pass.name); return false; }
             pass.inputs = (pass.inputs || []).filter(input => {
                 if (supportedInputs.includes(input.ctype ?? input.type)) {
+                    const type = input.ctype ?? input.type;
+                    const mediaPath = input.filepath ?? input.src;
+                    if (type === 'video') {
+                        let media;
+                        try { media = new URL(mediaPath, location.origin); } catch { /* Invalid URL. */ }
+                        if (!media || !['https://shadertoy.com', 'https://www.shadertoy.com'].includes(media.origin) ||
+                            media.search || media.hash ||
+                            !/^\/media\/a\/[A-Za-z0-9]+\.(webm|ogv|mp4)$/.test(media.pathname)) {
+                            warn('Skipping unsupported input: ' + pass.name + ' / channel ' + input.channel);
+                            return false;
+                        }
+                        if (input.filepath != null) input.filepath = media.pathname;
+                        if (input.src != null) input.src = media.pathname;
+                    }
                     if (!importing || !input.src || ['https://shadertoy.com', 'https://www.shadertoy.com'].includes(new URL(input.src, location.origin).origin)) return true;
                 }
                 warn('Skipping unsupported input: ' + pass.name + ' / channel ' + input.channel);

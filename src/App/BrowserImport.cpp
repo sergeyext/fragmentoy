@@ -17,11 +17,11 @@ static std::vector<Project::ShadertoyAsset> shadertoyCatalog(const ProjectSessio
     auto catalog = std::vector<Project::ShadertoyAsset> {};
     for (const auto& asset : session.getCatalog())
     {
-        if (asset.isVideo) continue;
-        const auto kind = asset.kind == Render::StaticMediaKind::Cubemap ? Project::ChannelSource::Cubemap :
+        const auto kind = asset.isVideo ? Project::ChannelSource::Video :
+            asset.kind == Render::StaticMediaKind::Cubemap ? Project::ChannelSource::Cubemap :
             asset.kind == Render::StaticMediaKind::Volume ? Project::ChannelSource::Volume :
             Project::ChannelSource::Texture2D;
-        catalog.emplace_back(Project::ShadertoyAsset { asset.path.stem().string(), kind });
+        catalog.emplace_back(Project::ShadertoyAsset { asset.path.stem().string(), kind, asset.path.extension().string() });
     }
     return catalog;
 }

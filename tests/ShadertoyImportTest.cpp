@@ -307,3 +307,104 @@ TEST(ShadertoyImport, ResolvesSerializerInputIdsAndFilepaths)
     EXPECT_EQ(result.project.image.channels[2].assetId, "cube");
     EXPECT_EQ(result.project.image.channels[3].assetId, "vol");
 }
+
+TEST(ShadertoyVideo, ImportsBothContainersAndRejectsUnsupportedPaths)
+{
+    const std::string webm = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    const std::string ogv = "3405e48f74815c7baa49133bdc835142948381fbe003ad2f12f5087715731153";
+    const std::array catalog { ShadertoyAsset { webm, ChannelSource::Video, ".webm" },
+        ShadertoyAsset { ogv, ChannelSource::Video, ".ogv" } };
+    auto json = nlohmann::json::parse(R"({"renderpass":[{"name":"Image","type":"image","code":"","inputs":[],"outputs":[]}]})");
+    auto& inputs = json["renderpass"][0]["inputs"];
+    inputs.push_back({{"channel", 0}, {"ctype", "video"}, {"src", "/media/a/" + webm + ".webm"},
+        {"sampler", {{"filter", "mipmap"}, {"wrap", "clamp"}, {"vflip", "false"}, {"anisotropy", 8}}}});
+    inputs.push_back({{"channel", 1}, {"type", "video"}, {"filepath", "/media/a/" + ogv + ".ogv"}});
+    inputs.push_back({{"channel", 2}, {"type", "video"}, {"filepath", "https://example.com/" + webm + ".webm"}});
+    inputs.push_back({{"channel", 3}, {"type", "video"}, {"filepath", "/media/a/missing.webm"}});
+    const auto result = importShadertoy(json.dump(), catalog);
+    EXPECT_EQ(result.project.image.channels[0].assetId, webm);
+    EXPECT_EQ(result.project.image.channels[0].source, ChannelSource::Video);
+    EXPECT_EQ(result.project.image.channels[0].sampler.filter, ProjectSampler::Filter::Mipmap);
+    EXPECT_FALSE(result.project.image.channels[0].sampler.repeat);
+    EXPECT_FALSE(result.project.image.channels[0].flipY);
+    EXPECT_EQ(result.project.image.channels[0].sampler.anisotropy, 8);
+    EXPECT_EQ(result.project.image.channels[1].assetId, ogv);
+    EXPECT_EQ(result.project.image.channels[2].source, ChannelSource::None);
+    EXPECT_EQ(result.project.image.channels[3].source, ChannelSource::None);
+    EXPECT_EQ(result.warnings.size(), 2u);
+    inputs[2]["filepath"] = "/media/a/" + webm + ".ogv";
+    const auto mismatched = importShadertoy(json.dump(), catalog);
+    EXPECT_EQ(mismatched.project.image.channels[2].source, ChannelSource::None);
+    EXPECT_EQ(mismatched.warnings.size(), 2u);
+}
+
+TEST(ShadertoyVideo, ImportsObservedMp4PathsUsingBundledOggAssets)
+{
+    const std::array stems {
+        std::string {"3405e48f74815c7baa49133bdc835142948381fbe003ad2f12f5087715731153"},
+        std::string {"e81e818ac76a8983d746784b423178ee9f6cdcdf7f8e8d719341a6fe2d2ab303"},
+        std::string {"35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17"},
+        std::string {"c3a071ecf273428bc72fc72b2dd972671de8da420a2d4f917b75d20e1c24b34c"}};
+    const std::array ids {"4df3zn", "Xdf3Rn", "XdfGRr", "4sX3Rn"};
+    const std::array paths {".mp4", ".webm", ".webm", ".mp4"};
+    const std::array catalog { ShadertoyAsset {stems[0], ChannelSource::Video, ".ogv"},
+        ShadertoyAsset {stems[1], ChannelSource::Video, ".webm"},
+        ShadertoyAsset {stems[2], ChannelSource::Video, ".webm"},
+        ShadertoyAsset {stems[3], ChannelSource::Video, ".ogv"} };
+    auto json = nlohmann::json::parse(R"({"renderpass":[{"name":"Image","type":"image","code":"","inputs":[],"outputs":[]}]})");
+    for (std::size_t i = 0; i < stems.size(); ++i)
+        json["renderpass"][0]["inputs"].push_back({{"channel", i}, {"type", "video"}, {"id", ids[i]},
+            {"filepath", "/media/a/" + stems[i] + paths[i]}});
+    const auto result = importShadertoy(json.dump(), catalog);
+    EXPECT_TRUE(result.warnings.empty());
+    for (std::size_t i = 0; i < stems.size(); ++i)
+    {
+        EXPECT_EQ(result.project.image.channels[i].source, ChannelSource::Video);
+        EXPECT_EQ(result.project.image.channels[i].assetId, stems[i]);
+    }
+    json["renderpass"][0]["inputs"][0]["id"] = "wrong-id";
+    const auto invalid = importShadertoy(json.dump(), catalog);
+    EXPECT_EQ(invalid.project.image.channels[0].source, ChannelSource::None);
+    EXPECT_EQ(invalid.project.image.channels[1].assetId, stems[1]);
+}
+
+TEST(ShadertoyVideo, ExportsVerifiedMappingsAndWarnsAboutUnknownOrLocalVideos)
+{
+    const std::array stems {
+        std::string {"35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17"},
+        std::string {"e81e818ac76a8983d746784b423178ee9f6cdcdf7f8e8d719341a6fe2d2ab303"},
+        std::string {"c3a071ecf273428bc72fc72b2dd972671de8da420a2d4f917b75d20e1c24b34c"},
+        std::string {"3405e48f74815c7baa49133bdc835142948381fbe003ad2f12f5087715731153"}};
+    const std::array ids {"XdfGRr", "Xdf3Rn", "4sX3Rn", "4df3zn"};
+    const std::array extensions {".webm", ".webm", ".ogv", ".ogv"};
+    const std::array exportedExtensions {".webm", ".webm", ".mp4", ".mp4"};
+    for (std::size_t i = 0; i < stems.size(); ++i)
+    {
+        Project project;
+        auto& channel = project.image.channels[0];
+        channel.source = ChannelSource::Video;
+        channel.assetId = stems[i];
+        channel.flipY = false;
+        channel.sampler.filter = ProjectSampler::Filter::Nearest;
+        channel.sampler.repeat = false;
+        channel.sampler.anisotropy = 4;
+        const std::array catalog {ShadertoyAsset {stems[i], ChannelSource::Video, extensions[i]}};
+        const auto result = exportShadertoy(project, catalog);
+        ASSERT_TRUE(result.warnings.empty());
+        const auto input = nlohmann::json::parse(result.json).at("renderpass").at(0).at("inputs").at(0);
+        EXPECT_EQ(input.at("id"), ids[i]);
+        EXPECT_EQ(input.at("type"), "video");
+        EXPECT_EQ(input.at("filepath"), "/media/a/" + stems[i] + exportedExtensions[i]);
+        EXPECT_EQ(importShadertoy(result.json, catalog).project, project);
+    }
+    Project project;
+    project.image.channels[0].source = ChannelSource::Video;
+    project.image.channels[0].assetId = "unknown-video";
+    project.image.channels[1].source = ChannelSource::Video;
+    project.image.channels[1].assetPath = "secret/local.ogv";
+    const auto result = exportShadertoy(project, {});
+    ASSERT_EQ(result.warnings.size(), 2u);
+    EXPECT_NE(result.warnings[0].find(project.image.channels[0].assetId), std::string::npos);
+    EXPECT_EQ(result.json.find("secret/local.ogv"), std::string::npos);
+    EXPECT_TRUE(nlohmann::json::parse(result.json).at("renderpass").at(0).at("inputs").empty());
+}
