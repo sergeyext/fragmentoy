@@ -252,6 +252,7 @@ set(fragmentoy_render_sources src/Assets/ChannelAssets.cpp src/Render/ImageRende
 add_library(fragmentoy_application STATIC
     src/Audio/AudioOutput.cpp
     src/App/Application.cpp
+    src/Video/VideoStreams.cpp
     src/App/ApplicationSettings.cpp
     src/App/BrowserImport.cpp
     src/App/GitGutter.cpp
@@ -294,7 +295,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 include(cmake/FFmpeg.cmake)
-add_library(fragmentoy_video STATIC src/Assets/VideoDecoder.cpp src/Assets/VideoQueue.cpp src/Assets/VideoTiming.cpp)
+add_library(fragmentoy_video STATIC src/Video/VideoDecoder.cpp src/Video/VideoQueue.cpp src/Video/VideoTiming.cpp)
 target_include_directories(fragmentoy_video PUBLIC src)
 target_link_libraries(fragmentoy_video PRIVATE FFmpeg::Video Threads::Threads)
 target_link_libraries(fragmentoy_application PRIVATE fragmentoy_video)

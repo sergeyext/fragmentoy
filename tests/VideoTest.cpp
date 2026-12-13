@@ -13,10 +13,10 @@
 
 #include <gtest/gtest.h>
 
-#include "Assets/VideoConfig.hpp"
-#include "Assets/VideoDecoder.hpp"
-#include "Assets/VideoQueue.hpp"
-#include "Assets/VideoTiming.hpp"
+#include "Video/VideoConfig.hpp"
+#include "Video/VideoDecoder.hpp"
+#include "Video/VideoQueue.hpp"
+#include "Video/VideoTiming.hpp"
 
 
 static std::atomic<bool> trackAllocations = false;
@@ -39,8 +39,8 @@ void operator delete(void* pointer, std::size_t) noexcept
     std::free(pointer);
 }
 
-using Ftoy::Assets::VideoDecoder;
-using Ftoy::Assets::VideoFrameInfo;
+using Ftoy::Video::VideoDecoder;
+using Ftoy::Video::VideoFrameInfo;
 
 TEST(VideoDecoder, DecodesAndRewindsBundledVideos)
 {
@@ -78,7 +78,7 @@ TEST(VideoDecoder, RejectsMissingInput)
 
 TEST(VideoQueue, FullQueueOwnershipResetAndReuse)
 {
-    using Ftoy::Assets::VideoQueue;
+    using Ftoy::Video::VideoQueue;
     VideoQueue queue(std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
         "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm");
     ASSERT_TRUE(queue.waitUntilFull());
@@ -119,7 +119,7 @@ TEST(VideoDecoder, DrainsAtEndAndCanRewind)
 
 TEST(VideoQueue, SelectsTimestampBoundariesAndSeeks)
 {
-    using Ftoy::Assets::VideoQueue;
+    using Ftoy::Video::VideoQueue;
     VideoQueue queue(std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
         "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm");
     ASSERT_TRUE(queue.waitUntilFull());
@@ -171,12 +171,12 @@ TEST(VideoQueue, ReusesFixedSlotsWhileAdvancingInPresentationOrder)
         ASSERT_TRUE(decoder.next(pixels, info));
         timestamp = info.pts;
     }
-    Ftoy::Assets::VideoQueue queue(path);
-    std::array<const std::uint8_t*, Ftoy::Assets::videoQueueCapacity> addresses {};
+    Ftoy::Video::VideoQueue queue(path);
+    std::array<const std::uint8_t*, Ftoy::Video::videoQueueCapacity> addresses {};
     for (const auto timestamp : timestamps)
     {
         ASSERT_TRUE(queue.waitUntilFull());
-        Ftoy::Assets::VideoQueue::Frame frame;
+        Ftoy::Video::VideoQueue::Frame frame;
         ASSERT_TRUE(queue.acquire(timestamp, frame));
         EXPECT_DOUBLE_EQ(frame.pts, timestamp);
         ASSERT_LT(frame.slot, addresses.size());
@@ -205,12 +205,12 @@ TEST(VideoQueue, DistinguishesLoopEpochs)
     }
     const auto duration = last + (lastDuration > 0 ? lastDuration : last - previous);
     ASSERT_GT(duration, 0);
-    Ftoy::Assets::VideoQueue queue(path);
+    Ftoy::Video::VideoQueue queue(path);
     for (int epoch = 1; epoch <= 2; ++epoch)
     {
         queue.reset(duration * epoch + 0.001);
         ASSERT_TRUE(queue.waitUntilFull());
-        Ftoy::Assets::VideoQueue::Frame frame;
+        Ftoy::Video::VideoQueue::Frame frame;
         ASSERT_TRUE(queue.acquire(duration * epoch + 0.001, frame));
         EXPECT_NEAR(frame.absoluteTime, duration * epoch, 0.000001);
         EXPECT_DOUBLE_EQ(frame.pts, 0);
@@ -227,10 +227,10 @@ TEST(VideoQueue, DeterministicWaitAdvancesPastAFullQueue)
     VideoFrameInfo info;
     auto expected = 0.0;
     while (decoder.next(pixels, info) && info.pts <= 1.0) expected = info.pts;
-    Ftoy::Assets::VideoQueue queue(path);
+    Ftoy::Video::VideoQueue queue(path);
     ASSERT_TRUE(queue.waitUntilFull());
     ASSERT_TRUE(queue.waitForTarget(1.0));
-    Ftoy::Assets::VideoQueue::Frame frame;
+    Ftoy::Video::VideoQueue::Frame frame;
     ASSERT_TRUE(queue.acquire(1.0, frame));
     EXPECT_DOUBLE_EQ(frame.pts, expected);
     queue.release(frame);
@@ -249,7 +249,7 @@ TEST(VideoQueue, HandoffDoesNotAllocateFrameBuffersOrMetadata)
         ASSERT_TRUE(decoder.next(pixels, info));
         timestamp = info.pts;
     }
-    Ftoy::Assets::VideoQueue queue(path);
+    Ftoy::Video::VideoQueue queue(path);
     ASSERT_TRUE(queue.waitUntilFull());
     allocationCount = 0;
     trackAllocations = true;
@@ -257,7 +257,7 @@ TEST(VideoQueue, HandoffDoesNotAllocateFrameBuffersOrMetadata)
     for (const auto timestamp : timestamps)
     {
         if (!queue.waitUntilFull()) { success = false; break; }
-        Ftoy::Assets::VideoQueue::Frame frame;
+        Ftoy::Video::VideoQueue::Frame frame;
         if (!queue.acquire(timestamp, frame)) { success = false; break; }
         queue.release(frame);
     }
@@ -271,11 +271,11 @@ TEST(VideoQueue, CancelsWhenFullAndWhenStarting)
     const auto path = std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
         "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm";
     {
-        Ftoy::Assets::VideoQueue queue(path);
+        Ftoy::Video::VideoQueue queue(path);
         ASSERT_TRUE(queue.waitUntilProducerBlocked());
     }
     {
-        Ftoy::Assets::VideoQueue queue(path);
+        Ftoy::Video::VideoQueue queue(path);
     }
 }
 
@@ -297,12 +297,12 @@ TEST(VideoQueue, ResetInvalidatesAnInFlightWrite)
     };
     const auto path = std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
         "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm";
-    Ftoy::Assets::VideoQueue queue(path, {pauseFirstWrite, &gate});
+    Ftoy::Video::VideoQueue queue(path, {pauseFirstWrite, &gate});
     gate.reserved.acquire();
     queue.reset();
     gate.proceed.release();
     ASSERT_TRUE(queue.waitUntilFull());
-    Ftoy::Assets::VideoQueue::Frame frame;
+    Ftoy::Video::VideoQueue::Frame frame;
     ASSERT_TRUE(queue.acquire(0, frame));
     EXPECT_EQ(frame.generation, 1);
     EXPECT_DOUBLE_EQ(frame.pts, 0);
@@ -314,9 +314,9 @@ TEST(VideoQueue, EqualPresentationTimesSelectMostRecentlyPublishedFrame)
     const auto sameTimestamp = +[](void*, VideoFrameInfo& info) { info.pts = 0; };
     const auto path = std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
         "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm";
-    Ftoy::Assets::VideoQueue queue(path, {nullptr, nullptr, sameTimestamp});
+    Ftoy::Video::VideoQueue queue(path, {nullptr, nullptr, sameTimestamp});
     ASSERT_TRUE(queue.waitUntilProducerBlocked());
-    Ftoy::Assets::VideoQueue::Frame frame;
+    Ftoy::Video::VideoQueue::Frame frame;
     ASSERT_TRUE(queue.acquireFirst(frame));
     EXPECT_EQ(frame.sequence, 1u);
     EXPECT_EQ(frame.slot, 0u);
@@ -346,11 +346,11 @@ TEST(VideoQueue, InitializesStorageOnWorkerBeforePublishingFrames)
     };
     const auto path = std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
         "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm";
-    Ftoy::Assets::VideoQueue queue(path, {nullptr, &gate, nullptr, pause});
+    Ftoy::Video::VideoQueue queue(path, {nullptr, &gate, nullptr, pause});
     gate.started.acquire();
     EXPECT_FALSE(queue.initialized());
     EXPECT_EQ(queue.width(), 0);
-    Ftoy::Assets::VideoQueue::Frame frame;
+    Ftoy::Video::VideoQueue::Frame frame;
     EXPECT_FALSE(queue.acquireFirst(frame));
     gate.proceed.release();
     ASSERT_TRUE(queue.waitUntilInitialized());
@@ -381,13 +381,13 @@ TEST(VideoQueue, IgnoresFailureFromAStaleWrite)
     };
     const auto path = std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
         "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm";
-    Ftoy::Assets::VideoQueue queue(path, {failFirstWrite, &gate});
+    Ftoy::Video::VideoQueue queue(path, {failFirstWrite, &gate});
     gate.reserved.acquire();
     queue.reset();
     gate.proceed.release();
     ASSERT_TRUE(queue.waitUntilFull());
     EXPECT_TRUE(queue.error().empty());
-    Ftoy::Assets::VideoQueue::Frame frame;
+    Ftoy::Video::VideoQueue::Frame frame;
     ASSERT_TRUE(queue.acquire(0, frame));
     EXPECT_EQ(frame.generation, 1);
     queue.release(frame);
@@ -417,11 +417,11 @@ TEST(VideoQueue, ReducesLongTargetsToLoopEpochWithoutDecodingEveryLoop)
     const auto count = +[](void* context, VideoFrameInfo&) {
         static_cast<std::atomic<std::size_t>*>(context)->fetch_add(1);
     };
-    Ftoy::Assets::VideoQueue queue(path, {nullptr, &decoded, count});
+    Ftoy::Video::VideoQueue queue(path, {nullptr, &decoded, count});
     const auto target = duration * 100000 + 0.001;
     queue.reset(target);
     ASSERT_TRUE(queue.waitUntilFull());
-    Ftoy::Assets::VideoQueue::Frame frame;
+    Ftoy::Video::VideoQueue::Frame frame;
     ASSERT_TRUE(queue.acquire(target, frame));
     EXPECT_NEAR(frame.absoluteTime, duration * 100000, 0.001);
     EXPECT_DOUBLE_EQ(frame.pts, 0);
@@ -459,9 +459,9 @@ TEST(VideoQueue, ShutsDownWithNoReadyFrames)
     };
     const auto path = std::filesystem::path(FRAGMENTOY_RESOURCES) / "videos" /
         "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17.webm";
-    auto queue = std::make_unique<Ftoy::Assets::VideoQueue>(path, Ftoy::Assets::VideoQueue::Hooks {pause, &gate});
+    auto queue = std::make_unique<Ftoy::Video::VideoQueue>(path, Ftoy::Video::VideoQueue::Hooks {pause, &gate});
     gate.reserved.acquire();
-    Ftoy::Assets::VideoQueue::Frame frame;
+    Ftoy::Video::VideoQueue::Frame frame;
     EXPECT_FALSE(queue->acquire(0, frame));
     std::binary_semaphore destructionStarted {0};
     std::jthread destroyer([queue = std::move(queue), &destructionStarted]() mutable {
@@ -493,17 +493,17 @@ TEST(VideoDecoder, NormalizesNonzeroStartAndBt709LimitedRange)
 
 TEST(VideoTiming, HandlesMissingAndInvalidTimestampsAndDurations)
 {
-    Ftoy::Assets::VideoTimestampState state;
+    Ftoy::Video::VideoTimestampState state;
     const auto missing = std::numeric_limits<double>::quiet_NaN();
-    auto frame = Ftoy::Assets::normalizeVideoTimestamp(state, 5.0, 0.5);
+    auto frame = Ftoy::Video::normalizeVideoTimestamp(state, 5.0, 0.5);
     EXPECT_DOUBLE_EQ(frame.pts, 0);
-    frame = Ftoy::Assets::normalizeVideoTimestamp(state, missing, missing);
+    frame = Ftoy::Video::normalizeVideoTimestamp(state, missing, missing);
     EXPECT_DOUBLE_EQ(frame.pts, 0.5);
     EXPECT_DOUBLE_EQ(frame.duration, 0);
-    frame = Ftoy::Assets::normalizeVideoTimestamp(state, missing, -1);
+    frame = Ftoy::Video::normalizeVideoTimestamp(state, missing, -1);
     EXPECT_DOUBLE_EQ(frame.pts, 0.5);
     EXPECT_DOUBLE_EQ(frame.duration, 0);
-    frame = Ftoy::Assets::normalizeVideoTimestamp(state, 5.25, 0.25);
+    frame = Ftoy::Video::normalizeVideoTimestamp(state, 5.25, 0.25);
     EXPECT_DOUBLE_EQ(frame.pts, 0.5);
     EXPECT_DOUBLE_EQ(frame.duration, 0.25);
 }

@@ -7,9 +7,8 @@
 #include <stb_image_write.h>
 #include <stb_image.h>
 
-#include "Assets/VideoDecoder.hpp"
-
 #include "Assets/ChannelAssets.hpp"
+#include "Video/VideoDecoder.hpp"
 
 TEST(ChannelAssets, ManifestProvidesLogicalFormats)
 {
@@ -197,11 +196,11 @@ TEST(ChannelAssets, BundledVideoPreviewsMatchDecodedFirstFrame)
         ASSERT_TRUE(asset.dimensions);
         EXPECT_EQ(asset.format.channels, 4);
         EXPECT_EQ(asset.format.componentType, Ftoy::Render::PixelFormat::ComponentType::UInt8);
-        Ftoy::Assets::VideoDecoder decoder(asset.path);
+        Ftoy::Video::VideoDecoder decoder(asset.path);
         EXPECT_EQ(decoder.width(), (*asset.dimensions)[0]);
         EXPECT_EQ(decoder.height(), (*asset.dimensions)[1]);
         std::vector<std::uint8_t> pixels(decoder.frameBytes());
-        Ftoy::Assets::VideoFrameInfo info;
+        Ftoy::Video::VideoFrameInfo info;
         ASSERT_TRUE(decoder.next(pixels, info));
         int width = 0, height = 0, channels = 0;
         auto* const preview = stbi_load(asset.previewPath.string().c_str(), &width, &height, &channels, 4);

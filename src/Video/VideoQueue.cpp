@@ -6,7 +6,7 @@
 #include "VideoQueue.hpp"
 
 
-namespace Ftoy::Assets
+namespace Ftoy::Video
 {
 
 VideoQueue::VideoQueue(const std::filesystem::path& path) : VideoQueue(path, {})
@@ -372,4 +372,4 @@ void VideoQueue::run(const std::filesystem::path& path, const std::stop_token st
     }
 }
 
-} // namespace Ftoy::Assets
+} // namespace Ftoy::Video

@@ -12,12 +12,12 @@
 #include <GLFW/glfw3.h>
 #include <gtest/gtest.h>
 
-#include "Assets/ChannelAssets.hpp"
-#include "Assets/VideoConfig.hpp"
 #include "App/SoundPlayback.hpp"
-#include "Platform/FramebufferCapture.hpp"
+#include "Assets/ChannelAssets.hpp"
 #include "Platform/ChannelThumbnails.hpp"
+#include "Platform/FramebufferCapture.hpp"
 #include "Render/ImageRenderer.hpp"
+#include "Video/VideoConfig.hpp"
 
 
 using Ftoy::Render::ImageChannel;
@@ -116,8 +116,8 @@ struct VideoTextureCalls
 {
     PFNGLTEXTUREVIEWPROC textureView = __glewTextureView;
     PFNGLTEXSTORAGE3DPROC storage = __glewTexStorage3D;
-    std::array<GLuint, 2 * Ftoy::Assets::videoQueueCapacity> views {};
-    std::array<GLuint, 2 * Ftoy::Assets::videoQueueCapacity> arrays {};
+    std::array<GLuint, 2 * Ftoy::Video::videoQueueCapacity> views {};
+    std::array<GLuint, 2 * Ftoy::Video::videoQueueCapacity> arrays {};
     std::size_t viewCount = 0;
     std::size_t storageCount = 0;
     ~VideoTextureCalls();
@@ -177,20 +177,20 @@ TEST_F(ImageRendererTest, VideoStorageAliasesLayersWithoutSteadyStateAllocation)
     std::string error;
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     ASSERT_EQ(calls.storageCount, 2u);
-    ASSERT_EQ(calls.viewCount, 2 * Ftoy::Assets::videoQueueCapacity);
+    ASSERT_EQ(calls.viewCount, 2 * Ftoy::Video::videoQueueCapacity);
     ASSERT_NE(calls.arrays[0], 0u);
-    EXPECT_NE(calls.arrays[0], calls.arrays[Ftoy::Assets::videoQueueCapacity]);
-    for (const auto index : {std::size_t {0}, Ftoy::Assets::videoQueueCapacity})
+    EXPECT_NE(calls.arrays[0], calls.arrays[Ftoy::Video::videoQueueCapacity]);
+    for (const auto index : {std::size_t {0}, Ftoy::Video::videoQueueCapacity})
     {
         glBindTexture(GL_TEXTURE_2D_ARRAY, calls.arrays[index]);
         GLint immutable = 0, depth = 0;
         glGetTexParameteriv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
         glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_DEPTH, &depth);
         EXPECT_EQ(immutable, GL_TRUE);
-        EXPECT_EQ(depth, static_cast<GLint>(Ftoy::Assets::videoQueueCapacity));
+        EXPECT_EQ(depth, static_cast<GLint>(Ftoy::Video::videoQueueCapacity));
     }
     ASSERT_TRUE(renderer.uploadVideoFrame(17, next, 0.25, error)) << error;
-    std::array<std::uint8_t, 2 * 2 * 4 * Ftoy::Assets::videoQueueCapacity> arrayPixels {};
+    std::array<std::uint8_t, 2 * 2 * 4 * Ftoy::Video::videoQueueCapacity> arrayPixels {};
     std::array<std::uint8_t, 16> viewPixels {};
     glBindTexture(GL_TEXTURE_2D_ARRAY, calls.arrays[0]);
     glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA, GL_UNSIGNED_BYTE, arrayPixels.data());
@@ -200,7 +200,7 @@ TEST_F(ImageRendererTest, VideoStorageAliasesLayersWithoutSteadyStateAllocation)
     EXPECT_TRUE(std::equal(next.begin(), next.end(), arrayPixels.begin() + next.size()));
     const auto storageCount = calls.storageCount;
     const auto viewCount = calls.viewCount;
-    for (std::size_t i = 0; i < 3 * Ftoy::Assets::videoQueueCapacity; ++i)
+    for (std::size_t i = 0; i < 3 * Ftoy::Video::videoQueueCapacity; ++i)
     {
         ASSERT_TRUE(renderer.uploadVideoFrame(17, next, 0.25, error)) << error;
         ASSERT_TRUE(renderer.render(1, 1, {}));
@@ -280,8 +280,8 @@ void mainImage(out vec4 c, in vec2 p) {
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &nextView);
     glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_VIEW_MIN_LAYER, &nextLayer);
     EXPECT_NE(firstView, nextView);
-    EXPECT_EQ(nextLayer, (firstLayer + 1) % static_cast<GLint>(Ftoy::Assets::videoQueueCapacity));
-    for (std::size_t i = 1; i < Ftoy::Assets::videoQueueCapacity; ++i)
+    EXPECT_EQ(nextLayer, (firstLayer + 1) % static_cast<GLint>(Ftoy::Video::videoQueueCapacity));
+    for (std::size_t i = 1; i < Ftoy::Video::videoQueueCapacity; ++i)
         ASSERT_TRUE(renderer.uploadVideoFrame(42, second, 0.5, error)) << error;
     checkSecond();
     glActiveTexture(GL_TEXTURE0);

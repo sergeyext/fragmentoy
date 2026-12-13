@@ -8,7 +8,7 @@
 #include <stop_token>
 
 
-namespace Ftoy::Assets
+namespace Ftoy::Video
 {
 
 struct VideoFrameInfo
@@ -40,4 +40,4 @@ private:
     std::unique_ptr<State> state;
 };
 
-} // namespace Ftoy::Assets
+} // namespace Ftoy::Video

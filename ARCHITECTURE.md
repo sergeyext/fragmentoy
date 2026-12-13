@@ -34,13 +34,14 @@ Use one GL context on the main thread. Make the context current before initializ
 | `src/Ui/` | Owns the ImGui workspace, editor instances, widgets and input collection. Draws borrowed texture handles and sends commands to the application. |
 | `src/Platform/` | Owns GLFW, the OpenGL context, ImGui backends, native dialogs and the OpenGL cache used for browser thumbnails. |
 | `src/Render/` | Owns shader programs, pass targets and rendering. `ImageInputs.hpp` defines the CPU-only contract for decoded inputs and frames. |
-| `src/Assets/` | Resolves channel sources and decodes media into rendering input values. |
+| `src/Assets/` | Resolves channel sources and decodes static media into rendering input values. |
+| `src/Video/` | Owns video decoding, frame queues and playback coordination. |
 | `src/Project/` | Defines the authored model, paths and [native JSON storage](doc/PROJECT_FORMAT.md). The `fragmentoy_project` CMake target keeps its JSON dependency private. |
 | `src/Git/` | Reads shader baselines from Git HEAD and calculates line changes without exposing libgit2 types. |
 
 Local video assets use stable catalog IDs or project-relative paths, with packaged first-frame previews. Authored bindings and sampler settings are saved; decoder, queue and playback state are transient.
 
-Each active video source has one CPU decoding worker shared by all bindings. The worker owns its FFmpeg decoder and publishes converted top-down RGBA8 frames into a fixed-capacity preallocated queue; the queue capacity is defined once in `Assets/VideoConfig.hpp`. The main thread selects a loop-aware presentation timestamp against the project playback clock and uploads the reserved frame through the CPU rendering input boundary. Workers never call OpenGL. Renderer-owned immutable array storage and texture views keep sampling compatible with `sampler2D`. The selected frame and its loop-local timestamp remain the same across all passes of a simulation frame. These timing choices are Fragmentoy conventions.
+Each active video source has one CPU decoding worker shared by all bindings. The worker owns its FFmpeg decoder and publishes converted top-down RGBA8 frames into a fixed-capacity preallocated queue; the queue capacity is defined once in `Video/VideoConfig.hpp`. The main thread selects a loop-aware presentation timestamp against the project playback clock and uploads the reserved frame through the CPU rendering input boundary. Workers never call OpenGL. Renderer-owned immutable array storage and texture views keep sampling compatible with `sampler2D`. The selected frame and its loop-local timestamp remain the same across all passes of a simulation frame. These timing choices are Fragmentoy conventions.
 
 The dedicated worker probes dimensions and preallocates all queue slots during initialization, before decoding or publishing frames. This keeps media setup off the context-owning thread. Shutdown requests cancellation and joins the worker before its storage is destroyed.
 

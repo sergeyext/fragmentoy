@@ -3,9 +3,9 @@
 #include <cstddef>
 
 
-namespace Ftoy::Assets
+namespace Ftoy::Video
 {
 
 inline constexpr std::size_t videoQueueCapacity = 4;
 
-} // namespace Ftoy::Assets
+} // namespace Ftoy::Video

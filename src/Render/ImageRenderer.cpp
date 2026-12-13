@@ -12,7 +12,7 @@
 #include <GL/glew.h>
 #include <GLSLANG/ShaderLang.h>
 
-#include "Assets/VideoConfig.hpp"
+#include "Video/VideoConfig.hpp"
 #include "ImageRenderer.hpp"
 
 
@@ -34,7 +34,7 @@ struct ImageRenderer::VideoTexture
     int layer = -1;
     double pts = 0;
     std::array<unsigned, 2> arrays {};
-    std::array<std::array<unsigned, Assets::videoQueueCapacity>, 2> views {};
+    std::array<std::array<unsigned, Video::videoQueueCapacity>, 2> views {};
     std::vector<std::uint8_t> flipped;
 
     ~VideoTexture()
@@ -70,7 +70,7 @@ bool ImageRenderer::VideoTexture::create(const int videoWidth, const int videoHe
     {
         glBindTexture(GL_TEXTURE_2D_ARRAY, arrays[variant]);
         glTexStorage3D(GL_TEXTURE_2D_ARRAY, levels, GL_RGBA8, width, height,
-            static_cast<GLsizei>(Assets::videoQueueCapacity));
+            static_cast<GLsizei>(Video::videoQueueCapacity));
         glGenTextures(static_cast<GLsizei>(views[variant].size()), views[variant].data());
         for (std::size_t i = 0; i < views[variant].size(); ++i)
         {
@@ -123,7 +123,7 @@ bool ImageRenderer::VideoTexture::upload(const std::span<const std::uint8_t> rgb
     glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
     glPixelStorei(GL_UNPACK_SKIP_IMAGES, 0);
     glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
-    const auto next = (layer + 1) % static_cast<int>(Assets::videoQueueCapacity);
+    const auto next = (layer + 1) % static_cast<int>(Video::videoQueueCapacity);
     for (std::size_t variant = 0; variant < arrays.size(); ++variant)
     {
         glBindTexture(GL_TEXTURE_2D_ARRAY, arrays[variant]);

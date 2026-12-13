@@ -3,7 +3,6 @@
 #include <cmath>
 #include <exception>
 #include <iostream>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -13,7 +12,6 @@
 #include <vector>
 
 #include "ApplicationSettings.hpp"
-#include "Assets/VideoQueue.hpp"
 #include "BrowserImport.hpp"
 #include "GitGutter.hpp"
 #include "McpRuntime.hpp"
@@ -28,6 +26,7 @@
 #include "Project/ProjectFile.hpp"
 #include "Render/ImageRenderer.hpp"
 #include "Ui/Workspace.hpp"
+#include "Video/VideoStreams.hpp"
 
 #include "Application.hpp"
 
@@ -36,176 +35,6 @@ namespace Ftoy::App
 {
 namespace
 {
-struct VideoPending {};
-
-class VideoStreams
-{
-public:
-    explicit VideoStreams(const bool deterministic, const std::function<void()>* initializing = nullptr)
-        : deterministic(deterministic), initializing(initializing) {}
-
-    void beginCompile(const ProjectSession& session)
-    {
-        for (auto& [path, stream] : streams) stream->authored = false;
-        const auto& project = session.getProject();
-        for (std::size_t i = 0; i < Project::sourceCount; ++i)
-        {
-            const auto* pass = project.getPass(static_cast<Project::SourceId>(i));
-            if (pass == nullptr) continue;
-            for (const auto& channel : pass->channels)
-            {
-                if (channel.source != Project::ChannelSource::Video) continue;
-                try
-                {
-                    const auto asset = Assets::resolveChannelAsset(channel, session.getCatalog(), session.getPath());
-                    const auto found = streams.find(asset.path);
-                    if (found != streams.end()) found->second->authored = true;
-                }
-                catch (const std::exception&)
-                {
-                    // Preparation reports invalid bindings; keep scanning other authored sources.
-                }
-            }
-        }
-    }
-
-    void prepare(const ProjectSession& session, const Project::ProjectChannel& selection,
-                 Render::ImageChannel& channel, const double time)
-    {
-        const auto asset = Assets::resolveChannelAsset(selection, session.getCatalog(), session.getPath());
-        auto found = streams.find(asset.path);
-        if (found == streams.end())
-            found = streams.emplace(asset.path, std::make_unique<Stream>(asset.path, nextId++, initializing)).first;
-        auto& stream = found->second;
-        stream->authored = true;
-        if (!stream->initialized)
-        {
-            if (deterministic && !stream->queue.waitUntilInitialized())
-                throw std::runtime_error(stream->queue.error());
-            if (!stream->queue.initialized())
-            {
-                if (const auto error = stream->queue.error(); !error.empty()) throw std::runtime_error(error);
-                throw VideoPending {};
-            }
-            stream->firstFrame.resize(static_cast<std::size_t>(stream->queue.width()) *
-                static_cast<std::size_t>(stream->queue.height()) * 4);
-            stream->initialized = true;
-        }
-        if (!stream->ready)
-        {
-            if (deterministic && !stream->queue.waitUntilFull())
-                throw std::runtime_error(stream->queue.error());
-            Assets::VideoQueue::Frame frame;
-            if (!stream->queue.acquireFirst(frame))
-            {
-                if (const auto error = stream->queue.error(); !error.empty()) throw std::runtime_error(error);
-                throw VideoPending {};
-            }
-            std::copy(frame.pixels.begin(), frame.pixels.end(), stream->firstFrame.begin());
-            stream->queue.release(frame);
-            stream->ready = true;
-            if (time > 0) stream->queue.reset(time);
-        }
-        channel.videoId = stream->id;
-        channel.videoFlipY = selection.flipY;
-        channel.width = stream->queue.width();
-        channel.height = stream->queue.height();
-        channel.videoFirstFrame = stream->firstFrame;
-    }
-
-    void prune(const Render::ImageRenderer& renderer)
-    {
-        std::erase_if(streams, [&](const auto& item)
-        {
-            return !item.second->authored && !renderer.hasVideo(item.second->id);
-        });
-    }
-
-    bool update(Render::ImageRenderer& renderer, const double target, std::string& error)
-    {
-        for (auto& [path, stream] : streams)
-        {
-            if (!stream->ready || !renderer.hasVideo(stream->id)) continue;
-            if (deterministic && !stream->queue.waitForTarget(target))
-            {
-                error = stream->queue.error();
-                continue;
-            }
-            Assets::VideoQueue::Frame frame;
-            if (stream->queue.acquire(target, frame))
-            {
-                const bool changed = !stream->displayed || frame.generation != stream->generation ||
-                    frame.sequence != stream->sequence;
-                const bool uploaded = !changed || renderer.uploadVideoFrame(stream->id, frame.pixels, frame.pts, error);
-                if (uploaded && changed)
-                {
-                    stream->displayed = true;
-                    stream->generation = frame.generation;
-                    stream->sequence = frame.sequence;
-                }
-                stream->queue.release(frame);
-                if (!uploaded) return false;
-            }
-            else if (const auto failure = stream->queue.error(); !failure.empty())
-            {
-                error = failure;
-            }
-        }
-        return true;
-    }
-
-    bool restart(Render::ImageRenderer& renderer, std::string& error)
-    {
-        bool visible = false;
-        std::string failure;
-        for (auto& [path, stream] : streams)
-        {
-            stream->queue.reset();
-            stream->displayed = false;
-            if (stream->ready && renderer.hasVideo(stream->id))
-            {
-                std::string uploadError;
-                if (renderer.uploadVideoFrame(stream->id, stream->firstFrame, 0, uploadError)) visible = true;
-                else if (failure.empty()) failure = std::move(uploadError);
-            }
-        }
-        if (!failure.empty()) error = std::move(failure);
-        return visible;
-    }
-
-    void clear() { streams.clear(); }
-
-    bool waitUntilReady()
-    {
-        for (const auto& [path, stream] : streams)
-            if (!stream->queue.waitUntilFull()) return false;
-        return true;
-    }
-
-private:
-    struct Stream
-    {
-        Stream(const std::filesystem::path& path, const std::uint64_t id, const std::function<void()>* onInitializing)
-            : initializing(onInitializing), queue(path, {nullptr, this, nullptr,
-                onInitializing == nullptr ? nullptr : +[](void* context)
-                {
-                    const auto* stream = static_cast<const Stream*>(context);
-                    (*stream->initializing)();
-                }}), id(id) {}
-        const std::function<void()>* initializing;
-        Assets::VideoQueue queue;
-        std::uint64_t id;
-        std::vector<std::uint8_t> firstFrame;
-        std::uint64_t generation = 0;
-        std::uint64_t sequence = 0;
-        bool initialized = false, ready = false, authored = false, displayed = false;
-    };
-    std::map<std::filesystem::path, std::unique_ptr<Stream>> streams;
-    std::uint64_t nextId = 1;
-    bool deterministic;
-    const std::function<void()>* initializing;
-};
-
 class FrameLifecycle
 {
 public:
@@ -250,7 +79,7 @@ public:
             }
             return result;
         }
-        catch (const VideoPending&)
+        catch (const Video::VideoPending&)
         {
             compilePending = true;
             diagnostic = "Video preparation is pending";
@@ -348,7 +177,7 @@ private:
     std::string& diagnostic;
     std::vector<Render::ShaderDiagnostic>& shaderDiagnostics;
     SoundPlayback sound;
-    VideoStreams videos;
+    Video::VideoStreams videos;
     bool restartVideoFrame = false;
     bool projectResetPending = true;
     bool restartClockOnRender = false;

@@ -9,8 +9,8 @@
 #include <gtest/gtest.h>
 
 #include "App/Application.hpp"
-#include "Assets/VideoDecoder.hpp"
 #include "Project/ProjectFile.hpp"
+#include "Video/VideoDecoder.hpp"
 
 static Ftoy::App::AutomatedRun configuration()
 {
@@ -258,9 +258,9 @@ TEST(AutomatedApplicationTest, VideoPixelsAndOrientationSurviveProjectReplacemen
     const auto resourceRoot = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS).parent_path().parent_path() / "resources/videos";
     for (std::size_t video = 0; video < stems.size(); ++video)
     {
-        Ftoy::Assets::VideoDecoder decoder(resourceRoot / (stems[video] + (video == 0 ? ".webm" : ".ogv")));
+        Ftoy::Video::VideoDecoder decoder(resourceRoot / (stems[video] + (video == 0 ? ".webm" : ".ogv")));
         std::vector<std::uint8_t> decoded(decoder.frameBytes()), selected(decoder.frameBytes());
-        Ftoy::Assets::VideoFrameInfo info;
+        Ftoy::Video::VideoFrameInfo info;
         ASSERT_TRUE(decoder.next(selected, info));
         for (int frame = 0; frame < 2; ++frame)
         {
@@ -292,9 +292,9 @@ TEST(AutomatedApplicationTest, VideoLoopsAtItsDecodedPresentationDuration)
     const std::string stem = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
     const auto source = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS).parent_path().parent_path() /
         "resources/videos" / (stem + ".webm");
-    Ftoy::Assets::VideoDecoder decoder(source);
+    Ftoy::Video::VideoDecoder decoder(source);
     std::vector<std::uint8_t> pixels(decoder.frameBytes());
-    Ftoy::Assets::VideoFrameInfo info;
+    Ftoy::Video::VideoFrameInfo info;
     double previous = 0, last = 0, lastDuration = 0, expected = 0;
     while (decoder.next(pixels, info))
     {
@@ -434,9 +434,9 @@ TEST(AutomatedApplicationTest, SoundSamplesTheCurrentVideoSnapshot)
     Ftoy::Project::saveProject(directory / "project.json", project);
     const auto source = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS).parent_path().parent_path() /
         "resources/videos" / (stem + ".webm");
-    Ftoy::Assets::VideoDecoder decoder(source);
+    Ftoy::Video::VideoDecoder decoder(source);
     std::vector<std::uint8_t> pixels(decoder.frameBytes());
-    Ftoy::Assets::VideoFrameInfo info;
+    Ftoy::Video::VideoFrameInfo info;
     ASSERT_TRUE(decoder.next(pixels, info));
     const auto expected = pixels[(static_cast<std::size_t>(10) * decoder.width() + 64) * 4] / 255.0;
     auto run = configuration();

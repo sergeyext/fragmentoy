@@ -1,9 +1,9 @@
 #pragma once
 
-#include "Assets/VideoDecoder.hpp"
+#include "Video/VideoDecoder.hpp"
 
 
-namespace Ftoy::Assets
+namespace Ftoy::Video
 {
 
 struct VideoTimestampState
@@ -18,4 +18,4 @@ struct VideoTimestampState
 // when no duration is available. Invalid/negative durations are reported as zero.
 VideoFrameInfo normalizeVideoTimestamp(VideoTimestampState& state, double pts, double duration);
 
-} // namespace Ftoy::Assets
+} // namespace Ftoy::Video

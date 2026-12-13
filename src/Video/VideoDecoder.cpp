@@ -12,12 +12,12 @@ extern "C" {
 #include <libswscale/swscale.h>
 }
 
-#include "Assets/VideoTiming.hpp"
+#include "Video/VideoTiming.hpp"
 
 #include "VideoDecoder.hpp"
 
 
-namespace Ftoy::Assets
+namespace Ftoy::Video
 {
 
 static std::runtime_error failure(const char* operation, const int code)
@@ -231,4 +231,4 @@ void VideoDecoder::rewind()
     state->timing.previousDuration = 0;
 }
 
-} // namespace Ftoy::Assets
+} // namespace Ftoy::Video

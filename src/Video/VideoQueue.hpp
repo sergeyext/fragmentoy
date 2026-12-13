@@ -10,11 +10,11 @@
 #include <thread>
 #include <vector>
 
-#include "Assets/VideoConfig.hpp"
-#include "Assets/VideoDecoder.hpp"
+#include "Video/VideoConfig.hpp"
+#include "Video/VideoDecoder.hpp"
 
 
-namespace Ftoy::Assets
+namespace Ftoy::Video
 {
 
 class VideoQueue
@@ -89,4 +89,4 @@ private:
     std::jthread worker;
 };
 
-} // namespace Ftoy::Assets
+} // namespace Ftoy::Video

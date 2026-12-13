@@ -4,7 +4,7 @@
 #include "VideoTiming.hpp"
 
 
-namespace Ftoy::Assets
+namespace Ftoy::Video
 {
 
 VideoFrameInfo normalizeVideoTimestamp(VideoTimestampState& state, double pts, double duration)
@@ -25,4 +25,4 @@ VideoFrameInfo normalizeVideoTimestamp(VideoTimestampState& state, double pts, d
     return {pts, duration};
 }
 
-} // namespace Ftoy::Assets
+} // namespace Ftoy::Video
