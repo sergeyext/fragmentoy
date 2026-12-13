@@ -196,7 +196,7 @@ ShadertoyImport importShadertoy(const std::string_view json, const std::span<con
         result.project.metadata.title = info.value("name", std::string{});
         result.project.metadata.author = info.value("username", std::string{});
         result.project.metadata.description = info.value("description", std::string{});
-        if (const auto date = info.find("date"); date != info.end() && !date->is_null())
+        if (const auto date = info.find("date"); date != info.end() && !date->is_null() && *date != "")
         {
             result.project.metadata.createdDate = creationDate(*date);
             if (result.project.metadata.createdDate.empty())

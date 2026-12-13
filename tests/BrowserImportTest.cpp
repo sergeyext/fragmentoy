@@ -147,15 +147,21 @@ TEST_F(BrowserImportTest, ConversionAndSilentSaveFailureLeaveCurrentProjectUncha
     EXPECT_TRUE(session.isDirty());
 }
 
-TEST_F(BrowserImportTest, ReportsMissingCreationDate)
+TEST_F(BrowserImportTest, ImportsWithoutCreationDate)
 {
-    ProjectSession session(FRAGMENTOY_RESOURCES);
-    BrowserImport importer(session);
-    auto warnings = std::vector<std::string> {};
-    ASSERT_FALSE(importer.prepare(R"({"info":{},"renderpass":[
-      {"name":"Image","type":"image","code":"x"}]})", warnings));
-    ASSERT_EQ(warnings.size(), 1);
-    EXPECT_NE(warnings.front().find("info.date"), std::string::npos);
+    for (const auto json : { R"({"info":{},"renderpass":[{"name":"Image","type":"image","code":"x"}]})",
+                             R"({"info":{"date":null},"renderpass":[{"name":"Image","type":"image","code":"x"}]})",
+                             R"({"info":{"date":""},"renderpass":[{"name":"Image","type":"image","code":"x"}]})" })
+    {
+        ProjectSession session(FRAGMENTOY_RESOURCES);
+        BrowserImport importer(session);
+        auto warnings = std::vector<std::string> {};
+        ASSERT_FALSE(importer.prepare(json, warnings));
+        EXPECT_TRUE(warnings.empty());
+        ASSERT_EQ(importer.finish(BrowserImportChoice::Discard, {}), BrowserImportResult::Success);
+        EXPECT_EQ(session.getProject().image.source, "x");
+        EXPECT_TRUE(session.getProject().metadata.createdDate.empty());
+    }
 }
 
 TEST_F(BrowserImportTest, RoundTripsMultipassWithWarningForUnsupportedInput)
