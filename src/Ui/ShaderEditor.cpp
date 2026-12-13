@@ -460,9 +460,8 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     }
     ImGui::PopID();
     ImGui::PopFont();
-    if (ImGui::Button("Compile"))
+    if (playIconButton("Comple (Alt+Enter)", std::max(24.0f, ImGui::GetFrameHeight())))
         compilePending = true;
-    ImGui::SetItemTooltip("Alt+Enter");
     ImGui::SameLine();
     if (!frame.compileCurrent)
         ImGui::TextUnformatted("Edited");

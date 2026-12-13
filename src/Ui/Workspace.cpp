@@ -426,6 +426,11 @@ static bool playbackButton(const char* label, const PlaybackIcon icon, float siz
     return pressed;
 }
 
+bool playIconButton(const char* label, const float size)
+{
+    return playbackButton(label, PlaybackIcon::Play, size);
+}
+
 static void editMetadataField(
     const char* label,
     const char* placeholder,

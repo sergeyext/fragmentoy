@@ -26,6 +26,8 @@ namespace Ftoy::Ui
 {
 inline constexpr float codeFontSize = 14.0f * 96.0f / 72.0f;
 
+bool playIconButton(const char* label, float size);
+
 enum class ProjectAction
 {
     None,
