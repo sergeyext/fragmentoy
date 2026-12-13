@@ -420,6 +420,21 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         }
     });
     editor.Render("Shader editor", {0, editorHeight}, ImGuiChildFlags_Borders);
+    const auto editorMin = ImGui::GetItemRectMin();
+    const auto editorMax = ImGui::GetItemRectMax();
+    if (ImGui::BeginPopupContextItem("Editor context menu"))
+    {
+        const auto hasSelection = editor.AnyCursorHasSelection();
+        if (ImGui::MenuItem("Copy", "Ctrl+C", false, hasSelection))
+            editor.Copy();
+        if (ImGui::MenuItem("Cut", "Ctrl+X", false, hasSelection))
+            editor.Cut();
+        if (ImGui::MenuItem("Paste", "Ctrl+V"))
+            editor.Paste();
+        if (ImGui::MenuItem("Select All", "Ctrl+A"))
+            editor.SelectAll();
+        ImGui::EndPopup();
+    }
     if (sourceChanged)
     {
         frame.shaderDiagnostics.clear();
@@ -428,8 +443,6 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         sourceChanged = false;
         markersRemapped = false;
     }
-    const ImVec2 editorMin = ImGui::GetItemRectMin();
-    const ImVec2 editorMax = ImGui::GetItemRectMax();
     if (const double remaining = frame.saveFlashUntil - frame.now(); remaining > 0)
     {
         const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
