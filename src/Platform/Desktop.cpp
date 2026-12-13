@@ -1,6 +1,11 @@
+#include <cstring>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 #include <GL/glew.h>
 #include <imgui_impl_glfw.h>
@@ -74,7 +79,7 @@ Desktop::Lifetime::~Lifetime()
         glfwTerminate();
 }
 
-Desktop::Desktop(const float codeFontSize, const bool headless)
+Desktop::Desktop(const float codeFontSize, const std::filesystem::path& resources, const bool headless)
 {
     glfwSetErrorCallback([](const int, const char* const description) { std::cerr << description << '\n'; });
 #ifdef __linux__
@@ -125,15 +130,30 @@ Desktop::Desktop(const float codeFontSize, const bool headless)
     auto& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.Fonts->AddFontDefault();
-    constexpr auto fontPath = FRAGMENTOY_RESOURCES "/fonts/JetBrainsMono-Regular.ttf";
+    const auto fontPath = resources / "fonts" / "JetBrainsMono-Regular.ttf";
+    auto file = std::ifstream(fontPath, std::ios::binary);
+    const auto bytes = std::vector<char>(std::istreambuf_iterator<char>(file), {});
+    if (!file.eof() && file.fail())
+        throw std::runtime_error("Cannot read font: " + Project::pathUtf8(fontPath));
+    if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::runtime_error("Cannot load font: " + Project::pathUtf8(fontPath));
+    const auto addFont = [&](const float size, const ImFontConfig* config)
+    {
+        auto* data = IM_ALLOC(bytes.size());
+        if (data == nullptr)
+            throw std::bad_alloc();
+        std::memcpy(data, bytes.data(), bytes.size());
+        auto* font = io.Fonts->AddFontFromMemoryTTF(data, static_cast<int>(bytes.size()), size, config);
+        if (font == nullptr)
+            throw std::runtime_error("Cannot load font: " + Project::pathUtf8(fontPath));
+        return font;
+    };
     ImFontConfig uiGlyphFallback;
     uiGlyphFallback.MergeMode = true;
-    io.Fonts->AddFontFromFileTTF(fontPath, 0.0f, &uiGlyphFallback);
-    codeFont = io.Fonts->AddFontFromFileTTF(fontPath, codeFontSize);
-    if (!codeFont)
-        throw std::runtime_error("Cannot load JetBrains Mono Regular");
+    addFont(0.0f, &uiGlyphFallback);
+    codeFont = addFont(codeFontSize, nullptr);
     titleFont = io.Fonts->AddFontDefaultVector();
-    io.Fonts->AddFontFromFileTTF(fontPath, 0.0f, &uiGlyphFallback);
+    addFont(0.0f, &uiGlyphFallback);
     glfwSetWindowUserPointer(lifetime.window.get(), this);
     glfwSetKeyCallback(lifetime.window.get(), [](GLFWwindow* window, int key, int, int action, int)
     {

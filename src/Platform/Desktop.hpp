@@ -17,7 +17,7 @@ namespace Ftoy::Platform
 class Desktop
 {
 public:
-    explicit Desktop(float codeFontSize, bool headless = false);
+    Desktop(float codeFontSize, const std::filesystem::path& resources, bool headless = false);
     Desktop(const Desktop&) = delete;
     Desktop& operator=(const Desktop&) = delete;
 

@@ -438,7 +438,7 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
 {
     std::ifstream file(path, std::ios::binary);
     if (!file)
-        throw std::runtime_error("Cannot open project file: " + path.string());
+        throw std::runtime_error("Cannot open project file: " + pathUtf8(path));
     try
     {
         std::vector<std::string> newWarnings;
@@ -456,7 +456,7 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
                 return true;
             });
         if (file.bad())
-            throw std::runtime_error("Cannot read project file: " + path.string());
+            throw std::runtime_error("Cannot read project file: " + pathUtf8(path));
         if (!root.contains("version") || root["version"] != 3)
             invalid("$.version", "unsupported project version");
         if (!root.contains("passes") || !root["passes"].is_object())
@@ -480,10 +480,10 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
                 invalid(where + ".sourceFile", "source paths must be distinct from each other and the project file");
             std::ifstream source(sourcePath, std::ios::binary);
             if (!source)
-                throw std::runtime_error("Cannot open shader source: " + sourcePath.string());
+                throw std::runtime_error("Cannot open shader source: " + pathUtf8(sourcePath));
             std::string contents((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
             if (source.bad())
-                throw std::runtime_error("Cannot read shader source: " + sourcePath.string());
+                throw std::runtime_error("Cannot read shader source: " + pathUtf8(sourcePath));
             sourceFiles[sourceIndex(id)] = sourceFile;
             it->erase("sourceFile");
             (*it)["source"] = std::move(contents);

@@ -35,6 +35,7 @@ struct AutomatedFrame
 struct AutomatedRun
 {
     std::filesystem::path projectPath;
+    std::filesystem::path resourcesPath;
     int width = 0;
     int height = 0;
     int frames = 0;

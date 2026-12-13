@@ -63,7 +63,9 @@ VideoDecoder::VideoDecoder(const std::filesystem::path& path, const std::stop_to
     state->format->interrupt_callback = {[](void* opaque) -> int {
         return static_cast<State*>(opaque)->stop.stop_requested() ? 1 : 0;
     }, state.get()};
-    auto result = avformat_open_input(&state->format, path.string().c_str(), nullptr, nullptr);
+    const auto encodedPath = path.u8string();
+    const auto filename = std::string(encodedPath.begin(), encodedPath.end());
+    auto result = avformat_open_input(&state->format, filename.c_str(), nullptr, nullptr);
     if (result < 0) throw failure("Opening video", result);
     result = avformat_find_stream_info(state->format, nullptr);
     if (result < 0) throw failure("Reading video streams", result);

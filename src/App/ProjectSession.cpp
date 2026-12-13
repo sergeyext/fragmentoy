@@ -25,10 +25,10 @@ static std::string loadDefaultSource(const std::filesystem::path& path, const st
 {
     auto file = std::ifstream(path, std::ios::binary);
     if (!file)
-        throw std::runtime_error("Cannot open default " + name + " shader: " + path.string());
+        throw std::runtime_error("Cannot open default " + name + " shader: " + Project::pathUtf8(path));
     auto source = std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     if (file.bad())
-        throw std::runtime_error("Cannot read default " + name + " shader: " + path.string());
+        throw std::runtime_error("Cannot read default " + name + " shader: " + Project::pathUtf8(path));
     return source;
 }
 
@@ -235,7 +235,7 @@ void ProjectSession::create()
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error("Cannot load default project template " + templatePath.string() + ": " +
+        throw std::runtime_error("Cannot load default project template " + Project::pathUtf8(templatePath) + ": " +
                                  error.what());
     }
 }

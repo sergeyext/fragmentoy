@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <semaphore>
@@ -9,7 +10,9 @@
 #include <gtest/gtest.h>
 
 #include "App/Application.hpp"
+#include "Platform/ResourcePaths.hpp"
 #include "Project/ProjectFile.hpp"
+#include "Project/ProjectPaths.hpp"
 #include "Video/VideoDecoder.hpp"
 
 static Ftoy::App::AutomatedRun configuration()
@@ -587,4 +590,38 @@ TEST(AutomatedApplicationTest, OpeningAnotherProjectResetsSoundThroughTheFrameLi
     EXPECT_TRUE(foundFirst);
     EXPECT_TRUE(foundSecond);
     std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, RelocatedResources)
+{
+    if (std::getenv("FRAGMENTOY_PORTABLE_TEST") == nullptr) GTEST_SKIP();
+    const auto resources = Ftoy::Platform::getResourcesPath();
+    auto manifest = std::ifstream(resources / "assets.json", std::ios::binary);
+    const auto contents = std::string(std::istreambuf_iterator<char>(manifest), {});
+    ASSERT_NE(contents.find("portable-test-marker"), std::string::npos);
+    auto run = configuration();
+    run.frameActions.resize(1);
+    run.frameActions[0].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        EXPECT_TRUE(std::ranges::any_of(session.getAssets(), [](const auto& asset)
+        {
+            return asset.name == "portable-test-marker";
+        }));
+    };
+    checkImage(Ftoy::App::runAutomated(run), 0);
+}
+
+TEST(AutomatedApplicationTest, MissingRelocatedResources)
+{
+    if (std::getenv("FRAGMENTOY_PORTABLE_TEST") == nullptr) GTEST_SKIP();
+    const auto path = Ftoy::Platform::getResourcesPath() / "assets.json";
+    try
+    {
+        static_cast<void>(Ftoy::App::runAutomated(configuration()));
+        FAIL() << "Missing manifest was accepted";
+    }
+    catch (const std::exception& error)
+    {
+        EXPECT_NE(std::string(error.what()).find(Ftoy::Project::pathUtf8(path)), std::string::npos);
+    }
 }

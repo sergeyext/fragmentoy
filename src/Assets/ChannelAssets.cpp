@@ -15,6 +15,12 @@ namespace Ftoy::Assets
 
 namespace fs = std::filesystem;
 
+static std::string pathUtf8(const fs::path& path)
+{
+    const auto bytes = path.generic_u8string();
+    return {bytes.begin(), bytes.end()};
+}
+
 std::vector<ChannelAsset> channelAssets(const fs::path& root)
 {
     std::vector<ChannelAsset> assets;
@@ -24,9 +30,12 @@ std::vector<ChannelAsset> channelAssets(const fs::path& root)
     {
         std::ifstream input(root / "assets.json");
         if (!input)
-            throw std::runtime_error("Cannot open asset manifest: " + (root / "assets.json").string());
+            throw std::runtime_error("Cannot open asset manifest: " + pathUtf8(root / "assets.json"));
         try { input >> manifest; }
-        catch (const std::exception& e) { throw std::runtime_error("Invalid asset manifest: " + std::string(e.what())); }
+        catch (const std::exception& error)
+        {
+            throw std::runtime_error("Invalid asset manifest " + pathUtf8(root / "assets.json") + ": " + error.what());
+        }
     }
     for (const auto& directory : {root / "textures", root / "cubemaps", root / "volumes", root / "videos"})
     {

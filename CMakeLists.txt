@@ -268,6 +268,7 @@ add_library(fragmentoy_application STATIC
     src/App/ProjectSession.cpp
     src/Platform/ChannelThumbnails.cpp
     src/Platform/Desktop.cpp
+    src/Platform/ResourcePaths.cpp
     src/Platform/FramebufferCapture.cpp
     src/Ui/ChannelDrag.cpp
     src/Ui/ChannelLayout.cpp
@@ -276,7 +277,6 @@ add_library(fragmentoy_application STATIC
 	src/Ui/ShaderEditor.cpp
     src/Ui/Workspace.cpp
     ${fragmentoy_render_sources})
-target_compile_definitions(fragmentoy_application PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
 target_link_libraries(fragmentoy_application PUBLIC fragmentoy_browser_bridge fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
 target_link_libraries(fragmentoy_application PRIVATE miniaudio angle_translator)
 if(WIN32)
@@ -302,6 +302,11 @@ target_link_libraries(fragmentoy_application PRIVATE fragmentoy_video)
 add_executable(fragmentoy main.cpp)
 target_link_libraries(fragmentoy PRIVATE fragmentoy_application angle_translator)
 target_include_directories(fragmentoy PRIVATE third_party/cxxopts)
+add_custom_target(fragmentoy_resources
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources
+        -DDESTINATION=$<TARGET_FILE_DIR:fragmentoy>/resources -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CopyResources.cmake
+    VERBATIM)
+add_dependencies(fragmentoy fragmentoy_resources)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
     target_compile_options(fragmentoy PRIVATE -Wall -Wextra -Werror -pedantic)
@@ -356,7 +361,14 @@ if(BUILD_TESTING)
     add_executable(fragmentoy_application_tests tests/AutomatedApplicationTest.cpp)
     target_compile_definitions(fragmentoy_application_tests PRIVATE FRAGMENTOY_TEST_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/projects")
     target_link_libraries(fragmentoy_application_tests PRIVATE fragmentoy_application GTest::gtest_main)
+    add_dependencies(fragmentoy_application_tests fragmentoy_resources)
+    add_dependencies(fragmentoy_project_integration_tests fragmentoy_resources)
     add_test(NAME fragmentoy_application_tests COMMAND fragmentoy_application_tests)
+    add_test(NAME fragmentoy_portable_tests COMMAND ${CMAKE_COMMAND}
+        -DTEST_EXECUTABLE=$<TARGET_FILE:fragmentoy_application_tests>
+        -DRESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/resources
+        -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/portable-test
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/PortableResources.cmake)
 
     add_executable(fragmentoy_git_tests tests/GitRepositoryTest.cpp tests/LineDiffTest.cpp
         tests/GitGutterTest.cpp src/App/GitGutter.cpp)
@@ -364,6 +376,13 @@ if(BUILD_TESTING)
     if(SANITIZE)
         target_compile_options(fragmentoy_git_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -g)
     endif()
+    add_test(NAME fragmentoy_incremental_resources COMMAND ${CMAKE_COMMAND}
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DBUILD=${CMAKE_CURRENT_BINARY_DIR}
+        -DDESTINATION=$<TARGET_FILE_DIR:fragmentoy>/resources -DEXECUTABLE=$<TARGET_FILE:fragmentoy>
+        -DCONFIG=$<CONFIG>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/IncrementalResources.cmake)
+    set_tests_properties(fragmentoy_incremental_resources PROPERTIES RUN_SERIAL TRUE)
+
     add_test(NAME fragmentoy_git_tests COMMAND fragmentoy_git_tests)
 
     add_executable(fragmentoy_mcp_tests tests/McpServiceTest.cpp tests/McpDispatcherTest.cpp tests/McpRuntimeTest.cpp src/App/McpRuntime.cpp src/Mcp/OptionalTool.cpp src/Mcp/Service.cpp src/Mcp/Dispatcher.cpp src/Mcp/BufferImage.cpp)

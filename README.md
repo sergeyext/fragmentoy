@@ -80,6 +80,23 @@ the build. A command-line `--parallel N` alone is not propagated to FFmpeg
 by non-Make generators; without the environment variable, FFmpeg uses
 one job. The separate schedulers do not share a global job budget.
 
+### Portable distribution
+
+Copy the built executable together with its staged resources directory to the target computer:
+
+```text
+Fragmentoy/
+    fragmentoy[.exe]
+    resources/
+```
+
+Launch the executable from that directory or any other working directory. Keep the complete
+`resources/` tree beside it. The target computer needs a compatible OS and architecture,
+an OpenGL 4.3 Core driver, and the system runtime libraries used by the build. On Linux this
+includes the selected X11/Wayland and native dialog libraries; on Windows it includes the
+runtime libraries required by the compiler and build configuration. These libraries and GPU
+drivers are not bundled by the build.
+
 ### Instrumented builds
 
 Developers using GCC or Clang can enable AddressSanitizer (ASan) and UndefinedBehaviorSanitizer (UBSan) with the `SANITIZE` CMake option:

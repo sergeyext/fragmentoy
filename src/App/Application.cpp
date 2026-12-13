@@ -23,7 +23,9 @@
 #include "Mcp/Dispatcher.hpp"
 #include "Platform/ChannelThumbnails.hpp"
 #include "Platform/Desktop.hpp"
+#include "Platform/ResourcePaths.hpp"
 #include "Project/ProjectFile.hpp"
+#include "Project/ProjectPaths.hpp"
 #include "Render/ImageRenderer.hpp"
 #include "Ui/Workspace.hpp"
 #include "Video/VideoStreams.hpp"
@@ -184,6 +186,15 @@ private:
 };
 }
 
+static void requireResources(const std::filesystem::path& resources)
+{
+    const auto manifest = resources / "assets.json";
+    if (!std::filesystem::is_regular_file(manifest))
+    {
+        throw std::runtime_error("Cannot open asset manifest: " + Project::pathUtf8(manifest));
+    }
+}
+
 Render::CapturedImage runAutomated(const AutomatedRun& configuration)
 {
     if (configuration.projectPath.empty() || configuration.width <= 0 || configuration.height <= 0 ||
@@ -191,11 +202,14 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
         (configuration.replaceProjectAtFrame >= 0 && configuration.replacementProjectPath.empty()) ||
         !std::isfinite(configuration.delta) || configuration.delta <= 0)
         throw std::invalid_argument("Automated run requires a project, positive viewport, frame count and timestep");
-    Platform::Desktop desktop(Ui::codeFontSize, true);
+    const auto resources = configuration.resourcesPath.empty() ? Platform::getResourcesPath() :
+        configuration.resourcesPath;
+    requireResources(resources);
+    Platform::Desktop desktop(Ui::codeFontSize, resources, true);
     desktop.clearGraphicsErrors();
     auto renderer = std::make_unique<Render::ImageRenderer>();
     desktop.requireNoGraphicsError();
-    ProjectSession session(FRAGMENTOY_RESOURCES, configuration.projectPath);
+    ProjectSession session(resources, configuration.projectPath);
     Playback playback(0);
     std::string diagnostic;
     std::vector<Render::ShaderDiagnostic> shaderDiagnostics;
@@ -317,16 +331,18 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
 
 void runApplication(const char* projectPath, const bool mcpEnabled, const int mcpPort, const std::string& mcpToken)
 {
-    Platform::Desktop desktop(Ui::codeFontSize);
+    const auto resources = Platform::getResourcesPath();
+    requireResources(resources);
+    Platform::Desktop desktop(Ui::codeFontSize, resources);
     auto renderer = std::make_unique<Render::ImageRenderer>();
-    ProjectSession session(FRAGMENTOY_RESOURCES, projectPath != nullptr ? projectPath : "");
+    ProjectSession session(resources, projectPath != nullptr ? projectPath : "");
     Platform::ChannelThumbnails thumbnails;
     for (std::size_t i = 0; i < session.getAssets().size(); ++i)
         session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
     GitGutter gitGutter;
-    Ui::Workspace workspace(session.getProject(), desktop.getCodeFont(), loadDefaultBufferSource(FRAGMENTOY_RESOURCES),
-        loadDefaultCubeSource(FRAGMENTOY_RESOURCES), loadDefaultSoundSource(FRAGMENTOY_RESOURCES),
-        loadDefaultVolumeSource(FRAGMENTOY_RESOURCES),
+    Ui::Workspace workspace(session.getProject(), desktop.getCodeFont(), loadDefaultBufferSource(resources),
+        loadDefaultCubeSource(resources), loadDefaultSoundSource(resources),
+        loadDefaultVolumeSource(resources),
         [&](const Project::SourceId id, const std::string& text)
         {
             gitGutter.sourceEdited(id, text, GitGutter::Clock::now());
