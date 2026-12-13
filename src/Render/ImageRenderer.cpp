@@ -12,6 +12,8 @@
 #include <GL/glew.h>
 #include <GLSLANG/ShaderLang.h>
 
+#include "Render/ExplicitUniformLocations.hpp"
+#include "Render/UniformLocations.hpp"
 #include "Video/VideoConfig.hpp"
 #include "ImageRenderer.hpp"
 
@@ -299,7 +301,7 @@ static bool translateFragmentShader(const std::string& source, std::string& tran
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &resources.MaxTextureImageUnits);
     glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &resources.MaxCombinedTextureImageUnits);
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &resources.MaxDrawBuffers);
-    const auto compiler = sh::ConstructCompiler(GL_FRAGMENT_SHADER, SH_GLES3_SPEC, SH_ESSL_OUTPUT, &resources);
+    const auto compiler = sh::ConstructCompiler(GL_FRAGMENT_SHADER, SH_GLES3_SPEC, SH_GLSL_430_CORE_OUTPUT, &resources);
     if (!compiler)
     {
         error = "ANGLE compiler initialization failed";
@@ -423,8 +425,7 @@ ImageRenderer::Pass& ImageRenderer::Pass::operator=(Pass&& other) noexcept
         volumes = other.volumes;
         videos = other.videos;
         videoFlipY = other.videoFlipY;
-        faceUniform = std::move(other.faceUniform);
-        uniformNames = std::move(other.uniformNames);
+        activeUniforms = other.activeUniforms;
         widths = other.widths;
         heights = other.heights;
         depths = other.depths;
@@ -488,7 +489,7 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
             glDeleteShader(id);
         }
     } vertex{shader(GL_VERTEX_SHADER,
-                    "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+                    "#version 430 core\n"
                     "void main(){ vec2 p=vec2((gl_VertexID << 1) & "
                     "2, gl_VertexID & 2); gl_Position=vec4(p*2.0-1.0,0,1); }",
                     error)};
@@ -790,6 +791,7 @@ bool ImageRenderer::compilePass(
         error = name + " (ANGLE; source 1: Common, source 2: " + name + "): " + error;
         return false;
     }
+    translated = assignUniformLocations(translated, uniformNames, faceUniform);
     auto fs = shader(GL_FRAGMENT_SHADER, translated, error);
     if (!fs)
     {
@@ -980,8 +982,37 @@ bool ImageRenderer::compilePass(
         glDeleteProgram(candidate);
         return false;
     }
-    result.faceUniform = std::move(faceUniform);
-    result.uniformNames = std::move(uniformNames);
+    // Query each element once: inactive elements must never receive uploads to a
+    // location that the linker may have assigned to another uniform.
+    const auto activate = [&](const std::string& original, const int location, const int elements = 1)
+    {
+        const auto found = uniformNames.find(original);
+        if (found == uniformNames.end())
+            return;
+        for (auto i = 0; i < elements; ++i)
+        {
+            const auto mapped = found->second + (elements > 1 ? "[" + std::to_string(i) + "]" : "");
+            const auto actual = glGetProgramResourceLocation(candidate, GL_UNIFORM, mapped.c_str());
+            if (actual == location + i)
+                result.activeUniforms[static_cast<std::size_t>(location + i)] = true;
+        }
+    };
+    activate("iResolution", UniformLocations::Resolution);
+    activate("iTime", UniformLocations::Time);
+    activate("iTimeDelta", UniformLocations::TimeDelta);
+    activate("iFrameRate", UniformLocations::FrameRate);
+    activate("iSampleRate", UniformLocations::SampleRate);
+    activate("iFrame", UniformLocations::Frame);
+    activate("iMouse", UniformLocations::Mouse);
+    activate("iDate", UniformLocations::Date);
+    activate("iChannelTime", UniformLocations::ChannelTime, 4);
+    activate("iChannelResolution", UniformLocations::ChannelResolution, 4);
+    activate("iChannel0", UniformLocations::Channel0);
+    activate("iChannel1", UniformLocations::Channel1);
+    activate("iChannel2", UniformLocations::Channel2);
+    activate("iChannel3", UniformLocations::Channel3);
+    if (!faceUniform.empty())
+        activate(faceUniform, UniformLocations::Internal);
     result.program = candidate;
     result.textures = uploaded;
     result.samplers = samplers;
@@ -1244,26 +1275,20 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glUseProgram(pass.program);
     glBindVertexArray(vao);
-    auto loc = [&pass](const char* name)
+    const auto loc = [&pass](const int location)
     {
-        const std::string original(name);
-        const auto index = original.find('[');
-        const auto it = pass.uniformNames.find(original.substr(0, index));
-        if (it == pass.uniformNames.end())
-            return -1;
-        const auto mapped = it->second + (index == std::string::npos ? "" : original.substr(index));
-        return glGetUniformLocation(pass.program, mapped.c_str());
+        return pass.activeUniforms[static_cast<std::size_t>(location)] ? location : -1;
     };
-    glUniform3f(loc("iResolution"), width, height, layer >= 0 ? VolumeSize : 1);
+    glUniform3f(loc(UniformLocations::Resolution), width, height, layer >= 0 ? VolumeSize : 1);
     if (face >= 0 || soundFramebuffer || layer >= 0)
-        glUniform1i(loc(pass.faceUniform.c_str()), soundFramebuffer ? firstSample : layer >= 0 ? layer : face);
-    glUniform1f(loc("iTime"), frame.time);
-    glUniform1f(loc("iTimeDelta"), frame.delta);
-    glUniform1f(loc("iFrameRate"), frame.rate);
-    glUniform1i(loc("iFrame"), frame.frame);
-    glUniform4fv(loc("iMouse"), 1, frame.mouse.data());
-    glUniform4fv(loc("iDate"), 1, frame.date.data());
-    glUniform1f(loc("iSampleRate"), static_cast<float>(Audio::sampleRate));
+        glUniform1i(loc(UniformLocations::Internal), soundFramebuffer ? firstSample : layer >= 0 ? layer : face);
+    glUniform1f(loc(UniformLocations::Time), frame.time);
+    glUniform1f(loc(UniformLocations::TimeDelta), frame.delta);
+    glUniform1f(loc(UniformLocations::FrameRate), frame.rate);
+    glUniform1i(loc(UniformLocations::Frame), frame.frame);
+    glUniform4fv(loc(UniformLocations::Mouse), 1, frame.mouse.data());
+    glUniform4fv(loc(UniformLocations::Date), 1, frame.date.data());
+    glUniform1f(loc(UniformLocations::SampleRate), static_cast<float>(Audio::sampleRate));
     float resolutions[12]{};
     float times[4]{};
     for (int i = 0; i < 4; ++i)
@@ -1306,7 +1331,9 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
         }
         glBindSampler(i, source >= 0 && !activeBuffer ? 0 : pass.samplers[i]);
         if (activeVideo) times[i] = static_cast<float>(video->second->pts);
-        glUniform1i(loc(("iChannel" + std::to_string(i)).c_str()), i);
+        constexpr std::array channelLocations { UniformLocations::Channel0, UniformLocations::Channel1,
+            UniformLocations::Channel2, UniformLocations::Channel3 };
+        glUniform1i(loc(channelLocations[static_cast<std::size_t>(i)]), i);
         const int channelWidth = pass.volumes[i] ? VolumeSize : pass.cubes[i] ? CubeSize :
             activeBuffer ? targetWidth : source >= 0 ? 0 : pass.widths[i];
         const int channelHeight = pass.volumes[i] ? VolumeSize : pass.cubes[i] ? CubeSize :
@@ -1317,8 +1344,11 @@ void ImageRenderer::drawPass(const Pass& pass, unsigned target, const ImageFrame
             static_cast<float>(pass.volumes[i] ? VolumeSize : activeBuffer || pass.cubes[i] ? 1 : pass.depths[i]) :
             0.0f;
     }
-    glUniform3fv(loc("iChannelResolution[0]"), 4, resolutions);
-    glUniform1fv(loc("iChannelTime[0]"), 4, times);
+    for (auto i = 0; i < 4; ++i)
+    {
+        glUniform3fv(loc(UniformLocations::ChannelResolution + i), 1, &resolutions[3 * i]);
+        glUniform1fv(loc(UniformLocations::ChannelTime + i), 1, &times[i]);
+    }
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }

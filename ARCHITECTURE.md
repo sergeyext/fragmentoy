@@ -6,7 +6,7 @@ Fragmentoy is a native Shadertoy playground for Windows and Linux. The target is
 
 Use the existing C++20 stack in `CMakeLists.txt`, including the goossens ImGuiColorTextEdit editor. Keep the two stb headers vendored as ordinary files with their implementations compiled once in `third_party/stb/stb.cpp`.
 
-Require desktop OpenGL 4.3 Core. Compile the shared fullscreen-triangle vertex shader using #version 300 es and gl_VertexID. Translate each Shadertoy fragment shader with ANGLE before compiling it with the driver.
+Require desktop OpenGL 4.3 Core. Compile the shared fullscreen-triangle vertex shader using desktop GLSL 4.30 Core and gl_VertexID. Translate each Shadertoy fragment shader with ANGLE before compiling it with the driver.
 
 ## Boundaries and lifetime
 

@@ -248,7 +248,7 @@ add_library(fragmentoy_git STATIC src/Git/GitRepository.cpp src/Git/GitRepositor
 target_include_directories(fragmentoy_git PUBLIC src)
 target_link_libraries(fragmentoy_git PRIVATE libgit2package)
 
-set(fragmentoy_render_sources src/Assets/ChannelAssets.cpp src/Render/ImageRenderer.cpp)
+set(fragmentoy_render_sources src/Assets/ChannelAssets.cpp src/Render/ImageRenderer.cpp src/Render/ExplicitUniformLocations.cpp)
 add_library(fragmentoy_application STATIC
     src/Audio/AudioOutput.cpp
     src/App/Application.cpp
@@ -388,6 +388,11 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_browser_bridge stb cxxmcp::server nlohmann_json::nlohmann_json)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project fragmentoy_video GTest::gtest_main)
     add_test(NAME fragmentoy_project_tests COMMAND fragmentoy_project_tests)
+
+    add_executable(fragmentoy_uniform_location_tests tests/ExplicitUniformLocationsTest.cpp src/Render/ExplicitUniformLocations.cpp)
+    target_include_directories(fragmentoy_uniform_location_tests PRIVATE src)
+    target_link_libraries(fragmentoy_uniform_location_tests PRIVATE GTest::gtest_main)
+    add_test(NAME fragmentoy_uniform_location_tests COMMAND fragmentoy_uniform_location_tests)
 
     add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/Platform/FramebufferCapture.cpp src/Platform/ChannelThumbnails.cpp
         src/App/SoundPlayback.cpp src/App/SoundSchedule.cpp src/Audio/AudioOutput.cpp ${fragmentoy_render_sources})

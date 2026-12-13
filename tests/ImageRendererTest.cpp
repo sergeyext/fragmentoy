@@ -17,6 +17,7 @@
 #include "Platform/ChannelThumbnails.hpp"
 #include "Platform/FramebufferCapture.hpp"
 #include "Render/ImageRenderer.hpp"
+#include "Render/UniformLocations.hpp"
 #include "Video/VideoConfig.hpp"
 
 
@@ -585,7 +586,7 @@ TEST_F(ImageRendererTest, CaptureReadsLatestPingPongSideWithoutAdvancing)
     EXPECT_NEAR(image.pixels[0], 153, 1);
 }
 
-TEST_F(ImageRendererTest, ChannelSamplersUseHighPrecision)
+TEST_F(ImageRendererTest, ChannelSamplersUseDesktopTypes)
 {
     ImageRenderer renderer;
     ImageProject project;
@@ -618,9 +619,9 @@ TEST_F(ImageRendererTest, ChannelSamplersUseHighPrecision)
         glGetShaderiv(shaders[i], GL_SHADER_SOURCE_LENGTH, &length);
         std::string source(static_cast<std::size_t>(length), '\0');
         glGetShaderSource(shaders[i], length, nullptr, source.data());
-        EXPECT_NE(source.find("uniform highp sampler2D "), std::string::npos) << source;
-        EXPECT_NE(source.find("uniform highp samplerCube "), std::string::npos) << source;
-        EXPECT_NE(source.find("uniform highp sampler3D "), std::string::npos) << source;
+        EXPECT_NE(source.find("uniform sampler2D "), std::string::npos) << source;
+        EXPECT_NE(source.find("uniform samplerCube "), std::string::npos) << source;
+        EXPECT_NE(source.find("uniform sampler3D "), std::string::npos) << source;
         found = true;
     }
     EXPECT_TRUE(found);
@@ -912,6 +913,103 @@ TEST_F(ImageRendererTest, FallbackAndCustomUniformAreZero)
                          error))
         << error;
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 0, 0, 255}));
+}
+
+TEST_F(ImageRendererTest, ManagedUniformLocationsAndValuesReachLinkedProgram)
+{
+    namespace Locations = Ftoy::Render::UniformLocations;
+    const std::array<std::uint8_t, 4> videoPixel {64, 0, 0, 255};
+    ImageProject project;
+    auto& cube = project.image.channels[1];
+    cube.kind = Ftoy::Render::StaticMediaKind::Cubemap;
+    cube.width = cube.height = 1;
+    for (auto& face : cube.pixels)
+        face = {0, 128, 0, 255};
+    auto& volume = project.image.channels[2];
+    volume.kind = Ftoy::Render::StaticMediaKind::Volume;
+    volume.width = volume.height = volume.depth = 1;
+    volume.pixels[0] = {0, 0, 192, 255};
+    auto& video = project.image.channels[3];
+    video.videoId = 83;
+    video.width = video.height = 1;
+    video.videoFirstFrame = videoPixel;
+    project.image.source = R"(
+void mainImage(out vec4 c, in vec2 p) {
+    float error = length(iResolution - vec3(1.0)) + abs(iTime - 2.0) + abs(iTimeDelta - 0.25) +
+        abs(iFrameRate - 4.0) + abs(iSampleRate - 44100.0) + abs(float(iFrame) - 7.0) +
+        length(iMouse - vec4(1, 2, 3, 4)) + length(iDate - vec4(5, 6, 7, 8)) +
+        abs(iChannelTime[3] - 0.5) + length(iChannelResolution[3] - vec3(1));
+    vec4 a = texture(iChannel0, vec2(0.5));
+    vec4 b = texture(iChannel1, vec3(1, 0, 0));
+    vec4 d = texture(iChannel2, vec3(0.5));
+    vec4 e = texture(iChannel3, vec2(0.5));
+    c = vec4(e.r, b.g, d.b, 1.0 - error - a.r);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.uploadVideoFrame(83, videoPixel, 0.5, error)) << error;
+    ImageFrame frame;
+    frame.time = 2.0f;
+    frame.delta = 0.25f;
+    frame.rate = 4.0f;
+    frame.frame = 7;
+    frame.mouse = {1, 2, 3, 4};
+    frame.date = {5, 6, 7, 8};
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    const auto result = texturePixel(renderer.getTexture());
+    EXPECT_NEAR(result[0], 64.0f / 255.0f, 1.0f / 255.0f);
+    EXPECT_NEAR(result[1], 128.0f / 255.0f, 1.0f / 255.0f);
+    EXPECT_NEAR(result[2], 192.0f / 255.0f, 1.0f / 255.0f);
+    EXPECT_NEAR(result[3], 1.0f, 1.0f / 255.0f);
+
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    ASSERT_NE(program, 0);
+    GLint count = 0;
+    glGetProgramInterfaceiv(static_cast<GLuint>(program), GL_UNIFORM, GL_ACTIVE_RESOURCES, &count);
+    std::vector<GLint> locations;
+    constexpr GLenum property = GL_LOCATION;
+    for (GLint i = 0; i < count; ++i)
+    {
+        GLint location = -1;
+        glGetProgramResourceiv(static_cast<GLuint>(program), GL_UNIFORM, static_cast<GLuint>(i), 1, &property,
+            1, nullptr, &location);
+        locations.emplace_back(location);
+    }
+    for (const auto location : {Locations::Resolution, Locations::Time, Locations::TimeDelta,
+             Locations::FrameRate, Locations::SampleRate, Locations::Frame, Locations::Mouse, Locations::Date,
+             Locations::ChannelTime, Locations::ChannelResolution, Locations::Channel0, Locations::Channel1,
+             Locations::Channel2, Locations::Channel3})
+        EXPECT_NE(std::ranges::find(locations, location), locations.end()) << location;
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, PartiallyActiveArraysDoNotOverwriteCustomUniforms)
+{
+    const std::array<std::uint8_t, 4> videoPixel {0, 0, 0, 255};
+    ImageProject project;
+    auto& video = project.image.channels[1];
+    video.videoId = 84;
+    video.width = video.height = 1;
+    video.videoFirstFrame = videoPixel;
+    project.image.source = R"(
+uniform vec4 custom;
+uniform float customScalar;
+void mainImage(out vec4 c, in vec2 p) {
+    float error = abs(iChannelTime[1] - 0.25) + length(iChannelResolution[1] - vec3(1)) +
+        length(custom) + abs(customScalar);
+    c = vec4(error, custom.xyz);
+})";
+    ImageRenderer renderer;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.uploadVideoFrame(84, videoPixel, 0.25, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    const auto result = texturePixel(renderer.getTexture());
+    for (const auto component : result)
+        EXPECT_NEAR(component, 0.0f, 1.0f / 255.0f);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
 TEST_F(ImageRendererTest, UninitializedLocalsAndOutParametersStartAtZero)

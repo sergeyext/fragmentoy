@@ -14,6 +14,7 @@
 
 #include "Render/ImageInputs.hpp"
 #include "Render/ShaderDiagnostic.hpp"
+#include "Render/UniformLocations.hpp"
 
 
 namespace Ftoy::Render
@@ -77,8 +78,7 @@ private:
         std::array<bool, 4> mipmaps{}, keyboards{}, cubes{}, volumes{};
         std::array<std::uint64_t, 4> videos{};
         std::array<bool, 4> videoFlipY{};
-        std::string faceUniform;
-        std::map<std::string, std::string> uniformNames;
+        std::array<bool, UniformLocations::Count> activeUniforms{};
         std::array<int, 4> widths{}, heights{}, depths{}, buffers{{-1, -1, -1, -1}};
         void release();
     };
