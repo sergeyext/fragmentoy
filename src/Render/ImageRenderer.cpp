@@ -358,6 +358,44 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
         error = "Invalid Cube A or Volume A channel reference";
         return false;
     }
+    ShaderLimits limits;
+    glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, &limits.fragmentUniformComponents);
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &limits.textureImageUnits);
+    glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &limits.combinedTextureImageUnits);
+    glGetIntegerv(GL_MAX_DRAW_BUFFERS, &limits.drawBuffers);
+    std::vector<ShaderPreparationInput> inputs;
+    for (int i = 0; i < PassCount; ++i)
+    {
+        const ImagePass* pass = i == SoundPassIndex ? (project.sound ? &*project.sound : nullptr) :
+            i == ImagePassIndex ? &project.image : i == CubePassIndex ? (project.cubeA ? &*project.cubeA : nullptr) :
+            i == VolumePassIndex ? (project.volumeA ? &*project.volumeA : nullptr) :
+            project.buffers[i] ? &*project.buffers[i] : nullptr;
+        if (!pass)
+            continue;
+        ShaderPreparationInput input;
+        input.common = project.common;
+        input.source = pass->source;
+        input.passSource = i == SoundPassIndex ? ShaderSource::Sound :
+            i == ImagePassIndex ? ShaderSource::Image : i == CubePassIndex ? ShaderSource::CubeA :
+            i == VolumePassIndex ? ShaderSource::VolumeA : Project::bufferSourceId(i);
+        input.limits = limits;
+        for (auto slot = 0; slot < 4; ++slot)
+            input.samplers[slot] = channelType(pass->channels[slot]).sampler;
+        inputs.emplace_back(std::move(input));
+    }
+    const auto generation = shaderWorker.submit(std::move(inputs));
+    auto preparedProject = shaderWorker.wait(generation);
+    if (!preparedProject)
+    {
+        error = "Shader preparation did not complete";
+        return false;
+    }
+    if (!preparedProject->error.empty())
+    {
+        error = preparedProject->error;
+        return false;
+    }
+    auto shaderIndex = std::size_t { 0 };
     std::array<Pass, PassCount> candidates{};
     struct VertexShader
     {
@@ -390,13 +428,9 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
             i == VolumePassIndex ? std::string("Volume A") :
             std::string("Buffer ") + char('A' + i);
         auto passError = std::string{};
-        const auto passSource = i == SoundPassIndex ? ShaderSource::Sound :
-            i == ImagePassIndex ? ShaderSource::Image : i == CubePassIndex ? ShaderSource::CubeA :
-            i == VolumePassIndex ? ShaderSource::VolumeA :
-            Project::bufferSourceId(i);
         std::vector<ShaderDiagnostic> passDiagnostics;
         auto* output = diagnostics != nullptr ? &passDiagnostics : nullptr;
-        if (!compilePass(project.common, *pass, name, vertex.id, candidates[i], passError, passSource, output))
+        if (!compilePass(*pass, preparedProject->shaders[shaderIndex++], name, vertex.id, candidates[i], passError, output))
         {
             if (diagnostics != nullptr)
             {
@@ -545,17 +579,15 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
 }
 
 bool ImageRenderer::compilePass(
-    const std::string& common,
     const ImagePass& pass,
+    const PreparedShader& prepared,
     const std::string& name,
     unsigned vertexShader,
     Pass& result,
     std::string& error,
-    const ShaderSource passSource,
     std::vector<ShaderDiagnostic>* diagnostics)
 {
     const auto& channels = pass.channels;
-    const auto& source = pass.source;
     error.clear();
     for (const auto& c : channels)
     {
@@ -610,17 +642,6 @@ bool ImageRenderer::compilePass(
                 }
         }
     }
-    ShaderPreparationInput input;
-    input.common = common;
-    input.source = source;
-    input.passSource = passSource;
-    for (auto i = 0; i < 4; ++i)
-        input.samplers[i] = channelType(channels[i]).sampler;
-    glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, &input.limits.fragmentUniformComponents);
-    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &input.limits.textureImageUnits);
-    glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &input.limits.combinedTextureImageUnits);
-    glGetIntegerv(GL_MAX_DRAW_BUFFERS, &input.limits.drawBuffers);
-    const auto prepared = prepareShader(input);
     if (!prepared.error.empty())
     {
         if (diagnostics != nullptr)

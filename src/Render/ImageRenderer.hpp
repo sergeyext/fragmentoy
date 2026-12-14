@@ -14,6 +14,7 @@
 
 #include "Render/ImageInputs.hpp"
 #include "Render/ShaderDiagnostic.hpp"
+#include "Render/ShaderPreparationWorker.hpp"
 #include "Render/UniformLocations.hpp"
 
 
@@ -91,13 +92,12 @@ private:
     };
 
     static bool compilePass(
-        const std::string& common,
         const ImagePass& pass,
+        const PreparedShader& prepared,
         const std::string& name,
         unsigned vertexShader,
         Pass& result,
         std::string& error,
-        ShaderSource passSource,
         std::vector<ShaderDiagnostic>* diagnostics);
 
     bool createBuffer(int width, int height, Buffer& buffer) const;
@@ -117,6 +117,7 @@ private:
     std::array<SoundSlot, Audio::readbackSlotCount> soundSlots {};
     std::deque<std::size_t> soundPending;
     std::uint64_t soundGeneration = 0;
+    ShaderPreparationWorker shaderWorker;
     std::array<Pass, 8> passes{};
     struct VideoTexture;
     std::map<std::uint64_t, std::shared_ptr<VideoTexture>> videos;

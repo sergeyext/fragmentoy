@@ -276,7 +276,7 @@ add_library(fragmentoy_git STATIC src/Git/GitRepository.cpp src/Git/GitRepositor
 target_include_directories(fragmentoy_git PUBLIC src)
 target_link_libraries(fragmentoy_git PRIVATE libgit2package)
 
-set(fragmentoy_render_sources src/Assets/ChannelAssets.cpp src/Render/ImageRenderer.cpp src/Render/ExplicitUniformLocations.cpp src/Render/ShaderPreparation.cpp)
+set(fragmentoy_render_sources src/Assets/ChannelAssets.cpp src/Render/ImageRenderer.cpp src/Render/ExplicitUniformLocations.cpp src/Render/ShaderPreparation.cpp src/Render/ShaderPreparationWorker.cpp)
 add_library(fragmentoy_application STATIC
     src/Audio/AudioOutput.cpp
     src/App/Application.cpp
@@ -444,8 +444,8 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_uniform_location_tests PRIVATE GTest::gtest_main)
     add_test(NAME fragmentoy_uniform_location_tests COMMAND fragmentoy_uniform_location_tests)
 
-    add_executable(fragmentoy_shader_preparation_tests tests/ShaderPreparationTest.cpp
-        src/Render/ShaderPreparation.cpp src/Render/ExplicitUniformLocations.cpp)
+    add_executable(fragmentoy_shader_preparation_tests tests/ShaderPreparationTest.cpp tests/ShaderPreparationWorkerTest.cpp
+        src/Render/ShaderPreparation.cpp src/Render/ShaderPreparationWorker.cpp src/Render/ExplicitUniformLocations.cpp)
     target_include_directories(fragmentoy_shader_preparation_tests PRIVATE src)
     target_link_libraries(fragmentoy_shader_preparation_tests PRIVATE angle_translator GTest::gtest_main)
     add_test(NAME fragmentoy_shader_preparation_tests COMMAND fragmentoy_shader_preparation_tests)
