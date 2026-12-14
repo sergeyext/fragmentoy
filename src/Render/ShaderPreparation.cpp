@@ -1,0 +1,201 @@
+#include <algorithm>
+#include <charconv>
+#include <regex>
+#include <sstream>
+#include <utility>
+
+#include <GLES3/gl3.h>
+#include <GLSLANG/ShaderLang.h>
+
+#include "Audio/AudioConfig.hpp"
+#include "Render/ExplicitUniformLocations.hpp"
+
+#include "ShaderPreparation.hpp"
+
+
+namespace Ftoy::Render
+{
+void appendShaderDiagnostics(
+    const std::string& log,
+    const ShaderSource passSource,
+    const std::string& common,
+    const std::string& pass,
+    std::vector<ShaderDiagnostic>& diagnostics)
+{
+    // Drivers use several formats for the source-string number and line.
+    static const std::regex colonFormat(
+        R"(^\s*(?:ERROR\s*:\s*)?([0-9]+):([0-9]+)(?:\(([0-9]+)\))?\s*:\s*)",
+        std::regex::icase);
+    static const std::regex parenthesisFormat(
+        R"(^\s*([0-9]+)\(([0-9]+)\)\s*:\s*)", std::regex::icase);
+    static const std::regex warning(R"(^\s*warning\b)", std::regex::icase);
+    auto lines = std::istringstream(log);
+    std::string line;
+    while (std::getline(lines, line))
+    {
+        std::smatch match;
+        const auto prefix = line.substr(0, 256);
+        if (!std::regex_search(prefix, match, colonFormat) && !std::regex_search(prefix, match, parenthesisFormat))
+            continue;
+        const auto sourceText = match[1].str();
+        const auto lineText = match[2].str();
+        auto sourceId = 0u;
+        std::size_t sourceLine = 0;
+        std::size_t sourceColumn = 0;
+        const auto sourceResult = std::from_chars(sourceText.data(), sourceText.data() + sourceText.size(), sourceId);
+        const auto lineResult = std::from_chars(lineText.data(), lineText.data() + lineText.size(), sourceLine);
+        if (match.size() > 3 && match[3].matched)
+        {
+            const auto columnText = match[3].str();
+            const auto columnResult = std::from_chars(
+                columnText.data(), columnText.data() + columnText.size(), sourceColumn);
+            if (columnResult.ec != std::errc{})
+                sourceColumn = 0;
+        }
+        auto message = line.substr(static_cast<std::size_t>(match.length()));
+        if (sourceResult.ec != std::errc{} || lineResult.ec != std::errc{} || sourceLine == 0 ||
+            std::regex_search(message, warning))
+            continue;
+        if (sourceId == 3 && (passSource == ShaderSource::CubeA || passSource == ShaderSource::Sound ||
+                              passSource == ShaderSource::VolumeA))
+        {
+            // A parser may discover an unfinished authored statement at the wrapper boundary.
+            // The wrapper's line is not an authored location, so identify the approximation.
+            const auto last = pass.find_last_not_of(" \t\r\n");
+            if (last == std::string::npos)
+                continue;
+            const auto lineNumber = static_cast<std::size_t>(std::count(pass.begin(), pass.begin() + last, '\n')) + 1;
+            diagnostics.emplace_back(passSource, lineNumber,
+                "Generated wrapper error (approximate location): " + message, 0);
+            continue;
+        }
+        if (sourceId != 1 && sourceId != 2)
+            continue;
+        const auto& authored = sourceId == 1 ? common : pass;
+        const auto lineCount = static_cast<std::size_t>(std::ranges::count(authored, '\n')) + 1;
+        if (sourceLine > lineCount)
+            continue;
+        const auto source = sourceId == 1 ? ShaderSource::Common : passSource;
+        diagnostics.emplace_back(source, sourceLine, std::move(message), sourceColumn);
+    }
+}
+
+static bool translateFragmentShader(const std::string& source, std::string& translated,
+    std::map<std::string, std::string>& uniformNames, std::string& error, const ShaderLimits& limits)
+{
+    if (!sh::Initialize())
+    {
+        error = "ANGLE initialization failed";
+        return false;
+    }
+    struct AngleLifetime
+    {
+        ~AngleLifetime() { sh::Finalize(); }
+    } lifetime;
+    ShBuiltInResources resources;
+    sh::InitBuiltInResources(&resources);
+    resources.MaxFragmentUniformVectors = limits.fragmentUniformComponents / 4;
+    resources.MaxTextureImageUnits = limits.textureImageUnits;
+    resources.MaxCombinedTextureImageUnits = limits.combinedTextureImageUnits;
+    resources.MaxDrawBuffers = limits.drawBuffers;
+    const auto compiler = sh::ConstructCompiler(GL_FRAGMENT_SHADER, SH_GLES3_SPEC, SH_GLSL_430_CORE_OUTPUT, &resources);
+    if (!compiler)
+    {
+        error = "ANGLE compiler initialization failed";
+        return false;
+    }
+    struct CompilerLifetime
+    {
+        ShHandle handle;
+        ~CompilerLifetime() { sh::Destruct(handle); }
+    } compilerLifetime{compiler};
+    ShCompileOptions options;
+    options.objectCode = true;
+    options.initializeUninitializedLocals = true;
+    const char* text = source.c_str();
+    if (!sh::Compile(compiler, &text, 1, options))
+    {
+        error = sh::GetInfoLog(compiler);
+        if (error.empty())
+            error = "ANGLE shader compilation failed without a diagnostic";
+        return false;
+    }
+    translated = sh::GetObjectCode(compiler);
+    const auto* uniforms = sh::GetUniforms(compiler);
+    if (!uniforms)
+    {
+        error = "ANGLE did not provide uniform reflection";
+        return false;
+    }
+    for (const auto& uniform : *uniforms)
+        uniformNames.emplace(uniform.name, uniform.mappedName);
+    return true;
+}
+
+
+PreparedShader prepareShader(const ShaderPreparationInput& input)
+{
+    const auto& common = input.common;
+    const auto& source = input.source;
+    const auto passSource = input.passSource;
+    std::string frag = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+                       "precision highp sampler2D;\nprecision highp sampler3D;\n"
+                       "precision highp samplerCube;\nuniform "
+                       "vec3 iResolution; uniform float iTime, iTimeDelta, iFrameRate, "
+                       "iSampleRate; uniform int iFrame; uniform vec4 iMouse, iDate; uniform "
+                       "float iChannelTime[4]; uniform vec3 iChannelResolution[4];\n";
+    for (int i = 0; i < 4; ++i)
+        frag += std::string("uniform ") + input.samplers[i] +
+                " iChannel" + std::to_string(i) + ";\n";
+    std::string faceUniform;
+    if (passSource == ShaderSource::CubeA)
+    {
+        faceUniform = "fragmentoyCubeFace";
+        while (common.find(faceUniform) != std::string::npos || source.find(faceUniform) != std::string::npos)
+            faceUniform += "_";
+        frag += "uniform int " + faceUniform + ";\n";
+    }
+    if (passSource == ShaderSource::VolumeA)
+    {
+        faceUniform = "fragmentoyVolumeLayer";
+        while (common.find(faceUniform) != std::string::npos || source.find(faceUniform) != std::string::npos)
+            faceUniform += "_";
+        frag += "uniform int " + faceUniform + ";\n";
+    }
+    if (passSource == ShaderSource::Sound)
+    {
+        faceUniform = "fragmentoyFirstSample";
+        while (common.find(faceUniform) != std::string::npos || source.find(faceUniform) != std::string::npos)
+            faceUniform += "_";
+        frag += "uniform int " + faceUniform + ";\n";
+    }
+    frag += "#line 1 1\n" + common + "\n#line 1 2\n" + source + "\n#line 1 3\n";
+    if (passSource == ShaderSource::CubeA)
+        frag += "out vec4 outputColor; void main(){ vec2 uv=2.0*gl_FragCoord.xy/1024.0-1.0; "
+                "vec3 d; if (" + faceUniform + "==0) d=vec3(1,-uv.y,-uv.x); "
+                "else if (" + faceUniform + "==1) d=vec3(-1,-uv.y,uv.x); "
+                "else if (" + faceUniform + "==2) d=vec3(uv.x,1,uv.y); "
+                "else if (" + faceUniform + "==3) d=vec3(uv.x,-1,-uv.y); "
+                "else if (" + faceUniform + "==4) d=vec3(uv.x,-uv.y,1); "
+                "else d=vec3(-uv.x,-uv.y,-1); "
+                "mainCubemap(outputColor,gl_FragCoord.xy,vec3(0),normalize(d)); }\n";
+    else if (passSource == ShaderSource::VolumeA)
+        frag += "out vec4 outputColor; void main(){ mainVolume(outputColor, "
+            "vec3(gl_FragCoord.xy,float(" + faceUniform + ")+0.5)); }\n";
+    else if (passSource == ShaderSource::Sound)
+        frag += "out vec2 outputColor; void main(){ int samp=" + faceUniform +
+            "+int(gl_FragCoord.x)+int(gl_FragCoord.y)*" + std::to_string(Audio::textureWidth) +
+            "; outputColor=mainSound(samp,float(samp)/iSampleRate); }\n";
+    else
+        frag += "out vec4 outputColor; void main(){ mainImage(outputColor, gl_FragCoord.xy); }\n";
+    PreparedShader result;
+    result.internalName = faceUniform;
+    if (!translateFragmentShader(frag, result.source, result.uniformNames, result.error, input.limits))
+    {
+        appendShaderDiagnostics(result.error, passSource, common, source, result.diagnostics);
+        return result;
+    }
+    result.source = assignUniformLocations(result.source, result.uniformNames, faceUniform);
+    return result;
+}
+}
