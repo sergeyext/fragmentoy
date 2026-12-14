@@ -118,6 +118,34 @@ block()
 endblock()
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/angle EXCLUDE_FROM_ALL)
+
+# Keep these pins in sync with glslang's known_good.json.
+# SPIRV-Tools consumes headers directly from our separate shallow submodule.
+block()
+    set(SPIRV-Headers_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/spirv-headers")
+    set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL "" FORCE)
+    set(SPIRV_SKIP_TESTS ON CACHE BOOL "" FORCE)
+    set(SKIP_SPIRV_TOOLS_INSTALL ON CACHE BOOL "" FORCE)
+    set(SPIRV_TOOLS_BUILD_STATIC ON CACHE BOOL "" FORCE)
+    set(SPIRV_BUILD_COMPRESSION OFF CACHE BOOL "" FORCE)
+    set(SPIRV_BUILD_FUZZER OFF CACHE BOOL "" FORCE)
+    set(SPIRV_BUILD_LIBFUZZER_TARGETS OFF CACHE BOOL "" FORCE)
+    set(SPIRV_TOOLS_USE_MIMALLOC OFF CACHE BOOL "" FORCE)
+    set(SPIRV_TOOLS_USE_MIMALLOC_IN_STATIC_BUILD OFF CACHE BOOL "" FORCE)
+    set(SPIRV_WERROR OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/spirv-tools EXCLUDE_FROM_ALL SYSTEM)
+
+    set(BUILD_EXTERNAL OFF)
+    set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+    set(ENABLE_GLSLANG_JS OFF CACHE BOOL "" FORCE)
+    set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SPIRV ON CACHE BOOL "" FORCE)
+    # Optimization will be an explicit, separate stage using SPIRV-Tools.
+    set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/glslang EXCLUDE_FROM_ALL SYSTEM)
+endblock()
 add_subdirectory(third_party/miniaudio EXCLUDE_FROM_ALL SYSTEM)
 # Upstream's common options carry the platform link dependencies, but the
 # miniaudio library itself does not link them in version 0.11.26.
@@ -281,6 +309,7 @@ add_library(fragmentoy_application STATIC
     ${fragmentoy_render_sources})
 target_link_libraries(fragmentoy_application PUBLIC fragmentoy_browser_bridge fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
 target_link_libraries(fragmentoy_application PRIVATE miniaudio angle_translator)
+target_link_libraries(fragmentoy_application PRIVATE glslang::glslang glslang::glslang-default-resource-limits SPIRV-Tools-opt)
 if(WIN32)
     target_compile_definitions(fragmentoy_application PRIVATE NOMINMAX)
 endif()

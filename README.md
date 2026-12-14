@@ -31,6 +31,7 @@ Requirements:
 
 - Git
 - CMake 3.25 or newer
+- Python 3 (for SPIRV-Tools build-time code generation)
 - A C++20-compatible compiler
 - GNU Make and a POSIX shell (`sh`) for the FFmpeg build
 - NASM for FFmpeg's x86/x86-64 assembly optimizations
@@ -40,7 +41,7 @@ Requirements:
 Most third-party dependencies are included as Git submodules.
 
 ```sh
-git clone --recurse-submodules https://github.com/sergeyext/fragmentoy.git
+git clone --recurse-submodules --shallow-submodules https://github.com/sergeyext/fragmentoy.git
 cd fragmentoy
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
