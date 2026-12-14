@@ -178,3 +178,94 @@ TEST(McpDispatcherTest, DeferredCaptureTimeoutAndShutdownResolveWithoutCapture)
     queue.drainCaptures([&](Ftoy::Mcp::Command) { ++count; return Ftoy::Mcp::DispatchResult(); });
     EXPECT_EQ(count, 0);
 }
+
+TEST(McpDispatcherTest, DeferredCompletionDoesNotBlockOtherCommands)
+{
+    Ftoy::Mcp::Dispatcher queue;
+    auto first = std::async(std::launch::async,
+        [&] { return queue.submit(Ftoy::Mcp::Command(CommandType::Compile), 2s); });
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (queue.pending() == 0 && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    ASSERT_EQ(queue.pending(), 1u);
+    Ftoy::Mcp::Dispatcher::Completion completion;
+    queue.drainDeferred([&](Ftoy::Mcp::Command, Ftoy::Mcp::Dispatcher::Completion done)
+        -> std::optional<Ftoy::Mcp::DispatchResult>
+    {
+        completion = std::move(done);
+        return std::nullopt;
+    });
+    EXPECT_EQ(first.wait_for(0ms), std::future_status::timeout);
+    auto second = std::async(std::launch::async,
+        [&] { return queue.submit(Ftoy::Mcp::Command(CommandType::Status), 2s); });
+    const auto secondDeadline = std::chrono::steady_clock::now() + 2s;
+    while (queue.pending() == 0 && std::chrono::steady_clock::now() < secondDeadline) std::this_thread::yield();
+    ASSERT_EQ(queue.pending(), 1u);
+    queue.drain([](Ftoy::Mcp::Command) { return Ftoy::Mcp::DispatchResult("frame continued"); });
+    EXPECT_EQ(second.get().value, "frame continued");
+    completion(Ftoy::Mcp::DispatchResult("finished"));
+    EXPECT_EQ(first.get().value, "finished");
+}
+
+TEST(McpDispatcherTest, DeferredShutdownAndLateCompletionAreSafe)
+{
+    Ftoy::Mcp::Dispatcher::Completion completion;
+    auto queue = std::make_unique<Ftoy::Mcp::Dispatcher>();
+    auto* dispatcher = queue.get();
+    auto pending = std::async(std::launch::async,
+        [dispatcher] { return dispatcher->submit(Ftoy::Mcp::Command(CommandType::Compile), 2s); });
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (queue->pending() == 0 && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    ASSERT_EQ(queue->pending(), 1u);
+    queue->drainDeferred([&](Ftoy::Mcp::Command, Ftoy::Mcp::Dispatcher::Completion done)
+        -> std::optional<Ftoy::Mcp::DispatchResult>
+    {
+        completion = std::move(done);
+        return std::nullopt;
+    });
+    queue->shutdown();
+    EXPECT_EQ(pending.get().error, "Application is shutting down");
+    queue.reset();
+    completion(Ftoy::Mcp::DispatchResult("late"));
+}
+
+TEST(McpDispatcherTest, DeferredTimeoutAllowsSafeLateCompletion)
+{
+    Ftoy::Mcp::Dispatcher queue;
+    auto pending = std::async(std::launch::async,
+        [&] { return queue.submit(Ftoy::Mcp::Command(CommandType::Compile), 200ms); });
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (queue.pending() == 0 && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    ASSERT_EQ(queue.pending(), 1u);
+    Ftoy::Mcp::Dispatcher::Completion completion;
+    queue.drainDeferred([&](Ftoy::Mcp::Command, Ftoy::Mcp::Dispatcher::Completion done)
+        -> std::optional<Ftoy::Mcp::DispatchResult>
+    {
+        completion = std::move(done);
+        return std::nullopt;
+    });
+    EXPECT_EQ(pending.get().error, "Request started; outcome is unknown");
+    completion(Ftoy::Mcp::DispatchResult("late"));
+}
+
+TEST(McpDispatcherTest, DeferredCancellationAllowsSafeLateCompletion)
+{
+    Ftoy::Mcp::Dispatcher queue;
+    std::atomic_bool cancelled = false;
+    auto pending = std::async(std::launch::async, [&]
+    {
+        return queue.submit(Ftoy::Mcp::Command(CommandType::Compile), 2s, [&] { return cancelled.load(); });
+    });
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (queue.pending() == 0 && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    ASSERT_EQ(queue.pending(), 1u);
+    Ftoy::Mcp::Dispatcher::Completion completion;
+    queue.drainDeferred([&](Ftoy::Mcp::Command, Ftoy::Mcp::Dispatcher::Completion done)
+        -> std::optional<Ftoy::Mcp::DispatchResult>
+    {
+        completion = std::move(done);
+        return std::nullopt;
+    });
+    cancelled = true;
+    EXPECT_EQ(pending.get().error, "Request started; outcome is unknown");
+    completion(Ftoy::Mcp::DispatchResult("late"));
+}

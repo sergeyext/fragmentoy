@@ -7,6 +7,7 @@
 
 #include "App/Playback.hpp"
 #include "App/ProjectSession.hpp"
+#include "Mcp/Dispatcher.hpp"
 #include "Render/ImageRenderer.hpp"
 
 
@@ -18,6 +19,7 @@ struct AutomatedFrame
 {
     std::function<void()> beforeFrame;
     std::function<void(ProjectSession&)> edit;
+    Mcp::Dispatcher::Completion mcpCompile;
     bool waitForVideo = false;
     bool waitForShader = false;
     bool compile = false;

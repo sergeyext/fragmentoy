@@ -43,6 +43,7 @@ Workspace::Workspace(Project::Project& authoredProject, ImFont* editorFont, std:
             [this, id](const auto&)
             {
                 sourceChanged = true;
+                sourceTextChanged = true;
                 auto* text = project.getSource(id);
                 if (text)
                     *text = editors[sourceIndex(id)].GetText();
@@ -91,6 +92,7 @@ void Workspace::resetEditors()
     selected = SourceId::Image;
     requestedTab = SourceId::Image;
     sourceChanged = false;
+    sourceTextChanged = false;
     markersRemapped = false;
 }
 
@@ -437,11 +439,15 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     }
     if (sourceChanged)
     {
-        frame.invalidateShaderPreparation();
+        if (sourceTextChanged)
+            frame.cancelShaderPreparation();
+        else
+            frame.invalidateShaderPreparation();
         frame.shaderDiagnostics.clear();
         frame.diagnostic.clear();
         frame.compileCurrent = false;
         sourceChanged = false;
+        sourceTextChanged = false;
         markersRemapped = false;
     }
     if (const double remaining = frame.saveFlashUntil - frame.now(); remaining > 0)
@@ -462,7 +468,10 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     ImGui::PopID();
     ImGui::PopFont();
     if (playIconButton("Comple (Alt+Enter)", std::max(24.0f, ImGui::GetFrameHeight())))
+    {
+        frame.invalidateShaderPreparation();
         compilePending = true;
+    }
     ImGui::SameLine();
     if (!frame.compileCurrent)
         ImGui::TextUnformatted("Edited");

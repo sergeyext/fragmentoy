@@ -670,6 +670,7 @@ TEST(AutomatedApplicationTest, AsyncPreparationKeepsPreviousProgramUntilPublicat
         session.getProject().image.source = "invalid shader";
     };
     run.frameActions[3].requestCompile = true;
+    run.frameActions[3].expectCompileFailure = true;
     run.frameActions[4].waitForShader = true;
     run.frameActions[4].expectCompileFailure = true;
     std::vector<Ftoy::Render::CapturedImage> frames;
@@ -845,5 +846,183 @@ TEST(AutomatedApplicationTest, AsyncShaderWaitsForDelayedVideoBeforePublishing)
         EXPECT_EQ(frames[i].pixels[1], 0) << i;
         EXPECT_EQ(frames[i].pixels[2], 255) << i;
     }
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, McpCompilationCompletesAfterWorkerResult)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-mcp-compile";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    std::binary_semaphore entered(0);
+    std::binary_semaphore proceed(0);
+    auto calls = 0;
+    auto complete = false;
+    Ftoy::Mcp::DispatchResult response;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 3;
+    run.asynchronousShaders = true;
+    run.prepareShader = [&](const auto& input)
+    {
+        if (++calls == 2)
+        {
+            entered.release();
+            if (!proceed.try_acquire_for(std::chrono::seconds(10)))
+                throw std::runtime_error("Shader preparation gate timed out");
+        }
+        return Ftoy::Render::prepareShader(input);
+    };
+    run.frameActions.resize(3);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    };
+    run.frameActions[1].mcpCompile = [&](Ftoy::Mcp::DispatchResult result)
+    {
+        response = std::move(result);
+        complete = true;
+    };
+    run.frameActions[2].beforeFrame = [&]
+    {
+        if (!entered.try_acquire_for(std::chrono::seconds(5)))
+            throw std::runtime_error("Shader worker did not start");
+        EXPECT_FALSE(complete);
+        proceed.release();
+    };
+    run.frameActions[2].waitForShader = true;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    EXPECT_TRUE(complete);
+    EXPECT_TRUE(response.success);
+    EXPECT_TRUE(response.value.empty());
+    EXPECT_EQ(frames[1].pixels[0], 255);
+    EXPECT_EQ(frames[2].pixels[1], 255);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, McpCompilationReportsShaderFailure)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-mcp-failure";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    std::binary_semaphore entered(0);
+    std::binary_semaphore proceed(0);
+    auto calls = 0;
+    auto complete = false;
+    Ftoy::Mcp::DispatchResult response;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 3;
+    run.asynchronousShaders = true;
+    run.prepareShader = [&](const auto& input)
+    {
+        if (++calls == 2)
+        {
+            entered.release();
+            if (!proceed.try_acquire_for(std::chrono::seconds(10)))
+                throw std::runtime_error("Shader preparation gate timed out");
+        }
+        return Ftoy::Render::prepareShader(input);
+    };
+    run.frameActions.resize(3);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { invalid; }";
+    };
+    run.frameActions[1].mcpCompile = [&](Ftoy::Mcp::DispatchResult result)
+    {
+        response = std::move(result);
+        complete = true;
+    };
+    run.frameActions[2].beforeFrame = [&]
+    {
+        if (!entered.try_acquire_for(std::chrono::seconds(5)))
+            throw std::runtime_error("Shader worker did not start");
+        proceed.release();
+    };
+    run.frameActions[2].waitForShader = true;
+    run.frameActions[2].expectCompileFailure = true;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    EXPECT_TRUE(complete);
+    EXPECT_FALSE(response.success);
+    EXPECT_FALSE(response.value.empty());
+    EXPECT_FALSE(response.diagnostics.empty());
+    EXPECT_EQ(frames[2].pixels[0], 255);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, NewMcpCompileSupersedesPreviousRequest)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-mcp-supersede";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    std::binary_semaphore entered(0);
+    std::binary_semaphore proceed(0);
+    auto calls = 0;
+    auto firstDone = false;
+    auto secondDone = false;
+    Ftoy::Mcp::DispatchResult first, second;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 4;
+    run.asynchronousShaders = true;
+    run.prepareShader = [&](const auto& input)
+    {
+        if (++calls == 2)
+        {
+            entered.release();
+            if (!proceed.try_acquire_for(std::chrono::seconds(10)))
+                throw std::runtime_error("Shader preparation gate timed out");
+        }
+        return Ftoy::Render::prepareShader(input);
+    };
+    run.frameActions.resize(4);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    };
+    run.frameActions[1].mcpCompile = [&](Ftoy::Mcp::DispatchResult result)
+    {
+        first = std::move(result);
+        firstDone = true;
+    };
+    run.frameActions[2].beforeFrame = [&]
+    {
+        if (!entered.try_acquire_for(std::chrono::seconds(5)))
+            throw std::runtime_error("Shader worker did not start");
+    };
+    run.frameActions[2].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 0, 1, 1); }";
+    };
+    run.frameActions[2].mcpCompile = [&](Ftoy::Mcp::DispatchResult result)
+    {
+        second = std::move(result);
+        secondDone = true;
+    };
+    run.frameActions[3].beforeFrame = [&] { proceed.release(); };
+    run.frameActions[3].waitForShader = true;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    EXPECT_TRUE(firstDone);
+    EXPECT_EQ(first.error, "Compilation superseded");
+    EXPECT_TRUE(secondDone);
+    EXPECT_TRUE(second.success);
+    EXPECT_EQ(frames[2].pixels[0], 255);
+    EXPECT_EQ(frames[3].pixels[2], 255);
     std::filesystem::remove_all(directory);
 }

@@ -101,6 +101,7 @@ struct WorkspaceFrame
     std::function<bool(std::string_view, int, const App::ChannelPatch&)> updateChannel;
     std::function<void(std::string_view)> removePass;
     std::function<void()> invalidateShaderPreparation;
+    std::function<void()> cancelShaderPreparation;
     std::function<void()> restart;
     std::function<void()> togglePause;
     std::function<void()> toggleMute;
@@ -161,6 +162,7 @@ private:
     bool channelDragStarted = false;
     std::array<ImVec2, 2> channelSlots {};
     bool sourceChanged = false;
+    bool sourceTextChanged = false;
     bool markersRemapped = false;
 };
 

@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,20 +79,22 @@ class Dispatcher
 {
 public:
     explicit Dispatcher(std::size_t capacity = 32);
+    Dispatcher(const Dispatcher&) = delete;
+    Dispatcher& operator=(const Dispatcher&) = delete;
     DispatchResult submit(const Command& command, std::chrono::milliseconds timeout,
         std::function<bool()> cancelled = {});
+    using Completion = std::function<void(DispatchResult)>;
+    using DeferredExecutor = std::function<std::optional<DispatchResult>(Command, Completion)>;
     void drain(const std::function<DispatchResult(Command)>& execute);
+    void drainDeferred(const DeferredExecutor& execute);
     void drainCaptures(const std::function<DispatchResult(Command)>& execute);
     void shutdown();
     std::size_t pending() const;
 
 private:
-    void drainMatching(const std::function<DispatchResult(Command)>& execute, bool captures);
+    void drainMatching(const DeferredExecutor& execute, bool captures);
     struct Request;
-    mutable std::mutex mutex;
-    std::condition_variable changed;
-    std::deque<std::shared_ptr<Request>> requests;
-    std::size_t capacity;
-    bool stopping = false;
+    struct State;
+    std::shared_ptr<State> state;
 };
 } // namespace Ftoy::Mcp

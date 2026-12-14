@@ -97,6 +97,7 @@ public:
                 shaderDiagnostics.clear();
                 diagnostic = error.what();
                 compilationState = CompilationState::Failed;
+                completeMcp(false);
                 return false;
             }
         }
@@ -153,6 +154,13 @@ public:
         return compile();
     }
 
+    void requestMcpCompile(Mcp::Dispatcher::Completion completion)
+    {
+        invalidatePreparation();
+        mcpCompletion = std::move(completion);
+        compilePending = true;
+    }
+
     [[nodiscard]] CompilationState getCompilationState() const
     {
         return compilePending ? CompilationState::Pending : compilationState;
@@ -160,6 +168,11 @@ public:
 
     void invalidatePreparation()
     {
+        if (mcpCompletion)
+        {
+            auto completion = std::exchange(mcpCompletion, {});
+            completion(Mcp::DispatchResult {{}, "Compilation superseded"});
+        }
         if (renderProject)
             compilationState = CompilationState::Superseded;
         requestedProject.reset();
@@ -262,12 +275,31 @@ private:
             first.volumeA == second.volumeA && first.sound == second.sound && first.image == second.image;
     }
 
+    void completeMcp(const bool result)
+    {
+        if (!mcpCompletion)
+            return;
+        auto completion = std::exchange(mcpCompletion, {});
+        Mcp::DispatchResult response;
+        response.success = result;
+        response.value = diagnostic;
+        for (const auto& item : shaderDiagnostics)
+            response.diagnostics.push_back({ Project::sourceName(item.source), item.line, item.column, item.message });
+        const auto path = session.getPath().generic_u8string();
+        response.path.assign(path.begin(), path.end());
+        response.dirty = session.isDirty();
+        completion(std::move(response));
+    }
+
     void finishCompile(const bool result)
     {
         compilationState = result ? CompilationState::Succeeded : CompilationState::Failed;
         videos.prune(*renderer);
         if (!result)
+        {
+            completeMcp(false);
             return;
+        }
         if (projectResetPending)
         {
             restartVideoFrame = videos.restart(*renderer, diagnostic);
@@ -277,6 +309,7 @@ private:
             restartClockOnRender = true;
         }
         sound.publish(session.getProject().sound.has_value(), *renderer);
+        completeMcp(true);
     }
 
     ProjectSession& session;
@@ -288,6 +321,7 @@ private:
     Video::VideoStreams videos;
     bool deterministic = false;
     CompilationState compilationState = CompilationState::Pending;
+    Mcp::Dispatcher::Completion mcpCompletion;
     std::optional<Project::Project> requestedProject;
     std::optional<Render::ImageProject> renderProject;
     std::uint64_t requestGeneration = 0;
@@ -376,14 +410,23 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
                 if (const auto compiled = lifecycle.beginFrame(); compiled && !*compiled)
                     throw std::runtime_error("Shader compilation failed: " + diagnostic);
             }
+            if (action->mcpCompile)
+            {
+                lifecycle.requestMcpCompile(action->mcpCompile);
+                static_cast<void>(lifecycle.beginFrame());
+            }
             if (action->compile || action->requestCompile)
             {
                 if (configuration.asynchronousShaders)
                 {
                     lifecycle.compilePending = true;
                     const auto compiled = lifecycle.beginFrame();
-                    if (compiled && !*compiled && !action->expectCompileFailure)
-                        throw std::runtime_error("Unexpected shader compilation failure: " + diagnostic);
+                    if (compiled && !*compiled)
+                    {
+                        if (!action->expectCompileFailure)
+                            throw std::runtime_error("Unexpected shader compilation failure: " + diagnostic);
+                        diagnostic.clear();
+                    }
                 }
                 else
                 {
@@ -492,6 +535,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics);
     auto& compilePending = lifecycle.compilePending;
     bool shortcutCompilePending = false;
+    bool shortcutRequestedThisFrame = false;
     double compileFlashUntil = 0;
     bool compileFlashSuccess = false;
     double saveFlashUntil = 0;
@@ -648,6 +692,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
     {
         const auto previousSize = session.getAssets().size();
         const bool changed = session.updateChannel(pass, index, patch);
+        if (changed)
+            lifecycle.invalidatePreparation();
         for (auto i = previousSize; i < session.getAssets().size(); ++i)
             session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
         return changed;
@@ -703,6 +749,15 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         },
         .removePass = [&](const std::string_view pass) { session.removePass(pass); },
         .invalidateShaderPreparation = [&] { lifecycle.invalidatePreparation(); },
+        .cancelShaderPreparation = [&]
+        {
+            lifecycle.invalidatePreparation();
+            if (!shortcutRequestedThisFrame)
+            {
+                compilePending = false;
+                shortcutCompilePending = false;
+            }
+        },
         .restart = [&]
         {
             playback.restart(desktop.getTime());
@@ -807,6 +862,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                                     workspace.syncEditor(id);
                                     gitGutter.sourceEdited(id, *file.contents, GitGutter::Clock::now());
                                 }
+                                lifecycle.invalidatePreparation();
                                 diagnostic.clear();
                                 shaderDiagnostics.clear();
                                 compileCurrent = false;
@@ -921,7 +977,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         }
         mcpRuntime.update();
         if (auto* dispatcher = mcpRuntime.getDispatcher(); dispatcher != nullptr)
-        dispatcher->drain([&](const Mcp::Command& command) -> Mcp::DispatchResult
+        dispatcher->drainDeferred([&](const Mcp::Command& command, Mcp::Dispatcher::Completion completion)
+            -> std::optional<Mcp::DispatchResult>
         {
             if (actions.externalChangeActive || actions.confirmAction != Ui::ProjectAction::None ||
                 actions.showConfirm || actions.projectErrorOpen)
@@ -946,7 +1003,10 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                     workspace.passRemoved(command.pass);
                 }
                 if (command.passAction != Mcp::Command::PassAction::List)
+                {
+                    lifecycle.invalidatePreparation();
                     compilePending = true;
+                }
                 result.passes = listPasses(session.getProject());
             }
             else if (command.type == Mcp::Command::Type::ControlChannel)
@@ -964,8 +1024,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             }
             else if (command.type == Mcp::Command::Type::SetShaderCode)
             {
-                lifecycle.invalidatePreparation();
                 const auto index = setShaderSource(session.getProject(), command.pass, command.code);
+                lifecycle.invalidatePreparation();
                 workspace.syncEditor(index);
                 diagnostic.clear();
                 shaderDiagnostics.clear();
@@ -975,15 +1035,10 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             }
             else if (command.type == Mcp::Command::Type::Compile)
             {
-                const auto started = desktop.getTime();
-                result.success = lifecycle.compileRequested();
-                compileDuration = desktop.getTime() - started;
-                compileCurrent = !compilePending;
+                lifecycle.requestMcpCompile(std::move(completion));
+                compileCurrent = false;
                 shortcutCompilePending = false;
-                result.value = diagnostic;
-                for (const auto& item : shaderDiagnostics)
-                    result.diagnostics.push_back(
-                        {Project::sourceName(item.source), item.line, item.column, item.message});
+                return std::nullopt;
             }
             else if (command.type == Mcp::Command::Type::Open || command.type == Mcp::Command::Type::Reload ||
                      command.type == Mcp::Command::Type::Save)
@@ -1025,6 +1080,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         }
 
         desktop.beginFrame();
+        shortcutRequestedThisFrame = false;
         const auto shortcuts = Ui::getWorkspaceShortcuts();
         if (fullscreen && shortcuts.escape)
             toggleFullscreen = true;
@@ -1046,7 +1102,9 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
                 frame.restart();
             if (shortcuts.compile)
             {
+                lifecycle.invalidatePreparation();
                 compilePending = true;
+                shortcutRequestedThisFrame = true;
                 shortcutCompilePending = true;
             }
         }
