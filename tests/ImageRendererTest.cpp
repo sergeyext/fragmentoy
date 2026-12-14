@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cassert>
 #include <cstring>
+#include <future>
 #include <limits>
 #include <string>
 #include <thread>
@@ -2733,4 +2734,42 @@ void mainImage(out vec4 c,vec2 p) {
     ASSERT_TRUE(renderer.compile(project, error)) << error;
     EXPECT_EQ(pixel(renderer)[0], 255);
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
+TEST_F(ImageRendererTest, PendingPreparationKeepsPublishedProgramAndRejectsOldGeneration)
+{
+    std::promise<void> entered;
+    std::promise<void> proceed;
+    const auto released = proceed.get_future().share();
+    auto count = 0;
+    ImageRenderer renderer([&](const auto& input)
+    {
+        if (++count == 2)
+        {
+            entered.set_value();
+            released.wait();
+        }
+        return Ftoy::Render::prepareShader(input);
+    });
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1, 0, 0, 1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(0, 1, 0, 1); }";
+    const auto old = renderer.submitPreparation(project);
+    const auto started = entered.get_future().wait_for(std::chrono::seconds(5));
+    EXPECT_EQ(started, std::future_status::ready);
+    EXPECT_FALSE(renderer.pollPreparation().has_value());
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(0, 0, 1, 1); }";
+    const auto current = renderer.submitPreparation(project);
+    proceed.set_value();
+    EXPECT_FALSE(renderer.waitPreparation(old, std::chrono::seconds(5)).has_value());
+    auto prepared = renderer.waitPreparation(current, std::chrono::seconds(5));
+    ASSERT_TRUE(prepared.has_value());
+    ASSERT_TRUE(renderer.publishPrepared(project, std::move(*prepared), error)) << error;
+    Ftoy::Render::ShaderPreparationResult outdated;
+    outdated.generation = old;
+    EXPECT_FALSE(renderer.publishPrepared(project, std::move(outdated), error));
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 0, 255, 255}));
 }

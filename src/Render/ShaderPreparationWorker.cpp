@@ -28,6 +28,15 @@ std::uint64_t ShaderPreparationWorker::submit(std::vector<ShaderPreparationInput
     return generation;
 }
 
+void ShaderPreparationWorker::invalidate()
+{
+    const auto lock = std::lock_guard(mutex);
+    ++latest;
+    pending.reset();
+    completed.reset();
+    changed.notify_all();
+}
+
 std::optional<ShaderPreparationResult> ShaderPreparationWorker::poll()
 {
     const auto lock = std::lock_guard(mutex);

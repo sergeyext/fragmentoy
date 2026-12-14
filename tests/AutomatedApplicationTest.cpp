@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -624,4 +625,225 @@ TEST(AutomatedApplicationTest, MissingRelocatedResources)
     {
         EXPECT_NE(std::string(error.what()).find(Ftoy::Project::pathUtf8(path)), std::string::npos);
     }
+}
+
+TEST(AutomatedApplicationTest, AsyncPreparationKeepsPreviousProgramUntilPublication)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-async-shader";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    std::binary_semaphore entered(0);
+    std::binary_semaphore proceed(0);
+    auto calls = 0;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 5;
+    run.asynchronousShaders = true;
+    run.prepareShader = [&](const auto& input)
+    {
+        if (++calls == 2)
+        {
+            entered.release();
+            if (!proceed.try_acquire_for(std::chrono::seconds(10)))
+                throw std::runtime_error("Shader preparation gate timed out");
+        }
+        return Ftoy::Render::prepareShader(input);
+    };
+    run.frameActions.resize(5);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    };
+    run.frameActions[1].requestCompile = true;
+    run.frameActions[2].beforeFrame = [&]
+    {
+        if (!entered.try_acquire_for(std::chrono::seconds(5)))
+            throw std::runtime_error("Shader worker did not start");
+        proceed.release();
+    };
+    run.frameActions[2].waitForShader = true;
+    run.frameActions[3].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "invalid shader";
+    };
+    run.frameActions[3].requestCompile = true;
+    run.frameActions[4].waitForShader = true;
+    run.frameActions[4].expectCompileFailure = true;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 5u);
+    for (const auto index : {0, 1})
+    {
+        ASSERT_GE(frames[index].pixels.size(), 4u);
+        EXPECT_EQ(frames[index].pixels[0], 255);
+        EXPECT_EQ(frames[index].pixels[1], 0);
+    }
+    ASSERT_GE(frames[2].pixels.size(), 4u);
+    EXPECT_EQ(frames[2].pixels[0], 0);
+    EXPECT_EQ(frames[2].pixels[1], 255);
+    for (const auto index : {3, 4})
+    {
+        ASSERT_GE(frames[index].pixels.size(), 4u);
+        EXPECT_EQ(frames[index].pixels[0], 0);
+        EXPECT_EQ(frames[index].pixels[1], 255);
+    }
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, ProjectReplacementSupersedesInFlightPreparation)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-async-replace";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory / "first");
+    std::filesystem::create_directories(directory / "second");
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "first/project.json", project);
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 0, 1, 1); }";
+    Ftoy::Project::saveProject(directory / "second/project.json", project);
+    std::binary_semaphore entered(0);
+    std::binary_semaphore proceed(0);
+    auto calls = 0;
+    auto run = configuration();
+    run.projectPath = directory / "first/project.json";
+    run.replacementProjectPath = directory / "second/project.json";
+    run.replaceProjectAtFrame = 2;
+    run.asynchronousShaders = true;
+    run.frames = 3;
+    run.prepareShader = [&](const auto& input)
+    {
+        if (++calls == 2)
+        {
+            entered.release();
+            if (!proceed.try_acquire_for(std::chrono::seconds(10)))
+                throw std::runtime_error("Shader preparation gate timed out");
+        }
+        return Ftoy::Render::prepareShader(input);
+    };
+    run.frameActions.resize(3);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    };
+    run.frameActions[1].requestCompile = true;
+    run.frameActions[2].beforeFrame = [&]
+    {
+        if (!entered.try_acquire_for(std::chrono::seconds(5)))
+            throw std::runtime_error("Shader worker did not start");
+        proceed.release();
+    };
+    run.frameActions[2].waitForShader = true;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 3u);
+    EXPECT_EQ(frames[1].pixels[0], 255);
+    EXPECT_EQ(frames[1].pixels[1], 0);
+    EXPECT_EQ(frames[2].pixels[0], 0);
+    EXPECT_EQ(frames[2].pixels[1], 0);
+    EXPECT_EQ(frames[2].pixels[2], 255);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, EditingWithoutCompilingInvalidatesInFlightResult)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-async-edit";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    std::binary_semaphore entered(0);
+    std::binary_semaphore proceed(0);
+    auto calls = 0;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 4;
+    run.asynchronousShaders = true;
+    run.prepareShader = [&](const auto& input)
+    {
+        if (++calls == 2)
+        {
+            entered.release();
+            if (!proceed.try_acquire_for(std::chrono::seconds(10)))
+                throw std::runtime_error("Shader preparation gate timed out");
+        }
+        return Ftoy::Render::prepareShader(input);
+    };
+    run.frameActions.resize(4);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    };
+    run.frameActions[1].requestCompile = true;
+    run.frameActions[2].beforeFrame = [&]
+    {
+        if (!entered.try_acquire_for(std::chrono::seconds(5)))
+            throw std::runtime_error("Shader worker did not start");
+    };
+    run.frameActions[2].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 0, 1, 1); }";
+    };
+    run.frameActions[3].beforeFrame = [&] { proceed.release(); };
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 4u);
+    for (const auto& frame : frames)
+    {
+        ASSERT_GE(frame.pixels.size(), 4u);
+        EXPECT_EQ(frame.pixels[0], 255);
+        EXPECT_EQ(frame.pixels[1], 0);
+        EXPECT_EQ(frame.pixels[2], 0);
+    }
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, AsyncShaderWaitsForDelayedVideoBeforePublishing)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-video-async-shader";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory / "first");
+    std::filesystem::create_directories(directory / "second");
+    auto project = Ftoy::Project::Project {};
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "first/project.json", project);
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(iTime, iChannelTime[0], 1, 1); }";
+    project.image.channels[0].source = Ftoy::Project::ChannelSource::Video;
+    project.image.channels[0].assetId = "35c87bcb8d7af24c54d41122dadb619dd920646a0bd0e477e7bdc6d12876df17";
+    Ftoy::Project::saveProject(directory / "second/project.json", project);
+
+    auto proceed = std::binary_semaphore {0};
+    auto run = configuration();
+    run.projectPath = directory / "first/project.json";
+    run.replacementProjectPath = directory / "second/project.json";
+    run.replaceProjectAtFrame = 1;
+    run.frames = 4;
+    run.delta = 1;
+    run.asynchronousVideo = true;
+    run.asynchronousShaders = true;
+    run.videoInitializing = [&] { proceed.acquire(); };
+    run.frameActions.resize(4);
+    run.frameActions[1].togglePause = true;
+    run.frameActions[2].beforeFrame = [&] { proceed.release(); };
+    run.frameActions[2].waitForVideo = true;
+    run.frameActions[2].waitForShader = true;
+    auto frames = std::vector<Ftoy::Render::CapturedImage> {};
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(frames.size(), 4u);
+    EXPECT_EQ(frames[1].pixels[1], 255);
+    for (std::size_t i = 2; i < frames.size(); ++i)
+    {
+        ASSERT_GE(frames[i].pixels.size(), 4u);
+        EXPECT_EQ(frames[i].pixels[0], 0) << i;
+        EXPECT_EQ(frames[i].pixels[1], 0) << i;
+        EXPECT_EQ(frames[i].pixels[2], 255) << i;
+    }
+    std::filesystem::remove_all(directory);
 }

@@ -100,6 +100,7 @@ struct WorkspaceFrame
     std::function<unsigned(std::size_t)> catalogPreview;
     std::function<bool(std::string_view, int, const App::ChannelPatch&)> updateChannel;
     std::function<void(std::string_view)> removePass;
+    std::function<void()> invalidateShaderPreparation;
     std::function<void()> restart;
     std::function<void()> togglePause;
     std::function<void()> toggleMute;

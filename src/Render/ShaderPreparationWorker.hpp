@@ -33,6 +33,7 @@ public:
     ShaderPreparationWorker& operator=(const ShaderPreparationWorker&) = delete;
 
     std::uint64_t submit(std::vector<ShaderPreparationInput> inputs);
+    void invalidate();
     std::optional<ShaderPreparationResult> poll();
     std::optional<ShaderPreparationResult> wait(std::uint64_t generation);
     std::optional<ShaderPreparationResult> waitFor(std::uint64_t generation, std::chrono::milliseconds timeout);

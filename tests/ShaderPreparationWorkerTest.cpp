@@ -127,3 +127,19 @@ TEST(ShaderPreparationWorker, JoinsRunningPreparationDuringShutdown)
     release.set_value();
     EXPECT_EQ(shutdown.wait_for(5s), std::future_status::ready);
 }
+
+TEST(ShaderPreparationWorker, InvalidationRejectsCompletedResults)
+{
+    ShaderPreparationWorker worker([](const auto&)
+    {
+        return PreparedShader {};
+    });
+    const auto generation = worker.submit({ ShaderPreparationInput {} });
+    auto result = worker.waitFor(generation, 5s);
+    ASSERT_TRUE(result.has_value());
+    worker.invalidate();
+    EXPECT_FALSE(worker.waitFor(generation, 0ms).has_value());
+    const auto next = worker.submit({ ShaderPreparationInput {} });
+    EXPECT_GT(next, generation);
+    EXPECT_TRUE(worker.waitFor(next, 5s).has_value());
+}

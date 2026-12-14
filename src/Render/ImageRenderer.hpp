@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -40,7 +41,7 @@ struct SoundBlock
 class ImageRenderer
 {
 public:
-    ImageRenderer();
+    explicit ImageRenderer(ShaderPreparationWorker::Prepare prepare = prepareShader);
     ~ImageRenderer();
     ImageRenderer(const ImageRenderer&) = delete;
     ImageRenderer& operator=(const ImageRenderer&) = delete;
@@ -49,6 +50,13 @@ public:
         const std::string& source,
         const std::array<ImageChannel, 4>& channels,
         std::string& error,
+        std::vector<ShaderDiagnostic>* diagnostics = nullptr);
+    std::uint64_t submitPreparation(const ImageProject& project);
+    void invalidatePreparation();
+    std::optional<ShaderPreparationResult> pollPreparation();
+    std::optional<ShaderPreparationResult> waitPreparation(
+        std::uint64_t generation, std::chrono::milliseconds timeout);
+    bool publishPrepared(const ImageProject& project, ShaderPreparationResult prepared, std::string& error,
         std::vector<ShaderDiagnostic>* diagnostics = nullptr);
     bool render(int width, int height, const ImageFrame& frame, bool advance = true,
         const std::function<void()>& soundService = {});
@@ -118,6 +126,7 @@ private:
     std::deque<std::size_t> soundPending;
     std::uint64_t soundGeneration = 0;
     ShaderPreparationWorker shaderWorker;
+    std::uint64_t shaderGeneration = 0;
     std::array<Pass, 8> passes{};
     struct VideoTexture;
     std::map<std::uint64_t, std::shared_ptr<VideoTexture>> videos;

@@ -213,7 +213,8 @@ static unsigned shader(unsigned type, const std::string& source, std::string& er
 }
 
 
-ImageRenderer::ImageRenderer()
+ImageRenderer::ImageRenderer(ShaderPreparationWorker::Prepare prepare)
+    : shaderWorker(std::move(prepare))
 {
     while (glGetError() != GL_NO_ERROR)
     {
@@ -335,29 +336,18 @@ bool ImageRenderer::compile(
 
 bool ImageRenderer::compile(const ImageProject& project, std::string& error, std::vector<ShaderDiagnostic>* diagnostics)
 {
-    error.clear();
-    if (diagnostics != nullptr)
-        diagnostics->clear();
-    const auto validInputs = [&](const ImagePass& pass)
+    const auto generation = submitPreparation(project);
+    auto prepared = shaderWorker.wait(generation);
+    if (!prepared)
     {
-        return std::ranges::all_of(pass.channels, [&](const ImageChannel& channel)
-        {
-            if (channel.cubeA || channel.volumeA)
-                return (channel.cubeA != channel.volumeA) &&
-                    (channel.cubeA ? project.cubeA.has_value() : project.volumeA.has_value()) &&
-                    channel.buffer < 0 && !channel.keyboard && channel.width == 0 && channel.height == 0 &&
-                    std::ranges::all_of(channel.pixels, [](const auto& pixels) { return pixels.empty(); });
-            return true;
-        });
-    };
-    if (!validInputs(project.image) || (project.cubeA && !validInputs(*project.cubeA)) ||
-        (project.volumeA && !validInputs(*project.volumeA)) ||
-        (project.sound && !validInputs(*project.sound)) ||
-        std::ranges::any_of(project.buffers, [&](const auto& pass) { return pass && !validInputs(*pass); }))
-    {
-        error = "Invalid Cube A or Volume A channel reference";
+        error = "Shader preparation did not complete";
         return false;
     }
+    return publishPrepared(project, std::move(*prepared), error, diagnostics);
+}
+
+std::uint64_t ImageRenderer::submitPreparation(const ImageProject& project)
+{
     ShaderLimits limits;
     glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, &limits.fragmentUniformComponents);
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &limits.textureImageUnits);
@@ -383,16 +373,72 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
             input.samplers[slot] = channelType(pass->channels[slot]).sampler;
         inputs.emplace_back(std::move(input));
     }
-    const auto generation = shaderWorker.submit(std::move(inputs));
-    auto preparedProject = shaderWorker.wait(generation);
-    if (!preparedProject)
+    shaderGeneration = shaderWorker.submit(std::move(inputs));
+    return shaderGeneration;
+}
+
+void ImageRenderer::invalidatePreparation()
+{
+    shaderWorker.invalidate();
+    shaderGeneration = 0;
+}
+
+std::optional<ShaderPreparationResult> ImageRenderer::pollPreparation()
+{
+    return shaderWorker.poll();
+}
+
+std::optional<ShaderPreparationResult> ImageRenderer::waitPreparation(
+    const std::uint64_t generation, const std::chrono::milliseconds timeout)
+{
+    return shaderWorker.waitFor(generation, timeout);
+}
+
+bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparationResult prepared,
+    std::string& error, std::vector<ShaderDiagnostic>* diagnostics)
+{
+    error.clear();
+    if (diagnostics != nullptr)
+        diagnostics->clear();
+    if (shaderGeneration == 0 || prepared.generation != shaderGeneration)
     {
-        error = "Shader preparation did not complete";
+        error = "Shader preparation was superseded";
         return false;
     }
-    if (!preparedProject->error.empty())
+    const auto validInputs = [&](const ImagePass& pass)
     {
-        error = preparedProject->error;
+        return std::ranges::all_of(pass.channels, [&](const ImageChannel& channel)
+        {
+            if (channel.cubeA || channel.volumeA)
+                return (channel.cubeA != channel.volumeA) &&
+                    (channel.cubeA ? project.cubeA.has_value() : project.volumeA.has_value()) &&
+                    channel.buffer < 0 && !channel.keyboard && channel.width == 0 && channel.height == 0 &&
+                    std::ranges::all_of(channel.pixels, [](const auto& pixels) { return pixels.empty(); });
+            return true;
+        });
+    };
+    if (!validInputs(project.image) || (project.cubeA && !validInputs(*project.cubeA)) ||
+        (project.volumeA && !validInputs(*project.volumeA)) ||
+        (project.sound && !validInputs(*project.sound)) ||
+        std::ranges::any_of(project.buffers, [&](const auto& pass) { return pass && !validInputs(*pass); }))
+    {
+        error = "Invalid Cube A or Volume A channel reference";
+        return false;
+    }
+    if (!prepared.error.empty())
+    {
+        error = prepared.error;
+        return false;
+    }
+    auto passCount = std::size_t { 1 };
+    for (const auto& pass : project.buffers)
+        passCount += pass.has_value() ? 1 : 0;
+    passCount += project.cubeA.has_value() ? 1 : 0;
+    passCount += project.volumeA.has_value() ? 1 : 0;
+    passCount += project.sound.has_value() ? 1 : 0;
+    if (prepared.shaders.size() != passCount)
+    {
+        error = "Prepared shader project does not match the render project";
         return false;
     }
     auto shaderIndex = std::size_t { 0 };
@@ -430,7 +476,7 @@ bool ImageRenderer::compile(const ImageProject& project, std::string& error, std
         auto passError = std::string{};
         std::vector<ShaderDiagnostic> passDiagnostics;
         auto* output = diagnostics != nullptr ? &passDiagnostics : nullptr;
-        if (!compilePass(*pass, preparedProject->shaders[shaderIndex++], name, vertex.id, candidates[i], passError, output))
+        if (!compilePass(*pass, prepared.shaders[shaderIndex++], name, vertex.id, candidates[i], passError, output))
         {
             if (diagnostics != nullptr)
             {

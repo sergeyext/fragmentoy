@@ -19,6 +19,7 @@ struct AutomatedFrame
     std::function<void()> beforeFrame;
     std::function<void(ProjectSession&)> edit;
     bool waitForVideo = false;
+    bool waitForShader = false;
     bool compile = false;
     bool expectCompileFailure = false;
     bool requestCompile = false;
@@ -52,6 +53,8 @@ struct AutomatedRun
     bool expectReplacementCompileFailure = false;
     // Exercise interactive video preparation with a synchronized worker hook.
     bool asynchronousVideo = false;
+    bool asynchronousShaders = false;
+    Render::ShaderPreparationWorker::Prepare prepareShader = Render::prepareShader;
     std::function<void()> videoInitializing;
     std::vector<AutomatedFrame> frameActions;
     std::vector<Render::CapturedImage>* frameImages = nullptr;

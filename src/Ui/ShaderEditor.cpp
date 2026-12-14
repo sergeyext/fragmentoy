@@ -437,6 +437,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     }
     if (sourceChanged)
     {
+        frame.invalidateShaderPreparation();
         frame.shaderDiagnostics.clear();
         frame.diagnostic.clear();
         frame.compileCurrent = false;
