@@ -266,6 +266,8 @@ add_library(fragmentoy_application STATIC
     src/Mcp/Service.cpp
     src/App/Playback.cpp
     src/App/ProjectSession.cpp
+    src/App/ProjectFileWatcher.cpp
+    src/App/ExternalChanges.cpp
     src/Platform/ChannelThumbnails.cpp
     src/Platform/Desktop.cpp
     src/Platform/ResourcePaths.cpp
@@ -401,7 +403,7 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)
 
-    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/App/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ShadertoyImportTest.cpp tests/BrowserImportTest.cpp tests/BrowserBridgeImportTest.cpp src/App/BrowserImport.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp src/Assets/ChannelAssets.cpp)
+    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/App/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ShadertoyImportTest.cpp tests/BrowserImportTest.cpp tests/BrowserBridgeImportTest.cpp src/App/BrowserImport.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp tests/ProjectFileWatcherTest.cpp src/App/ProjectFileWatcher.cpp tests/ExternalChangesTest.cpp src/App/ExternalChanges.cpp src/Assets/ChannelAssets.cpp)
     target_include_directories(fragmentoy_project_tests PRIVATE src third_party/cxxmcp/third_party/httplib)
     target_compile_definitions(fragmentoy_project_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_browser_bridge stb cxxmcp::server nlohmann_json::nlohmann_json)

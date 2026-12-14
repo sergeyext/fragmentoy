@@ -11,6 +11,7 @@
 
 #include "Assets/ChannelAssets.hpp"
 #include "Project/Project.hpp"
+#include "Project/FileRevision.hpp"
 #include "Render/ImageInputs.hpp"
 #include "App/ProjectOperations.hpp"
 
@@ -24,6 +25,11 @@ public:
 
     Project::Project& getProject();
     [[nodiscard]] const Project::Project& getProject() const;
+    [[nodiscard]] const Project::Project& getSavedProject() const;
+    [[nodiscard]] const std::vector<Project::FileRevision>& getFileRevisions() const;
+    [[nodiscard]] std::uint64_t getFileRevisionGeneration() const;
+    [[nodiscard]] bool hasSourceConflict(Project::SourceId id, const std::string& contents) const;
+    void acceptSourceRevision(Project::SourceId id, const std::string& contents);
     [[nodiscard]] const std::filesystem::path& getPath() const;
     [[nodiscard]] bool isDirty() const;
     [[nodiscard]] std::uint64_t getVolumeGeneration() const;
@@ -43,6 +49,8 @@ public:
 private:
     Project::Project project;
     Project::Project savedProject;
+    std::vector<Project::FileRevision> fileRevisions;
+    std::uint64_t fileRevisionGeneration = 0;
     std::filesystem::path resources;
     std::filesystem::path path;
     bool importedUnsaved = false;

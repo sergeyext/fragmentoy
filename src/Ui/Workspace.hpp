@@ -20,6 +20,7 @@
 #include "Render/ImageInputs.hpp"
 #include "Render/ShaderDiagnostic.hpp"
 #include "Ui/ChannelDrag.hpp"
+#include "Ui/ExternalChangeDecision.h"
 
 
 namespace Ftoy::Ui
@@ -46,6 +47,12 @@ struct WorkspaceActions
     bool showConfirm = false;
     bool showError = false;
     bool projectErrorOpen = false;
+    bool showExternalChanges = false;
+    bool externalChangeActive = false;
+    std::vector<std::string> externalChangeFiles;
+    bool externalChangeConflict = false;
+    bool externalChangeAllowAlways = false;
+    std::optional<ExternalChangeDecision> externalChangeDecision;
 };
 
 enum class McpStatus
@@ -74,6 +81,7 @@ struct WorkspaceFrame
     int mcpPort;
     bool browserBridgeEnabled;
     const bool& appImageEnabled;
+    const bool& loadExternalChanges;
     const bool& paused;
     bool muted;
     const Render::ImageFrame& playbackFrame;
@@ -86,6 +94,7 @@ struct WorkspaceFrame
     std::function<void(bool)> setMcpEnabled;
     std::function<void(bool)> setBrowserBridgeEnabled;
     std::function<void(bool)> setAppImageEnabled;
+    std::function<void(bool)> setLoadExternalChanges;
     std::function<unsigned(App::PreviewInput)> renderPreview;
     std::function<unsigned(const Project::ProjectChannel&)> channelPreview;
     std::function<unsigned(std::size_t)> catalogPreview;

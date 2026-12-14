@@ -13,11 +13,13 @@
 
 #include "ApplicationSettings.hpp"
 #include "BrowserImport.hpp"
+#include "ExternalChanges.hpp"
 #include "GitGutter.hpp"
 #include "McpRuntime.hpp"
 #include "BrowserBridge/Server.hpp"
 #include "Playback.hpp"
 #include "ProjectOperations.hpp"
+#include "ProjectFileWatcher.hpp"
 #include "ProjectSession.hpp"
 #include "SoundPlayback.hpp"
 #include "Mcp/Dispatcher.hpp"
@@ -413,6 +415,19 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         }
         mcpRuntime.setAppImageEnabled(enabled);
     };
+    const auto setLoadExternalChanges = [&](const bool enabled)
+    {
+        try
+        {
+            auto settings = settingsStorage.getSettings();
+            settings.loadExternalChanges = enabled;
+            settingsStorage.save(settings);
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
+        }
+    };
     bool lastSaveFailed = false;
     const auto save = [&](const bool saveAs)
     {
@@ -522,6 +537,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .mcpPort = mcpPort,
         .browserBridgeEnabled = false,
         .appImageEnabled = settingsStorage.getSettings().appImageEnabled,
+        .loadExternalChanges = settingsStorage.getSettings().loadExternalChanges,
         .paused = playback.getPaused(),
         .muted = lifecycle.getMuted(),
         .playbackFrame = playback.getFrame(),
@@ -534,6 +550,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .setMcpEnabled = [&](const bool enabled) { mcpEnabledRequest = enabled; },
         .setBrowserBridgeEnabled = [&](const bool enabled) { browserBridgeEnabledRequest = enabled; },
         .setAppImageEnabled = setAppImageEnabled,
+        .setLoadExternalChanges = setLoadExternalChanges,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },
@@ -568,9 +585,115 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .now = [&] { return desktop.getTime(); }
     };
 
+    ProjectFileWatcher fileWatcher;
+    ExternalChanges externalChanges(session);
+    auto watchedGeneration = fileWatcher.setFiles(externalChanges.getAcknowledged());
+
     while (true)
     {
         desktop.pollEvents();
+        if (externalChanges.synchronize())
+        {
+            watchedGeneration = fileWatcher.setFiles(externalChanges.getAcknowledged());
+            actions.externalChangeActive = false;
+            actions.externalChangeDecision.reset();
+        }
+        if (!actions.externalChangeActive && !actions.externalChangeDecision)
+            if (const auto batch = fileWatcher.takeChanges(); batch && batch->generation == watchedGeneration)
+                externalChanges.submit(batch->files);
+
+        auto decision = std::exchange(actions.externalChangeDecision, std::nullopt);
+        if (externalChanges.hasPending() && !actions.externalChangeActive)
+        {
+            const auto changes = externalChanges.getChanges();
+            const auto modalBusy = actions.confirmAction != Ui::ProjectAction::None || actions.showConfirm ||
+                (!decision && actions.pendingAction != Ui::ProjectAction::None) || actions.projectErrorOpen ||
+                browserImport.isPending() || browserImportToken.has_value();
+            if (changes.empty())
+                externalChanges.discardPending();
+            else if (!modalBusy)
+            {
+                const auto conflict = externalChanges.hasConflict(changes);
+                auto selected = ExternalChangesDecision::None;
+                if (decision == Ui::ExternalChangeDecision::No)
+                    selected = ExternalChangesDecision::No;
+                else if (decision == Ui::ExternalChangeDecision::Yes)
+                    selected = ExternalChangesDecision::Yes;
+                else if (decision == Ui::ExternalChangeDecision::AlwaysLoad)
+                    selected = ExternalChangesDecision::AlwaysLoad;
+                const auto action = externalChanges.getAction(settingsStorage.getSettings().loadExternalChanges,
+                    selected, actions.externalChangeConflict);
+                if (action == ExternalChangesAction::Confirm)
+                {
+                    actions.externalChangeFiles.clear();
+                    for (const auto& file : changes)
+                        actions.externalChangeFiles.emplace_back(Project::pathUtf8(file.path));
+                    actions.externalChangeConflict = conflict;
+                    actions.externalChangeAllowAlways = !settingsStorage.getSettings().loadExternalChanges;
+                    actions.externalChangeActive = true;
+                    actions.showExternalChanges = true;
+                    desktop.requestAttention();
+                }
+                else if (action == ExternalChangesAction::Acknowledge)
+                    externalChanges.acknowledge();
+                else if (action == ExternalChangesAction::Apply)
+                {
+                    auto current = true;
+                    for (const auto& file : changes)
+                    {
+                        const auto revision = readFileRevision(file.path);
+                        if (!revision || *revision != file)
+                        {
+                            current = false;
+                            break;
+                        }
+                    }
+                    if (current)
+                    {
+                        if (selected == ExternalChangesDecision::AlwaysLoad)
+                            setLoadExternalChanges(true);
+                        try
+                        {
+                            if (std::ranges::any_of(changes, [&](const auto& file)
+                                { return file.path == session.getPath(); }))
+                            {
+                                reloadProject(session, true);
+                                resetForProject();
+                            }
+                            else
+                            {
+                                for (const auto& file : changes)
+                                    if (!file.contents || !externalChanges.sourceIdForPath(file.path))
+                                        throw std::runtime_error("Cannot load shader source: " +
+                                                                 Project::pathUtf8(file.path));
+                                for (const auto& file : changes)
+                                {
+                                    const auto id = *externalChanges.sourceIdForPath(file.path);
+                                    session.acceptSourceRevision(id, *file.contents);
+                                    workspace.syncEditor(id);
+                                    gitGutter.sourceEdited(id, *file.contents, GitGutter::Clock::now());
+                                }
+                                diagnostic.clear();
+                                shaderDiagnostics.clear();
+                                compileCurrent = false;
+                                compilePending = true;
+                            }
+                            externalChanges.acknowledge();
+                        }
+                        catch (const std::exception& error)
+                        {
+                            externalChanges.fail();
+                            reportProjectError(error);
+                        }
+                    }
+                    else
+                    {
+                        watchedGeneration = fileWatcher.setFiles(externalChanges.getAcknowledged());
+                        externalChanges.discardPending();
+                    }
+                }
+            }
+        }
         if (!desktop.focused())
             playback.finishDrag();
         if (std::exchange(toggleFullscreen, false))
@@ -584,7 +707,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
             desktop.clearCloseRequest();
             actions.pendingAction = Ui::ProjectAction::Close;
         }
-        const auto pending = std::exchange(actions.pendingAction, Ui::ProjectAction::None);
+        const auto pending = actions.externalChangeActive ? Ui::ProjectAction::None :
+            std::exchange(actions.pendingAction, Ui::ProjectAction::None);
         if (pending != Ui::ProjectAction::None && !browserImport.isPending())
         {
             if (session.isDirty())
@@ -646,7 +770,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         frame.browserBridgeEnabled = browserBridge.isRunning();
         if (const auto request = browserBridge.takeRequest())
         {
-            if (browserImportToken || actions.confirmAction != Ui::ProjectAction::None ||
+            if (browserImportToken || actions.externalChangeActive || actions.confirmAction != Ui::ProjectAction::None ||
                 actions.showConfirm || actions.projectErrorOpen)
                 browserBridge.respond(request->token, "error", "Application has a modal operation in progress");
             else if (const auto result = handleBrowserImportRequest(browserImport, browserBridge, *request,
@@ -665,7 +789,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         if (auto* dispatcher = mcpRuntime.getDispatcher(); dispatcher != nullptr)
         dispatcher->drain([&](const Mcp::Command& command) -> Mcp::DispatchResult
         {
-            if (actions.confirmAction != Ui::ProjectAction::None || actions.showConfirm || actions.projectErrorOpen)
+            if (actions.externalChangeActive || actions.confirmAction != Ui::ProjectAction::None ||
+                actions.showConfirm || actions.projectErrorOpen)
                 throw std::runtime_error("Application has a modal operation in progress");
             if (command.type == Mcp::Command::Type::Status)
                 return static_cast<Mcp::DispatchResult>(std::string("Fragmentoy is running"));
@@ -764,7 +889,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         const auto shortcuts = Ui::getWorkspaceShortcuts();
         if (fullscreen && shortcuts.escape)
             toggleFullscreen = true;
-        const auto modalOpen = actions.confirmAction != Ui::ProjectAction::None ||
+        const auto modalOpen = actions.externalChangeActive || actions.confirmAction != Ui::ProjectAction::None ||
             actions.showConfirm || actions.projectErrorOpen;
         if (!modalOpen)
         {

@@ -434,7 +434,8 @@ static Json writeProject(const Project& project)
 }
 
 
-Project loadProject(const std::filesystem::path& path, std::vector<std::string>& warnings)
+Project loadProject(const std::filesystem::path& path, std::vector<std::string>& warnings,
+    std::vector<FileRevision>* revisions)
 {
     std::ifstream file(path, std::ios::binary);
     if (!file)
@@ -443,8 +444,12 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
     {
         std::vector<std::string> newWarnings;
         std::map<int, std::set<std::string>> keys;
+        const auto manifest = std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (file.bad())
+            throw std::runtime_error("Cannot read project file: " + pathUtf8(path));
+        auto loadedRevisions = std::vector<FileRevision> {{path, manifest}};
         Json root = Json::parse(
-            file,
+            manifest,
             [&keys](const int depth, const Json::parse_event_t event, const Json& value)
             {
                 if (event == Json::parse_event_t::object_start)
@@ -484,6 +489,7 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
             std::string contents((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
             if (source.bad())
                 throw std::runtime_error("Cannot read shader source: " + pathUtf8(sourcePath));
+            loadedRevisions.push_back({sourcePath, contents});
             sourceFiles[sourceIndex(id)] = sourceFile;
             it->erase("sourceFile");
             (*it)["source"] = std::move(contents);
@@ -492,6 +498,8 @@ Project loadProject(const std::filesystem::path& path, std::vector<std::string>&
         auto project = readProject(root, newWarnings);
         project.sourceFiles = std::move(sourceFiles);
         warnings.insert(warnings.end(), newWarnings.begin(), newWarnings.end());
+        if (revisions != nullptr)
+            *revisions = std::move(loadedRevisions);
         return project;
     }
     catch (const Json::exception& error)
@@ -520,7 +528,7 @@ std::string serializeProjectSnapshot(const Project& project)
     }
 }
 
-void saveProject(const std::filesystem::path& path, const Project& project)
+void saveProject(const std::filesystem::path& path, const Project& project, std::vector<FileRevision>* revisions)
 {
     try
     {
@@ -532,6 +540,7 @@ void saveProject(const std::filesystem::path& path, const Project& project)
         auto stored = root;
         stored["version"] = 3;
         std::set<std::filesystem::path> usedPaths;
+        auto writtenRevisions = std::vector<FileRevision> {};
         for (std::size_t i = 0; i < sourceCount; ++i)
         {
             const auto id = static_cast<SourceId>(i);
@@ -557,10 +566,16 @@ void saveProject(const std::filesystem::path& path, const Project& project)
                 const auto sourcePath = path.parent_path() / utf8Path((*it)["sourceFile"].get<std::string>());
                 if (!sourcePath.parent_path().empty())
                     std::filesystem::create_directories(sourcePath.parent_path());
-                writeAtomically(sourcePath, root["passes"][name]["source"].get<std::string>());
+                const auto contents = root["passes"][name]["source"].get<std::string>();
+                writeAtomically(sourcePath, contents);
+                writtenRevisions.push_back({sourcePath.lexically_normal(), contents});
             }
         }
-        writeAtomically(path, stored.dump(2) + "\n");
+        const auto manifest = stored.dump(2) + "\n";
+        writeAtomically(path, manifest);
+        writtenRevisions.insert(writtenRevisions.begin(), {path, manifest});
+        if (revisions != nullptr)
+            *revisions = std::move(writtenRevisions);
     }
     catch (const Json::exception& error)
     {

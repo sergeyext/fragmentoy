@@ -13,6 +13,38 @@
 
 namespace fs = std::filesystem;
 
+TEST(ProjectOperationsTest, SourceRevisionPreservesUnrelatedEditsAndSavedBaseline)
+{
+    const auto dir = fs::temp_directory_path() / "fragmentoy-source-revision-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    auto session = Ftoy::App::ProjectSession(FRAGMENTOY_RESOURCES);
+    session.getProject().common = "saved common";
+    session.save(dir / "project.json");
+    const auto generation = session.getFileRevisionGeneration();
+    ASSERT_EQ(session.getFileRevisions().size(), 3u);
+    EXPECT_EQ(session.getFileRevisions()[1].contents, session.getProject().image.source);
+    session.getProject().metadata.title = "local title";
+    session.getProject().common = "local common";
+    EXPECT_FALSE(session.hasSourceConflict(Ftoy::Project::SourceId::Image, "external image"));
+    EXPECT_TRUE(session.hasSourceConflict(Ftoy::Project::SourceId::Common, "external common"));
+    EXPECT_FALSE(session.hasSourceConflict(Ftoy::Project::SourceId::Common, "local common"));
+    session.acceptSourceRevision(Ftoy::Project::SourceId::Image, "external image");
+    EXPECT_EQ(session.getProject().image.source, "external image");
+    EXPECT_EQ(session.getSavedProject().image.source, "external image");
+    EXPECT_EQ(session.getProject().common, "local common");
+    EXPECT_EQ(session.getProject().metadata.title, "local title");
+    EXPECT_TRUE(session.isDirty());
+    EXPECT_EQ(session.getFileRevisionGeneration(), generation);
+    session.getProject().common.reset();
+    EXPECT_TRUE(session.hasSourceConflict(Ftoy::Project::SourceId::Common, "external common"));
+    session.acceptSourceRevision(Ftoy::Project::SourceId::Common, "external common");
+    EXPECT_EQ(session.getProject().common, "external common");
+    session.getProject().getSourceFile(Ftoy::Project::SourceId::Image) = "different.glsl";
+    EXPECT_TRUE(session.hasSourceConflict(Ftoy::Project::SourceId::Image, "external image"));
+    fs::remove_all(dir);
+}
+
 TEST(ProjectOperationsTest, UntitledTemplateFirstSaveAndNewAfterOpen)
 {
     const auto dir = fs::temp_directory_path() / "fragmentoy-template-first-save-test";

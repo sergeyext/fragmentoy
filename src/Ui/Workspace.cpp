@@ -139,6 +139,9 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
             if (ImGui::MenuItem("Save As..."))
                 save(true);
             ImGui::Separator();
+            if (ImGui::MenuItem("Load external changes", nullptr, frame.loadExternalChanges))
+                frame.setLoadExternalChanges(!frame.loadExternalChanges);
+            ImGui::Separator();
             if (ImGui::MenuItem("Exit"))
                 pendingAction = ProjectAction::Close;
             ImGui::EndMenu();
@@ -201,6 +204,51 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
+    }
+    if (frame.actions.showExternalChanges)
+    {
+        ImGui::OpenPopup("External project changes");
+        frame.actions.showExternalChanges = false;
+    }
+    if (ImGui::BeginPopupModal("External project changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        if (!frame.actions.externalChangeActive)
+        {
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        else
+        {
+            ImGui::TextUnformatted("Load changes from the following files?");
+            for (const auto& file : frame.actions.externalChangeFiles)
+                ImGui::TextUnformatted(file.c_str());
+            if (frame.actions.externalChangeConflict)
+                ImGui::TextWrapped("Loading these changes will discard conflicting unsaved changes.");
+            if (ImGui::Button("No"))
+            {
+                frame.actions.externalChangeDecision = ExternalChangeDecision::No;
+                frame.actions.externalChangeActive = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Yes"))
+            {
+                frame.actions.externalChangeDecision = ExternalChangeDecision::Yes;
+                frame.actions.externalChangeActive = false;
+                ImGui::CloseCurrentPopup();
+            }
+            if (frame.actions.externalChangeAllowAlways)
+            {
+                ImGui::SameLine();
+                if (ImGui::Button("Always load"))
+                {
+                    frame.actions.externalChangeDecision = ExternalChangeDecision::AlwaysLoad;
+                    frame.actions.externalChangeActive = false;
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::EndPopup();
+        }
     }
     if (showError)
     {

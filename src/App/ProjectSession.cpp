@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cassert>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -130,6 +131,57 @@ const Project::Project& ProjectSession::getProject() const
     return project;
 }
 
+const Project::Project& ProjectSession::getSavedProject() const
+{
+    return savedProject;
+}
+
+const std::vector<Project::FileRevision>& ProjectSession::getFileRevisions() const
+{
+    return fileRevisions;
+}
+
+std::uint64_t ProjectSession::getFileRevisionGeneration() const
+{
+    return fileRevisionGeneration;
+}
+
+bool ProjectSession::hasSourceConflict(const Project::SourceId id, const std::string& contents) const
+{
+    const auto* saved = savedProject.getSource(id);
+    const auto* current = project.getSource(id);
+    if (saved == nullptr || current == nullptr || project.getSourceFile(id) != savedProject.getSourceFile(id))
+        return true;
+    return *current != *saved && *current != contents;
+}
+
+void ProjectSession::acceptSourceRevision(const Project::SourceId id, const std::string& contents)
+{
+    const auto* saved = savedProject.getSource(id);
+    if (saved == nullptr)
+        throw std::invalid_argument("Cannot reload a source absent from the saved project");
+    if (project.getSource(id) == nullptr)
+    {
+        if (id == Project::SourceId::Common)
+            project.common = savedProject.common;
+        else if (id == Project::SourceId::CubeA)
+            project.cubeA = savedProject.cubeA;
+        else if (id == Project::SourceId::VolumeA)
+            project.volumeA = savedProject.volumeA;
+        else if (id == Project::SourceId::Sound)
+            project.sound = savedProject.sound;
+        else if (const auto index = Project::bufferIndex(id); index >= 0)
+            project.buffers[index] = savedProject.buffers[index];
+    }
+    auto* current = project.getSource(id);
+    auto* baseline = savedProject.getSource(id);
+    assert(current != nullptr);
+    assert(baseline != nullptr);
+    *current = contents;
+    *baseline = contents;
+    project.getSourceFile(id) = savedProject.getSourceFile(id);
+}
+
 const std::filesystem::path& ProjectSession::getPath() const
 {
     return path;
@@ -163,10 +215,11 @@ void ProjectSession::setAssetDimensions(const std::size_t index, std::optional<s
 static std::pair<Project::Project, std::vector<Assets::ChannelAsset>> loadCandidate(
     const std::filesystem::path& filePath,
     const std::filesystem::path& assetBase,
-    const std::span<const Assets::ChannelAsset> catalog)
+    const std::span<const Assets::ChannelAsset> catalog,
+    std::vector<Project::FileRevision>* revisions = nullptr)
 {
     auto warnings = std::vector<std::string> {};
-    auto candidate = Project::loadProject(filePath, warnings);
+    auto candidate = Project::loadProject(filePath, warnings, revisions);
     for (const auto& warning : warnings)
         std::cerr << warning << '\n';
 
@@ -216,6 +269,8 @@ void ProjectSession::replaceImported(Project::Project imported)
 {
     project = std::move(imported);
     path.clear();
+    fileRevisions.clear();
+    ++fileRevisionGeneration;
     importedUnsaved = true;
     assets.resize(catalogSize);
 }
@@ -230,6 +285,8 @@ void ProjectSession::create()
         project = std::move(candidate);
         savedProject = std::move(candidateSaved);
         path.clear();
+        fileRevisions.clear();
+        ++fileRevisionGeneration;
         importedUnsaved = false;
         assets = std::move(candidateAssets);
     }
@@ -242,13 +299,16 @@ void ProjectSession::create()
 
 void ProjectSession::open(const std::filesystem::path& filePath)
 {
-    auto [candidate, candidateAssets] = loadCandidate(filePath, filePath, getCatalog());
+    auto revisions = std::vector<Project::FileRevision> {};
+    auto [candidate, candidateAssets] = loadCandidate(filePath, filePath, getCatalog(), &revisions);
 
     auto candidateSaved = candidate;
     auto candidatePath = filePath;
     project = std::move(candidate);
     savedProject = std::move(candidateSaved);
     path = std::move(candidatePath);
+    fileRevisions = std::move(revisions);
+    ++fileRevisionGeneration;
     importedUnsaved = false;
     assets = std::move(candidateAssets);
 }
@@ -267,10 +327,13 @@ void ProjectSession::save(const std::filesystem::path& filePath)
     }
     auto candidateSaved = candidate;
     auto candidatePath = sameProject ? path : filePath;
-    Project::saveProject(candidatePath, candidate);
+    auto revisions = std::vector<Project::FileRevision> {};
+    Project::saveProject(candidatePath, candidate, &revisions);
     project = std::move(candidate);
     path = std::move(candidatePath);
     savedProject = std::move(candidateSaved);
+    fileRevisions = std::move(revisions);
+    ++fileRevisionGeneration;
     importedUnsaved = false;
 }
 

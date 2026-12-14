@@ -9,6 +9,7 @@ namespace Ftoy::App
 struct ApplicationSettings
 {
     bool appImageEnabled = false;
+    bool loadExternalChanges = false;
 };
 
 // Empty environment values are treated as unavailable. Relative XDG paths are ignored.

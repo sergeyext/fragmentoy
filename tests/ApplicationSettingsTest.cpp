@@ -35,17 +35,36 @@ TEST_F(ApplicationSettingsTest, DefaultsAndRoundTrip)
     Ftoy::App::ApplicationSettingsStorage storage(path);
     EXPECT_TRUE(storage.getError().empty());
     EXPECT_FALSE(storage.getSettings().appImageEnabled);
+    EXPECT_FALSE(storage.getSettings().loadExternalChanges);
     storage.save({ true });
     EXPECT_TRUE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
     storage.save({ false });
     EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().appImageEnabled);
 }
 
+TEST_F(ApplicationSettingsTest, ExternalChangesSettingIsBackwardCompatibleAndPersistsIndependently)
+{
+    const auto path = directory / "settings.json";
+    { std::ofstream file(path); file << R"({"version":1,"mcp":{"appImageEnabled":true}})"; }
+    Ftoy::App::ApplicationSettingsStorage storage(path);
+    ASSERT_TRUE(storage.getError().empty());
+    EXPECT_TRUE(storage.getSettings().appImageEnabled);
+    EXPECT_FALSE(storage.getSettings().loadExternalChanges);
+    storage.save({ true, true });
+    Ftoy::App::ApplicationSettingsStorage reopened(path);
+    ASSERT_TRUE(reopened.getError().empty());
+    EXPECT_TRUE(reopened.getSettings().appImageEnabled);
+    EXPECT_TRUE(reopened.getSettings().loadExternalChanges);
+    reopened.save({ true, false });
+    EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().loadExternalChanges);
+}
+
 TEST_F(ApplicationSettingsTest, InvalidSettingsArePreservedAndCannotBeOverwritten)
 {
     const auto path = directory / "settings.json";
     for (const auto* contents : {"{", R"({"version":2,"mcp":{"appImageEnabled":true}})",
-             R"({"version":1,"mcp":{"appImageEnabled":"true"}})"})
+             R"({"version":1,"mcp":{"appImageEnabled":"true"}})",
+             R"({"version":1,"mcp":{"appImageEnabled":true},"loadExternalChanges":"true"})"})
     {
         { std::ofstream file(path); file << contents; }
         Ftoy::App::ApplicationSettingsStorage storage(path);
