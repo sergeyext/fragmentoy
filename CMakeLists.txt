@@ -119,6 +119,8 @@ endblock()
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/angle EXCLUDE_FROM_ALL)
 
+find_package(Git REQUIRED)
+
 # Keep these pins in sync with glslang's known_good.json.
 # SPIRV-Tools consumes headers directly from our separate shallow submodule.
 block()
@@ -144,13 +146,15 @@ block()
     set(ENABLE_SPIRV ON CACHE BOOL "" FORCE)
     # Optimization will be an explicit, separate stage using SPIRV-Tools.
     set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
-    add_subdirectory(third_party/glslang EXCLUDE_FROM_ALL SYSTEM)
+    include(cmake/PatchGlslang.cmake)
+    set(glslang_staged_source "${CMAKE_CURRENT_BINARY_DIR}/patched-glslang")
+    fragmentoy_patch_glslang("${CMAKE_CURRENT_SOURCE_DIR}/third_party/glslang" "${glslang_staged_source}")
+    add_subdirectory("${glslang_staged_source}" third_party/glslang EXCLUDE_FROM_ALL SYSTEM)
 endblock()
 add_subdirectory(third_party/miniaudio EXCLUDE_FROM_ALL SYSTEM)
 # Upstream's common options carry the platform link dependencies, but the
 # miniaudio library itself does not link them in version 0.11.26.
 target_link_libraries(miniaudio PRIVATE miniaudio_common_options)
-find_package(Git REQUIRED)
 add_subdirectory(third_party/cxxmcp EXCLUDE_FROM_ALL SYSTEM)
 # Both copies report JSON 3.12 but have incompatible internal layouts. Use the
 # project's pinned headers everywhere in the executable, including the SDK.

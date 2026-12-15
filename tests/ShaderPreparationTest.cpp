@@ -148,6 +148,40 @@ TEST(ShaderPreparation, RetainsValidRawAndOptimizedModulesAndDisassemblies)
     EXPECT_NE(fragment.rawSpirv, fragment.spirv);
 }
 
+TEST(ShaderPreparation, SpirvSharesDynamicallyIndexedConstantArrays)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = R"(
+const int table[8] = int[8](11, 23, 37, 41, 53, 67, 79, 83);
+int readTable(int index) { return table[index & 7]; }
+void mainImage(out vec4 c, in vec2 p)
+{
+    c = vec4(float(readTable(int(p.x))), float(table[int(p.y) & 7]), 0.0, 1.0);
+}
+)";
+    const auto result = prepareShader(value);
+    ASSERT_TRUE(result.error.empty()) << result.error;
+    spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
+    ASSERT_TRUE(tools.Validate(result.rawSpirv));
+    ASSERT_TRUE(tools.Validate(result.spirv));
+
+    for (const auto* assembly : { &result.rawDisassembly, &result.optimizedDisassembly })
+    {
+        const std::string variable = "%constant_indexable = OpVariable ";
+        const auto declaration = assembly->find(variable);
+        ASSERT_NE(declaration, std::string::npos) << *assembly;
+        const auto line = assembly->substr(declaration, assembly->find('\n', declaration) - declaration);
+        EXPECT_NE(line.find(" Private "), std::string::npos) << line;
+        EXPECT_EQ(assembly->find("OpStore %constant_indexable "), std::string::npos);
+        EXPECT_EQ(assembly->find("OpStore %indexable"), std::string::npos);
+        EXPECT_EQ(assembly->find("%constant_indexable_0 = OpVariable "), std::string::npos);
+        const auto first = assembly->find(" %constant_indexable ", declaration + line.size());
+        ASSERT_NE(first, std::string::npos);
+        EXPECT_NE(assembly->find(" %constant_indexable ", first + 1), std::string::npos);
+    }
+}
+
 TEST(ShaderPreparation, SpirvOptimizationPreservesSharedFunctionsAndLoops)
 {
     auto value = input();
