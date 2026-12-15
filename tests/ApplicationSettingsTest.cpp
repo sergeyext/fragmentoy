@@ -278,6 +278,17 @@ TEST_F(ApplicationSettingsTest, AlwaysSaveIntermediatesDefaultsAndPersists)
     EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().alwaysSaveIntermediates);
 }
 
+TEST_F(ApplicationSettingsTest, AlwaysSaveIntermediatesWriteFailureDoesNotChangeStoredSettings)
+{
+    const auto blocker = directory / "file";
+    Ftoy::App::ApplicationSettingsStorage storage(blocker / "settings.json");
+    { std::ofstream file(blocker); file << "x"; }
+    auto settings = storage.getSettings();
+    settings.alwaysSaveIntermediates = true;
+    EXPECT_THROW(storage.save(settings), std::exception);
+    EXPECT_FALSE(storage.getSettings().alwaysSaveIntermediates);
+}
+
 TEST_F(ApplicationSettingsTest, InvalidSpirvOptionsCannotBeOverwritten)
 {
     const auto path = directory / "settings.json";

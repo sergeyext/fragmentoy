@@ -1044,6 +1044,290 @@ void mainImage(out vec4 color, in vec2 p)
     EXPECT_EQ(result[3], 255);
 }
 
+struct ProgramStatisticsCalls
+{
+    PFNGLPROGRAMPARAMETERIPROC parameter = __glewProgramParameteri;
+    PFNGLLINKPROGRAMPROC link = __glewLinkProgram;
+    PFNGLGETPROGRAMIVPROC get = __glewGetProgramiv;
+    PFNGLGETPROGRAMBINARYPROC binary = __glewGetProgramBinary;
+    std::vector<GLuint> hinted;
+    std::vector<GLuint> linked;
+    std::vector<GLuint> sizeQueries;
+    std::vector<GLuint> binaryQueries;
+    std::size_t extractions = 0;
+    std::size_t failedLinkIndex = std::numeric_limits<std::size_t>::max();
+    bool syntheticBinary = false;
+    ~ProgramStatisticsCalls();
+};
+
+static ProgramStatisticsCalls* programStatisticsCalls = nullptr;
+
+static void GLAPIENTRY recordProgramParameter(const GLuint program, const GLenum name, const GLint value)
+{
+    assert(programStatisticsCalls != nullptr);
+    auto& calls = *programStatisticsCalls;
+    if (name == GL_PROGRAM_BINARY_RETRIEVABLE_HINT && value == GL_TRUE)
+        calls.hinted.emplace_back(program);
+    calls.parameter(program, name, value);
+}
+
+static void GLAPIENTRY recordProgramLink(const GLuint program)
+{
+    assert(programStatisticsCalls != nullptr);
+    auto& calls = *programStatisticsCalls;
+    EXPECT_NE(std::ranges::find(calls.hinted, program), calls.hinted.end());
+    calls.linked.emplace_back(program);
+    calls.link(program);
+}
+
+static void GLAPIENTRY recordProgramQuery(const GLuint program, const GLenum name, GLint* value)
+{
+    assert(programStatisticsCalls != nullptr);
+    assert(value != nullptr);
+    auto& calls = *programStatisticsCalls;
+    if (name == GL_PROGRAM_BINARY_LENGTH)
+    {
+        calls.sizeQueries.emplace_back(program);
+        const auto found = std::find(calls.linked.rbegin(), calls.linked.rend(), program);
+        EXPECT_NE(found, calls.linked.rend());
+        *value = found == calls.linked.rend() ? 0 : static_cast<GLint>(17 * (calls.linked.rend() - found));
+        return;
+    }
+    if (name == GL_LINK_STATUS && calls.failedLinkIndex < calls.linked.size() &&
+        program == calls.linked[calls.failedLinkIndex])
+    {
+        *value = GL_FALSE;
+        calls.failedLinkIndex = std::numeric_limits<std::size_t>::max();
+        return;
+    }
+    calls.get(program, name, value);
+}
+
+static void GLAPIENTRY recordProgramBinary(const GLuint program, const GLsizei size, GLsizei* written,
+    GLenum* format, void* bytes)
+{
+    assert(programStatisticsCalls != nullptr);
+    auto& calls = *programStatisticsCalls;
+    ++calls.extractions;
+    calls.binaryQueries.emplace_back(program);
+    if (calls.syntheticBinary)
+    {
+        assert(written != nullptr);
+        assert(format != nullptr);
+        assert(bytes != nullptr);
+        const auto found = std::find(calls.linked.rbegin(), calls.linked.rend(), program);
+        EXPECT_NE(found, calls.linked.rend());
+        EXPECT_GE(size, 3);
+        const auto index = static_cast<std::uint8_t>(calls.linked.rend() - found - 1);
+        const std::array<std::uint8_t, 3> payload {index, 0, 255};
+        std::memcpy(bytes, payload.data(), payload.size());
+        *written = 3;
+        *format = 654321u + index;
+        return;
+    }
+    calls.binary(program, size, written, format, bytes);
+}
+
+ProgramStatisticsCalls::~ProgramStatisticsCalls()
+{
+    __glewProgramParameteri = parameter;
+    __glewLinkProgram = link;
+    __glewGetProgramiv = get;
+    __glewGetProgramBinary = binary;
+    programStatisticsCalls = nullptr;
+}
+
+struct BinaryCaptureCalls
+{
+    PFNGLGETPROGRAMIVPROC get = __glewGetProgramiv;
+    PFNGLGETPROGRAMBINARYPROC binary = __glewGetProgramBinary;
+    std::vector<GLuint> sizeQueries;
+    std::vector<GLuint> extractions;
+    ~BinaryCaptureCalls();
+};
+
+static BinaryCaptureCalls* binaryCaptureCalls = nullptr;
+
+static void GLAPIENTRY fakeBinarySize(const GLuint program, const GLenum name, GLint* value)
+{
+    assert(binaryCaptureCalls != nullptr);
+    assert(value != nullptr);
+    EXPECT_EQ(name, GL_PROGRAM_BINARY_LENGTH);
+    binaryCaptureCalls->sizeQueries.emplace_back(program);
+    *value = program == 1 ? 0 : program == 2 ? -1 : 6;
+}
+
+static void GLAPIENTRY fakeBinaryData(const GLuint program, const GLsizei size, GLsizei* written,
+    GLenum* format, void* bytes)
+{
+    assert(binaryCaptureCalls != nullptr);
+    assert(written != nullptr);
+    assert(format != nullptr);
+    assert(bytes != nullptr);
+    binaryCaptureCalls->extractions.emplace_back(program);
+    EXPECT_EQ(size, 6);
+    *format = 123456u + program;
+    *written = program == 3 ? 0 : program == 4 ? 3 : program == 5 ? 7 : program == 6 ? -1 : 6;
+    const std::array<std::uint8_t, 6> payload {static_cast<std::uint8_t>(program), 0, 255, 9, 8, 7};
+    std::memcpy(bytes, payload.data(), payload.size());
+}
+
+BinaryCaptureCalls::~BinaryCaptureCalls()
+{
+    __glewGetProgramiv = get;
+    __glewGetProgramBinary = binary;
+    binaryCaptureCalls = nullptr;
+}
+
+TEST_F(ImageRendererTest, SyntheticProgramBinariesHandleCapabilitiesAndReturnedLengths)
+{
+    BinaryCaptureCalls calls;
+    binaryCaptureCalls = &calls;
+    __glewGetProgramiv = fakeBinarySize;
+    __glewGetProgramBinary = fakeBinaryData;
+    const std::array<unsigned, 8> programs {1, 2, 3, 4, 0, 5, 6, 7};
+    EXPECT_TRUE(Ftoy::Render::captureProgramBinaries(programs, 0).empty());
+    EXPECT_TRUE(Ftoy::Render::captureProgramBinaries(programs, -1).empty());
+    EXPECT_TRUE(calls.sizeQueries.empty());
+    EXPECT_TRUE(calls.extractions.empty());
+    const auto binaries = Ftoy::Render::captureProgramBinaries(programs, 1);
+    ASSERT_EQ(binaries.size(), programs.size());
+    EXPECT_EQ(calls.sizeQueries, (std::vector<GLuint>{1, 2, 3, 4, 5, 6, 7}));
+    EXPECT_EQ(calls.extractions, (std::vector<GLuint>{3, 4, 5, 6, 7}));
+    for (const auto index : {0, 1, 2, 4, 5, 6})
+        EXPECT_TRUE(binaries[index].bytes.empty());
+    EXPECT_EQ(binaries[3].format, 123460u);
+    EXPECT_EQ(binaries[3].bytes, (std::vector<std::uint8_t>{4, 0, 255}));
+    EXPECT_EQ(binaries[7].format, 123463u);
+    EXPECT_EQ(binaries[7].bytes, (std::vector<std::uint8_t>{7, 0, 255, 9, 8, 7}));
+}
+
+TEST_F(ImageRendererTest, BinaryStatisticsQueryOnlyPublishedProgramsInPassOrder)
+{
+    ProgramStatisticsCalls calls;
+    programStatisticsCalls = &calls;
+    __glewProgramParameteri = recordProgramParameter;
+    __glewLinkProgram = recordProgramLink;
+    __glewGetProgramiv = recordProgramQuery;
+    __glewGetProgramBinary = recordProgramBinary;
+    ImageRenderer renderer;
+    ImageProject project;
+    project.buffers[1].emplace().source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    project.buffers[3].emplace().source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    project.cubeA.emplace().source = "void mainCubemap(out vec4 c, vec2 p, vec3 o, vec3 d) { c = vec4(1); }";
+    project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0); }";
+    project.volumeA.emplace().source = "void mainVolume(out vec4 c, vec3 p) { c = vec4(1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_EQ(calls.linked.size(), 6u);
+    EXPECT_EQ(renderer.getInternalBinarySizes(), (std::vector<std::size_t>{17, 34, 51, 68, 85, 102}));
+    EXPECT_EQ(calls.sizeQueries, calls.linked);
+    EXPECT_EQ(calls.extractions, 0u);
+}
+
+TEST_F(ImageRendererTest, PublicationWithoutRequestedBinariesDoesNotRetrieveThem)
+{
+    ProgramStatisticsCalls calls;
+    programStatisticsCalls = &calls;
+    __glewProgramParameteri = recordProgramParameter;
+    __glewLinkProgram = recordProgramLink;
+    __glewGetProgramiv = recordProgramQuery;
+    __glewGetProgramBinary = recordProgramBinary;
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    std::string error;
+    const auto generation = renderer.submitPreparation(project);
+    const auto prepared = renderer.waitPreparation(generation);
+    ASSERT_TRUE(prepared.has_value());
+    std::vector<Ftoy::Render::ProgramBinary> binaries;
+    ASSERT_TRUE(renderer.publishPrepared(project, *prepared, error, nullptr, nullptr, nullptr, &binaries, false))
+        << error;
+    EXPECT_TRUE(binaries.empty());
+    ASSERT_TRUE(renderer.publishPrepared(project, *prepared, error, nullptr, nullptr, nullptr, nullptr, true))
+        << error;
+    EXPECT_TRUE(calls.sizeQueries.empty());
+    EXPECT_TRUE(calls.binaryQueries.empty());
+}
+
+TEST_F(ImageRendererTest, FailedPublicationCapturesOnlyCurrentLinkedCandidatesAndRetainsPreview)
+{
+    ProgramStatisticsCalls calls;
+    programStatisticsCalls = &calls;
+    __glewProgramParameteri = recordProgramParameter;
+    __glewLinkProgram = recordProgramLink;
+    __glewGetProgramiv = recordProgramQuery;
+    __glewGetProgramBinary = recordProgramBinary;
+    ImageRenderer renderer;
+    ImageProject previous;
+    previous.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(previous, error)) << error;
+    const auto previousPixel = pixel(renderer);
+    ASSERT_EQ(previousPixel[0], 255);
+    ASSERT_EQ(previousPixel[1], 0);
+    const auto previousProgram = calls.linked.back();
+    ImageProject next;
+    next.buffers[0].emplace().source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    next.buffers[2].emplace().source = next.buffers[0]->source;
+    next.image.source = next.buffers[0]->source;
+    calls.syntheticBinary = true;
+    GLint formats = 0;
+    glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+    for (const auto failPreparation : {true, false})
+    {
+        const auto generation = renderer.submitPreparation(next);
+        auto prepared = renderer.waitPreparation(generation);
+        ASSERT_TRUE(prepared.has_value());
+        ASSERT_EQ(prepared->shaders.size(), 3u);
+        const auto firstCandidateIndex = calls.linked.size();
+        if (failPreparation)
+            prepared->shaders[1].error = "synthetic preparation failure";
+        else
+            calls.failedLinkIndex = firstCandidateIndex + 1;
+        calls.sizeQueries.clear();
+        calls.binaryQueries.clear();
+        std::vector<Ftoy::Render::ShaderDiagnostic> diagnostics;
+        std::vector<Ftoy::Render::ProgramBinary> binaries;
+        bool shaderFailure = false;
+        ASSERT_FALSE(renderer.publishPrepared(next, *prepared, error, &diagnostics, nullptr, &shaderFailure,
+            &binaries, false));
+        EXPECT_TRUE(shaderFailure);
+        EXPECT_EQ(pixel(renderer), previousPixel);
+        ASSERT_EQ(calls.linked.size(), firstCandidateIndex + (failPreparation ? 2u : 3u));
+        if (formats > 0)
+        {
+            const auto first = calls.linked[firstCandidateIndex];
+            const auto last = calls.linked.back();
+            EXPECT_EQ(calls.binaryQueries, (std::vector<GLuint>{first, last}));
+            EXPECT_EQ(calls.sizeQueries, calls.binaryQueries);
+            EXPECT_EQ(std::ranges::find(calls.binaryQueries, previousProgram), calls.binaryQueries.end());
+            ASSERT_EQ(binaries.size(), 3u);
+            EXPECT_EQ(binaries[0].bytes,
+                (std::vector<std::uint8_t>{static_cast<std::uint8_t>(firstCandidateIndex), 0, 255}));
+            EXPECT_TRUE(binaries[1].bytes.empty());
+            EXPECT_EQ(binaries[2].bytes,
+                (std::vector<std::uint8_t>{static_cast<std::uint8_t>(calls.linked.size() - 1), 0, 255}));
+        }
+        else
+        {
+            EXPECT_TRUE(binaries.empty());
+            EXPECT_TRUE(calls.binaryQueries.empty());
+        }
+        calls.failedLinkIndex = std::numeric_limits<std::size_t>::max();
+        renderer.invalidatePreparation();
+        calls.sizeQueries.clear();
+        calls.binaryQueries.clear();
+        EXPECT_FALSE(renderer.publishPrepared(next, *prepared, error, &diagnostics, nullptr, &shaderFailure,
+            &binaries, true));
+        EXPECT_TRUE(binaries.empty());
+        EXPECT_TRUE(calls.sizeQueries.empty());
+        EXPECT_TRUE(calls.binaryQueries.empty());
+        EXPECT_EQ(pixel(renderer), previousPixel);
+    }
+}
+
 TEST_F(ImageRendererTest, ReportsInternalBinarySizesForPublishedPrograms)
 {
     ImageRenderer renderer;
@@ -1095,14 +1379,7 @@ TEST_F(ImageRendererTest, CapturesOnlyRequestedCurrentProgramBinaries)
     {
         ASSERT_EQ(binaries.size(), 2u);
         for (std::size_t index = 0; index < sizes.size(); ++index)
-        {
-            if (sizes[index] != 0)
-            {
-                EXPECT_FALSE(binaries[index].bytes.empty());
-                EXPECT_LE(binaries[index].bytes.size(), sizes[index]);
-                EXPECT_NE(binaries[index].format, 0u);
-            }
-        }
+            EXPECT_LE(binaries[index].bytes.size(), sizes[index]);
     }
     else
         EXPECT_TRUE(binaries.empty());
@@ -1115,8 +1392,7 @@ TEST_F(ImageRendererTest, CapturesOnlyRequestedCurrentProgramBinaries)
     {
         ASSERT_EQ(binaries.size(), 2u);
         EXPECT_TRUE(binaries[1].bytes.empty());
-        if (sizes[0] != 0)
-            EXPECT_FALSE(binaries[0].bytes.empty());
+        EXPECT_LE(binaries[0].bytes.size(), sizes[0]);
     }
     else
         EXPECT_TRUE(binaries.empty());

@@ -145,3 +145,24 @@ TEST(CompilationProgressTest, ReportsInternalBinaryWithoutSpirvAndHandlesUnavail
         "\n\nImage\n  Internal binary: unavailable"
         "\n\nTotal\n  Internal binary: unavailable");
 }
+
+TEST(CompilationProgressTest, MixedModulesAndShortSizeVectorReportPartialTotals)
+{
+    Ftoy::Render::ImageProject project;
+    project.buffers[1].emplace();
+    project.cubeA.emplace();
+    Ftoy::Render::ShaderPreparationResult prepared;
+    prepared.shaders.resize(3);
+    prepared.vertex.rawSpirv = {0x07230203u, 0x10000u, 0, 10, 0, 0x10000u};
+    prepared.shaders[0].rawSpirv = prepared.vertex.rawSpirv;
+    prepared.shaders[1].rawSpirv = {0x07230203u, 0x10000u, 0, 10, 0, 0};
+    prepared.shaders[2].spirv = {0x07230203u, 0x10000u, 0, 10, 0, 0x10000u};
+    const std::array<std::size_t, 2> sizes {17, 29};
+    EXPECT_EQ(Ftoy::App::formatCompilationStatistics(1, 2, project, prepared, sizes),
+        "Processed in 1.00 sec, compiled in 2.00 sec"
+        "\n\nBufferB\n  glslang SPIR-V: 1 instructions, 24 bytes\n  Internal binary: 17 bytes"
+        "\n\nImage\n  glslang SPIR-V: unknown instructions, 24 bytes\n  Internal binary: 29 bytes"
+        "\n\nCubeA\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nTotal\n  glslang SPIR-V: unknown instructions, 48 bytes"
+        "\n  Optimized SPIR-V: 1 instructions, 24 bytes\n  Internal binary: 46 bytes (partial)");
+}

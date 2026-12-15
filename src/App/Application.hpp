@@ -27,6 +27,8 @@ struct AutomatedFrame
     bool waitForVideo = false;
     bool waitForShader = false;
     std::optional<bool> setSpirv;
+    std::optional<bool> setAlwaysSaveIntermediates;
+    std::function<void(bool)> observeProjectDirty;
     bool manualCompile = false;
     bool cancelPendingCompile = false;
     std::function<void(bool)> manualCompileResult;

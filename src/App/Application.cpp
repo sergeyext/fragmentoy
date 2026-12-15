@@ -55,6 +55,14 @@ public:
     {
     }
 
+    void setAlwaysSaveIntermediates(ApplicationSettingsStorage& storage, const bool enabled)
+    {
+        auto settings = storage.getSettings();
+        settings.alwaysSaveIntermediates = enabled;
+        storage.save(settings);
+        alwaysSaveIntermediates = enabled;
+    }
+
     std::optional<bool> beginFrame()
     {
         if (deterministic)
@@ -476,6 +484,12 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
         const auto now = i * configuration.delta;
         if (action != nullptr)
         {
+            if (action->setAlwaysSaveIntermediates)
+            {
+                if (!settings)
+                    throw std::invalid_argument("Automated preference change requires settings");
+                lifecycle.setAlwaysSaveIntermediates(*settings, *action->setAlwaysSaveIntermediates);
+            }
             if (action->edit)
                 action->edit(session);
             if (action->reload)
@@ -579,6 +593,8 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
             throw std::runtime_error("Sound playback failed: " + diagnostic);
         if (action != nullptr && action->observeCompilationState)
             action->observeCompilationState(lifecycle.getCompilationState());
+        if (action != nullptr && action->observeProjectDirty)
+            action->observeProjectDirty(session.isDirty());
         if (configuration.frameImages != nullptr)
         {
             auto image = Render::CapturedImage {};
@@ -802,16 +818,13 @@ void runApplication(
     {
         try
         {
-            auto settings = settingsStorage.getSettings();
-            settings.alwaysSaveIntermediates = enabled;
-            settingsStorage.save(settings);
+            lifecycle.setAlwaysSaveIntermediates(settingsStorage, enabled);
         }
         catch (const std::exception& error)
         {
             reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
             return;
         }
-        lifecycle.alwaysSaveIntermediates = enabled;
     };
     bool lastSaveFailed = false;
     const auto save = [&](const bool saveAs)

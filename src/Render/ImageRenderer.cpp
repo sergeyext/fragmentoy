@@ -707,6 +707,17 @@ static ProgramBinary retrieveProgramBinary(const unsigned program)
     return binary;
 }
 
+std::vector<ProgramBinary> captureProgramBinaries(const std::span<const unsigned> programs, const int formats)
+{
+    if (formats <= 0)
+        return {};
+    auto binaries = std::vector<ProgramBinary>(programs.size());
+    for (auto index = std::size_t { 0 }; index < programs.size(); ++index)
+        if (programs[index] != 0)
+            binaries[index] = retrieveProgramBinary(programs[index]);
+    return binaries;
+}
+
 bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPreparationResult& prepared,
     std::string& error, std::vector<ShaderDiagnostic>* diagnostics, double* driverDuration, bool* shaderFailure,
     std::vector<ProgramBinary>* binaries, const bool saveSuccessfulBinaries)
@@ -787,14 +798,9 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPre
             return;
         GLint formats = 0;
         glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
-        if (formats <= 0)
-            return;
         try
         {
-            binaries->resize(prepared.shaders.size());
-            for (std::size_t index = 0; index < shaderIndex; ++index)
-                if (linkedPrograms[index] != 0)
-                    (*binaries)[index] = retrieveProgramBinary(linkedPrograms[index]);
+            *binaries = captureProgramBinaries(std::span(linkedPrograms).first(prepared.shaders.size()), formats);
         }
         catch (const std::bad_alloc&)
         {

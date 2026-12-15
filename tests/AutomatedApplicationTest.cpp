@@ -987,6 +987,11 @@ TEST(AutomatedApplicationTest, NewMcpCompileSupersedesPreviousRequest)
     Ftoy::Mcp::DispatchResult first, second;
     auto run = configuration();
     run.projectPath = directory / "project.json";
+    run.settingsPath = directory / "settings.json";
+    Ftoy::App::ApplicationSettingsStorage storage(*run.settingsPath);
+    auto settings = storage.getSettings();
+    settings.alwaysSaveIntermediates = true;
+    storage.save(settings);
     run.frames = 4;
     run.asynchronousShaders = true;
     run.prepareShader = [&](const auto& input)
@@ -1032,8 +1037,16 @@ TEST(AutomatedApplicationTest, NewMcpCompileSupersedesPreviousRequest)
     EXPECT_EQ(first.error, "Compilation superseded");
     EXPECT_TRUE(secondDone);
     EXPECT_TRUE(second.success);
+    EXPECT_TRUE(second.value.empty());
     EXPECT_EQ(frames[2].pixels[0], 255);
     EXPECT_EQ(frames[3].pixels[2], 255);
+    auto dumpCount = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(directory / "output"))
+    {
+        EXPECT_TRUE(entry.path().filename().string().starts_with("success-"));
+        ++dumpCount;
+    }
+    EXPECT_EQ(dumpCount, 2);
     std::filesystem::remove_all(directory);
 }
 
@@ -1423,6 +1436,182 @@ TEST(AutomatedApplicationTest, AlwaysSaveIntermediatesWritesSuccessfulCompiles)
     static_cast<void>(Ftoy::App::runAutomated(run));
     EXPECT_FALSE(std::filesystem::exists(directory / "output"));
     std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, ShaderFailureDumpPolicyIsIndependentOfPreferenceAndExecutionMode)
+{
+    const auto root = std::filesystem::temp_directory_path() / ("fragmentoy-automated-dump-policy-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    for (const auto asynchronous : {false, true})
+    {
+        for (const auto alwaysSave : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message() << "async=" << asynchronous << ", alwaysSave=" << alwaysSave);
+            const auto directory = root / (std::to_string(asynchronous) + std::to_string(alwaysSave));
+            std::filesystem::create_directories(directory);
+            Ftoy::Project::Project project;
+            project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+            Ftoy::Project::saveProject(directory / "project.json", project);
+            const auto settingsPath = directory / "settings.json";
+            Ftoy::App::ApplicationSettingsStorage storage(settingsPath);
+            auto settings = storage.getSettings();
+            settings.alwaysSaveIntermediates = alwaysSave;
+            storage.save(settings);
+            auto run = configuration();
+            run.projectPath = directory / "project.json";
+            run.settingsPath = settingsPath;
+            run.asynchronousShaders = asynchronous;
+            run.frames = asynchronous ? 3 : 2;
+            run.frameActions.resize(static_cast<std::size_t>(run.frames));
+            run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+            {
+                session.getProject().image.source = "invalid shader";
+            };
+            if (asynchronous)
+            {
+                run.frameActions[1].requestCompile = true;
+                run.frameActions[2].waitForShader = true;
+                run.frameActions[2].expectCompileFailure = true;
+            }
+            else
+            {
+                run.frameActions[1].compile = true;
+                run.frameActions[1].expectCompileFailure = true;
+            }
+            static_cast<void>(Ftoy::App::runAutomated(run));
+            auto successes = 0;
+            auto failures = 0;
+            for (const auto& entry : std::filesystem::directory_iterator(directory / "output"))
+            {
+                const auto name = entry.path().filename().string();
+                successes += name.starts_with("success-") ? 1 : 0;
+                failures += name.starts_with("failure-") ? 1 : 0;
+                EXPECT_TRUE(std::filesystem::is_regular_file(entry.path() / "diagnostics.txt"));
+            }
+            EXPECT_EQ(successes, alwaysSave ? 1 : 0);
+            EXPECT_EQ(failures, 1);
+        }
+    }
+    std::filesystem::remove_all(root);
+}
+
+TEST(AutomatedApplicationTest, ChangingDumpPreferenceDoesNotRecompileOrDirtyProject)
+{
+    const auto directory = std::filesystem::temp_directory_path() / ("fragmentoy-automated-dump-toggle-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.settingsPath = directory / "settings.json";
+    run.frames = 3;
+    run.frameActions.resize(3);
+    run.frameActions[1].setAlwaysSaveIntermediates = true;
+    run.frameActions[2].setAlwaysSaveIntermediates = false;
+    std::atomic<int> preparations {0};
+    run.prepareShader = [&](const auto& input)
+    {
+        ++preparations;
+        return Ftoy::Render::prepareShader(input);
+    };
+    auto dirtyStates = std::vector<bool> {};
+    for (auto& action : run.frameActions)
+        action.observeProjectDirty = [&](const bool dirty) { dirtyStates.emplace_back(dirty); };
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    EXPECT_EQ(preparations.load(), 1);
+    EXPECT_EQ(dirtyStates, (std::vector<bool>{false, false, false}));
+    EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(*run.settingsPath).getSettings().alwaysSaveIntermediates);
+    EXPECT_FALSE(std::filesystem::exists(directory / "output"));
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, NonShaderPreparationFailureDoesNotWriteFailureDump)
+{
+    const auto root = std::filesystem::temp_directory_path() / ("fragmentoy-automated-nonshader-dump-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    for (const auto asynchronous : {false, true})
+    {
+        SCOPED_TRACE(asynchronous);
+        const auto directory = root / std::to_string(asynchronous);
+        std::filesystem::create_directories(directory);
+        Ftoy::Project::Project project;
+        project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+        Ftoy::Project::saveProject(directory / "project.json", project);
+        auto run = configuration();
+        run.projectPath = directory / "project.json";
+        run.asynchronousShaders = asynchronous;
+        run.frames = 2;
+        run.frameActions.resize(2);
+        run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+        {
+            auto& channel = session.getProject().image.channels[0];
+            channel.source = Ftoy::Project::ChannelSource::Texture2D;
+            channel.assetPath = "missing-image.png";
+        };
+        run.frameActions[1].compile = true;
+        run.frameActions[1].expectCompileFailure = true;
+        static_cast<void>(Ftoy::App::runAutomated(run));
+        EXPECT_FALSE(std::filesystem::exists(directory / "output"));
+    }
+    std::filesystem::remove_all(root);
+}
+
+TEST(AutomatedApplicationTest, UnsavedProjectCompilesDoNotWriteDumps)
+{
+    const auto root = std::filesystem::temp_directory_path() / ("fragmentoy-automated-unsaved-dump-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(root);
+    for (auto scenario = 0; scenario < 4; ++scenario)
+    {
+        const auto alwaysSave = (scenario & 1) != 0;
+        const auto asynchronous = (scenario & 2) != 0;
+        SCOPED_TRACE(scenario);
+        const auto directory = root / std::to_string(scenario);
+        std::filesystem::create_directories(directory);
+        Ftoy::Project::Project project;
+        project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+        Ftoy::Project::saveProject(directory / "project.json", project);
+        const auto settingsPath = directory / "settings.json";
+        Ftoy::App::ApplicationSettingsStorage storage(settingsPath);
+        auto settings = storage.getSettings();
+        settings.alwaysSaveIntermediates = alwaysSave;
+        storage.save(settings);
+        auto run = configuration();
+        run.projectPath = directory / "project.json";
+        run.settingsPath = settingsPath;
+        run.asynchronousShaders = asynchronous;
+        run.frames = asynchronous ? 4 : 3;
+        run.frameActions.resize(static_cast<std::size_t>(run.frames));
+        run.frameActions[1].edit = [project](Ftoy::App::ProjectSession& session)
+        {
+            session.replaceImported(project);
+        };
+        run.frameActions[1].compile = true;
+        run.frameActions[2].edit = [](Ftoy::App::ProjectSession& session)
+        {
+            session.getProject().image.source = "invalid shader";
+        };
+        run.frameActions[2].waitForShader = asynchronous;
+        run.frameActions[2].compile = true;
+        run.frameActions[asynchronous ? 3 : 2].waitForShader = asynchronous;
+        run.frameActions[asynchronous ? 3 : 2].expectCompileFailure = true;
+        static_cast<void>(Ftoy::App::runAutomated(run));
+        if (alwaysSave)
+        {
+            ASSERT_TRUE(std::filesystem::is_directory(directory / "output"));
+            EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory / "output"),
+                std::filesystem::directory_iterator()), 1);
+        }
+        else
+            EXPECT_FALSE(std::filesystem::exists(directory / "output"));
+    }
+    std::filesystem::remove_all(root);
 }
 
 TEST(AutomatedApplicationTest, DriverCompilationFailureWritesPreparedSource)
