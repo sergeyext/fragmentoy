@@ -126,6 +126,7 @@ TEST(ShaderPreparation, RetainsValidRawAndOptimizedModulesAndDisassemblies)
 {
     auto value = input();
     value.spirv = true;
+    value.spirvOptimization = SpirvOptimization::Performance;
     const auto fragment = prepareShader(value);
     const auto vertex = prepareVertexSpirv(value.limits);
     spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
