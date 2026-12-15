@@ -78,7 +78,9 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+    config = tempfile.TemporaryDirectory(prefix="fragmentoy-mcp-config-")
     env = dict(os.environ, FRAGMENTOY_MCP_TOKEN=token)
+    env["LOCALAPPDATA" if os.name == "nt" else "XDG_CONFIG_HOME"] = config.name
     process = subprocess.Popen([binary, "--mcp", "--mcp-port", str(port)], env=env)
     headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json",
                "Accept": "application/json, text/event-stream"}
@@ -756,6 +758,8 @@ void mainImage(out vec4 c,in vec2 p) {
             process.kill()
             process.wait()
             raise RuntimeError("Fragmentoy did not terminate")
+        finally:
+            config.cleanup()
 
 
 if __name__ == "__main__":

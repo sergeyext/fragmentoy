@@ -96,6 +96,8 @@ public:
                 videos.prune(*renderer);
                 shaderDiagnostics.clear();
                 diagnostic = error.what();
+                processedDuration = 0.0;
+                driverDuration = 0.0;
                 compilationState = CompilationState::Failed;
                 completeMcp(false);
                 return false;
@@ -252,6 +254,8 @@ public:
         return true;
     }
 
+    double processedDuration = 0.0;
+    double driverDuration = 0.0;
     bool compilePending = true;
 
     bool waitUntilVideoReady()
@@ -270,8 +274,9 @@ private:
             renderProject.reset();
             return std::nullopt;
         }
+        processedDuration = prepared->duration;
         const auto result = renderer->publishPrepared(*renderProject, std::move(*prepared), diagnostic,
-            &shaderDiagnostics);
+            &shaderDiagnostics, &driverDuration);
         requestedProject.reset();
         renderProject.reset();
         finishCompile(result);
@@ -572,7 +577,6 @@ void runApplication(
     Ui::WorkspaceActions actions;
     std::string diagnostic;
     std::vector<Render::ShaderDiagnostic> shaderDiagnostics;
-    double compileDuration = 0.0;
     bool compileCurrent = false;
     std::string projectError;
     FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics);
@@ -786,7 +790,8 @@ void runApplication(
         .catalogSize = session.getCatalog().size(),
         .diagnostic = diagnostic,
         .shaderDiagnostics = shaderDiagnostics,
-        .compileDuration = compileDuration,
+        .processedDuration = lifecycle.processedDuration,
+        .driverDuration = lifecycle.driverDuration,
         .compileCurrent = compileCurrent,
         .projectError = projectError,
         .actions = actions,
@@ -1154,10 +1159,8 @@ void runApplication(
             return result;
         });
         {
-            const auto started = desktop.getTime();
             if (const auto result = lifecycle.beginFrame())
             {
-                compileDuration = desktop.getTime() - started;
                 compileCurrent = !compilePending;
                 if (std::exchange(shortcutCompilePending, false))
                 {
@@ -1204,7 +1207,8 @@ void runApplication(
         frame.mcpStatus = mcpStatus == McpRuntime::Status::Disabled ? Ui::McpStatus::Disabled :
             mcpStatus == McpRuntime::Status::Failed ? Ui::McpStatus::Failed :
             mcpStatus == McpRuntime::Status::Stopping ? Ui::McpStatus::Stopping : Ui::McpStatus::Enabled;
-        frame.compileDuration = compileDuration;
+        frame.processedDuration = lifecycle.processedDuration;
+        frame.driverDuration = lifecycle.driverDuration;
         frame.compileFlashSuccess = compileFlashSuccess;
         workspace.drawFrame(frame);
         desktop.setProjectTitle(session.getPath(), session.isDirty());

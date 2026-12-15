@@ -72,7 +72,8 @@ struct WorkspaceFrame
     std::size_t catalogSize;
     std::string& diagnostic;
     std::vector<Render::ShaderDiagnostic>& shaderDiagnostics;
-    double compileDuration;
+    double processedDuration;
+    double driverDuration;
     bool& compileCurrent;
     const std::string& projectError;
     WorkspaceActions& actions;

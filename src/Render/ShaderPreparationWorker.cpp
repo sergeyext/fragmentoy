@@ -75,6 +75,7 @@ void ShaderPreparationWorker::run(const std::stop_token stop)
 
         ShaderPreparationResult result;
         result.generation = request.generation;
+        const auto started = std::chrono::steady_clock::now();
         try
         {
             if (!request.inputs.empty() && request.inputs.front().spirv)
@@ -96,6 +97,7 @@ void ShaderPreparationWorker::run(const std::stop_token stop)
         {
             result.error = "Unknown shader preparation error";
         }
+        result.duration = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         lock.lock();
         if (request.generation == latest && !stop.stop_requested())
             completed = std::move(result);

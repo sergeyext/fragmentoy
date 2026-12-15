@@ -2770,8 +2770,27 @@ TEST_F(ImageRendererTest, PendingPreparationKeepsPublishedProgramAndRejectsOldGe
     ASSERT_TRUE(renderer.publishPrepared(project, std::move(*prepared), error)) << error;
     Ftoy::Render::ShaderPreparationResult outdated;
     outdated.generation = old;
-    EXPECT_FALSE(renderer.publishPrepared(project, std::move(outdated), error));
+    auto duration = 42.0;
+    EXPECT_FALSE(renderer.publishPrepared(project, std::move(outdated), error, nullptr, &duration));
+    EXPECT_DOUBLE_EQ(duration, 42.0);
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 0, 255, 255}));
+}
+
+TEST_F(ImageRendererTest, PreparationFailureHasNoDriverTime)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    const auto generation = renderer.submitPreparation(project);
+    auto prepared = renderer.waitPreparation(generation, std::chrono::seconds(5));
+    ASSERT_TRUE(prepared.has_value());
+    ASSERT_EQ(prepared->shaders.size(), 1u);
+    prepared->shaders[0].error = "preparation failed";
+    auto duration = 42.0;
+    std::string error;
+    EXPECT_FALSE(renderer.publishPrepared(project, std::move(*prepared), error, nullptr, &duration));
+    EXPECT_NE(error.find("preparation failed"), std::string::npos);
+    EXPECT_DOUBLE_EQ(duration, 0.0);
 }
 
 TEST_F(ImageRendererTest, CapturesShaderLimitsFromCurrentContext)

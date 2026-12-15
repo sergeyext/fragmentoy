@@ -31,3 +31,11 @@ TEST(CompilationProgressTest, PulseIsSmoothBoundedAndPeriodic)
         EXPECT_LE(alpha, 0.7f);
     }
 }
+
+TEST(CompilationProgressTest, FormatsBothDurations)
+{
+    EXPECT_EQ(Ftoy::Ui::formatCompilationDurations(4.56, 1.23),
+        "Processed in 4.56 sec, compiled in 1.23 sec");
+    EXPECT_EQ(Ftoy::Ui::formatCompilationDurations(0.0, 0.0),
+        "Processed in 0.00 sec, compiled in 0.00 sec");
+}

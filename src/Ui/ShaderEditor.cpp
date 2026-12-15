@@ -1,7 +1,8 @@
 #include <algorithm>
 #include <cassert>
-#include <cstddef>
 #include <cmath>
+#include <cstddef>
+#include <cstdio>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -504,10 +505,10 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     else if (!frame.compileCurrent)
         ImGui::TextUnformatted("Edited");
     else if (diagnostic.empty())
-        ImGui::Text("Compiled in %.2f sec", frame.compileDuration);
+        ImGui::TextUnformatted(formatCompilationDurations(frame.processedDuration, frame.driverDuration).c_str());
     else
     {
-        ImGui::Text("Compiled in %.2f sec", frame.compileDuration);
+        ImGui::TextUnformatted(formatCompilationDurations(frame.processedDuration, frame.driverDuration).c_str());
         ImGui::SameLine();
         const auto label = frame.shaderDiagnostics.empty()
             ? std::string("Compilation failed")
@@ -516,8 +517,17 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         if (ImGui::Button(label.c_str()))
             ImGui::OpenPopup("Diagnostics");
     }
-    ImGui::SameLine();
-    ImGui::Text("%zu chars", editors[sourceIndex(selected)].GetText().size());
+    char count[64];
+    std::snprintf(count, sizeof(count), "%zu chars", editors[sourceIndex(selected)].GetText().size());
+    const auto width = ImGui::CalcTextSize(count).x;
+    const auto right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const auto target = right - width;
+    if (target >= ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine(0.0f, target - ImGui::GetItemRectMax().x);
+    else
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() +
+            ImGui::GetContentRegionAvail().x - width));
+    ImGui::TextUnformatted(count);
     const float diagnosticWidth = std::max(1.0f, std::min(720.0f, viewport->WorkSize.x - 2.0f * horizontalMargin));
     const float diagnosticHeight = std::max(1.0f, viewport->WorkSize.y * 0.65f);
     ImGui::SetNextWindowSizeConstraints({diagnosticWidth, 0.0f}, {diagnosticWidth, diagnosticHeight});

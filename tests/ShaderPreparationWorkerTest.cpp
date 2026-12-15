@@ -33,6 +33,8 @@ TEST(ShaderPreparationWorker, CopiesInputAndRunsOnOwnedThread)
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->shaders.size(), 1u);
     EXPECT_EQ(result->shaders[0].source, "original");
+    EXPECT_GE(result->duration, 0.0);
+    EXPECT_EQ(result->generation, generation);
     EXPECT_NE(workerThread, caller);
     EXPECT_FALSE(worker.poll().has_value());
 }
@@ -92,6 +94,7 @@ TEST(ShaderPreparationWorker, ReportsExceptionsAndCanStopWhenIdle)
     const auto result = worker.waitFor(generation, 5s);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->error, "failure");
+    EXPECT_GE(result->duration, 0.0);
 }
 
 TEST(ShaderPreparationWorker, PreservesPreparationFailure)

@@ -62,7 +62,7 @@ public:
     std::optional<ShaderPreparationResult> waitPreparation(
         std::uint64_t generation, std::chrono::milliseconds timeout);
     bool publishPrepared(const ImageProject& project, ShaderPreparationResult prepared, std::string& error,
-        std::vector<ShaderDiagnostic>* diagnostics = nullptr);
+        std::vector<ShaderDiagnostic>* diagnostics = nullptr, double* driverDuration = nullptr);
     bool render(int width, int height, const ImageFrame& frame, bool advance = true,
         const std::function<void()>& soundService = {});
     bool uploadVideoFrame(std::uint64_t id, std::span<const std::uint8_t> rgba, double pts, std::string& error);
@@ -111,7 +111,8 @@ private:
         unsigned vertexShader,
         Pass& result,
         std::string& error,
-        std::vector<ShaderDiagnostic>* diagnostics);
+        std::vector<ShaderDiagnostic>* diagnostics,
+        double& driverDuration);
 
     bool createBuffer(int width, int height, Buffer& buffer) const;
     bool createCube(Buffer& cube) const;

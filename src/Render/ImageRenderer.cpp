@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -628,8 +629,9 @@ std::optional<ShaderPreparationResult> ImageRenderer::waitPreparation(
 }
 
 bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparationResult prepared,
-    std::string& error, std::vector<ShaderDiagnostic>* diagnostics)
+    std::string& error, std::vector<ShaderDiagnostic>* diagnostics, double* driverDuration)
 {
+    auto elapsed = 0.0;
     error.clear();
     if (diagnostics != nullptr)
         diagnostics->clear();
@@ -638,6 +640,8 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
         error = "Shader preparation was superseded";
         return false;
     }
+    if (driverDuration != nullptr)
+        *driverDuration = 0.0;
     const auto validInputs = [&](const ImagePass& pass)
     {
         return std::ranges::all_of(pass.channels, [&](const ImageChannel& channel)
@@ -689,16 +693,24 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
     }
     auto shaderIndex = std::size_t { 0 };
     std::array<Pass, PassCount> candidates{};
+    const auto hasValidFragment = std::ranges::any_of(prepared.shaders,
+        [](const auto& fragment) { return fragment.error.empty(); });
+    const auto vertexStarted = std::chrono::steady_clock::now();
     struct VertexShader
     {
         unsigned id;
         ~VertexShader()
         {
-            glDeleteShader(id);
+            if (id != 0)
+                glDeleteShader(id);
         }
-    } vertex{spirvEnabled ? spirvShader(GL_VERTEX_SHADER, prepared.vertexSpirv, error) :
+    } vertex{!hasValidFragment ? 0u : spirvEnabled ? spirvShader(GL_VERTEX_SHADER, prepared.vertexSpirv, error) :
         shader(GL_VERTEX_SHADER, fullscreenVertexShader, error)};
-    if (!vertex.id)
+    if (hasValidFragment)
+        elapsed += std::chrono::duration<double>(std::chrono::steady_clock::now() - vertexStarted).count();
+    if (driverDuration != nullptr)
+        *driverDuration = elapsed;
+    if (hasValidFragment && !vertex.id)
     {
         error = "Vertex shader: " + error;
         return false;
@@ -719,8 +731,11 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
         auto passError = std::string{};
         std::vector<ShaderDiagnostic> passDiagnostics;
         auto* output = diagnostics != nullptr ? &passDiagnostics : nullptr;
-        if (!compilePass(*pass, prepared.shaders[shaderIndex++], name, vertex.id, candidates[i], passError, output))
+        if (!compilePass(*pass, prepared.shaders[shaderIndex++], name, vertex.id, candidates[i],
+            passError, output, elapsed))
         {
+            if (driverDuration != nullptr)
+                *driverDuration = elapsed;
             if (diagnostics != nullptr)
             {
                 // Common is compiled once per pass. Match occurrences against prior passes so
@@ -755,6 +770,8 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
                 return false;
         }
     }
+    if (driverDuration != nullptr)
+        *driverDuration = elapsed;
     if (failed)
         return false;
     std::map<std::uint64_t, std::shared_ptr<VideoTexture>> candidateVideos;
@@ -874,7 +891,8 @@ bool ImageRenderer::compilePass(
     unsigned vertexShader,
     Pass& result,
     std::string& error,
-    std::vector<ShaderDiagnostic>* diagnostics)
+    std::vector<ShaderDiagnostic>* diagnostics,
+    double& driverDuration)
 {
     const auto& channels = pass.channels;
     error.clear();
@@ -944,8 +962,10 @@ bool ImageRenderer::compilePass(
     }
     const auto& uniformNames = prepared.uniformNames;
     const auto& faceUniform = prepared.internalName;
+    const auto fragmentStarted = std::chrono::steady_clock::now();
     auto fs = prepared.spirv.empty() ? shader(GL_FRAGMENT_SHADER, prepared.source, error) :
         spirvShader(GL_FRAGMENT_SHADER, prepared.spirv, error);
+    driverDuration += std::chrono::duration<double>(std::chrono::steady_clock::now() - fragmentStarted).count();
     if (!fs)
     {
         error = name + " (driver, translated shader): " + error;
@@ -954,10 +974,12 @@ bool ImageRenderer::compilePass(
     unsigned candidate = glCreateProgram();
     glAttachShader(candidate, vertexShader);
     glAttachShader(candidate, fs);
+    const auto linkStarted = std::chrono::steady_clock::now();
     glLinkProgram(candidate);
-    glDeleteShader(fs);
     int ok = 0;
     glGetProgramiv(candidate, GL_LINK_STATUS, &ok);
+    driverDuration += std::chrono::duration<double>(std::chrono::steady_clock::now() - linkStarted).count();
+    glDeleteShader(fs);
     if (!ok)
     {
         int len = 0;

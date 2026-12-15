@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdio>
 #include <numbers>
 
 #include "CompilationProgress.hpp"
@@ -6,6 +7,13 @@
 
 namespace Ftoy::Ui
 {
+std::string formatCompilationDurations(const double processed, const double compiled)
+{
+    char text[128];
+    std::snprintf(text, sizeof(text), "Processed in %.2f sec, compiled in %.2f sec", processed, compiled);
+    return text;
+}
+
 float compilationPulseAlpha(const double elapsedSeconds)
 {
     if (!std::isfinite(elapsedSeconds))
