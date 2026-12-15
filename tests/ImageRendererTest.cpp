@@ -2984,6 +2984,41 @@ TEST_F(ImageRendererTest, SpirvPreservesFeedbackOrderingAfterFailedRecompile)
     EXPECT_NEAR(texturePixel(renderer.getTexture())[0], 8.0f / 32.0f, 1.0f / 255.0f);
 }
 
+TEST_F(ImageRendererTest, SpirvOptimizationSelectionInvalidatesOnlyActiveSpirvRequests)
+{
+    using Ftoy::Render::SpirvOptimization;
+    auto captured = SpirvOptimization::Conservative;
+    ImageRenderer renderer([&](const auto& input)
+    {
+        captured = input.spirvOptimization;
+        return Ftoy::Render::prepareShader(input);
+    });
+    EXPECT_EQ(renderer.getSpirvOptimization(), SpirvOptimization::Conservative);
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    const auto glsl = renderer.submitPreparation(project);
+    EXPECT_TRUE(renderer.setSpirvOptimization(SpirvOptimization::Performance));
+    EXPECT_FALSE(renderer.setSpirvOptimization(SpirvOptimization::Performance));
+    ASSERT_TRUE(renderer.waitPreparation(glsl, std::chrono::seconds(5)).has_value());
+
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    const auto old = renderer.submitPreparation(project);
+    EXPECT_TRUE(renderer.setSpirvOptimization(SpirvOptimization::Size));
+    EXPECT_FALSE(renderer.waitPreparation(old, std::chrono::seconds(5)).has_value());
+    const auto current = renderer.submitPreparation(project);
+    EXPECT_FALSE(renderer.setSpirvOptimization(SpirvOptimization::Size));
+    const auto result = renderer.waitPreparation(current, std::chrono::seconds(5));
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(result->error.empty()) << result->error;
+    ASSERT_EQ(result->shaders.size(), 1u);
+    ASSERT_TRUE(result->shaders.front().error.empty()) << result->shaders.front().error;
+    EXPECT_EQ(captured, SpirvOptimization::Size);
+    std::string error;
+    EXPECT_TRUE(renderer.publishPrepared(project, *result, error)) << error;
+}
+
 TEST(SpirvCapabilityTest, RequiresAdvertisedFormatAndUsableCoreOrArbFunctions)
 {
     EXPECT_TRUE(ImageRenderer::isSpirvCapabilityUsable(true, false, true, true, false, true));

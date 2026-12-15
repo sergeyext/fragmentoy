@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Render/ShaderDiagnostic.hpp"
+#include "Render/SpirvOptimization.hpp"
 
 
 namespace Ftoy::Render
@@ -39,6 +40,7 @@ struct ShaderPreparationInput
     ShaderSource passSource = ShaderSource::Image;
     ShaderLimits limits;
     bool spirv = false;
+    SpirvOptimization spirvOptimization = SpirvOptimization::Conservative;
 };
 
 struct OfflineUniform
@@ -75,5 +77,6 @@ struct SpirvToolOverrides
 
 PreparedShader prepareShader(const ShaderPreparationInput& input);
 PreparedShader prepareShaderWithTools(const ShaderPreparationInput& input, const SpirvToolOverrides& overrides);
-PreparedShader prepareVertexSpirv(const ShaderLimits& limits);
+PreparedShader prepareVertexSpirv(const ShaderLimits& limits,
+    SpirvOptimization optimization = SpirvOptimization::Conservative);
 }

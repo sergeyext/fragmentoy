@@ -20,6 +20,7 @@
 #include "Project/Project.hpp"
 #include "Render/ImageInputs.hpp"
 #include "Render/ShaderDiagnostic.hpp"
+#include "Render/SpirvOptimization.hpp"
 #include "Ui/ChannelDrag.hpp"
 #include "Ui/ExternalChangeDecision.h"
 
@@ -86,6 +87,7 @@ struct WorkspaceFrame
     const bool& loadExternalChanges;
     bool spirvSupported;
     bool spirvEnabled;
+    Render::SpirvOptimization spirvOptimization = Render::SpirvOptimization::Conservative;
     const bool& paused;
     bool muted;
     const Render::ImageFrame& playbackFrame;
@@ -102,6 +104,7 @@ struct WorkspaceFrame
     std::function<void(bool)> setAppImageEnabled;
     std::function<void(bool)> setLoadExternalChanges;
     std::function<void(bool)> setSpirvEnabled;
+    std::function<void(Render::SpirvOptimization)> setSpirvOptimization;
     std::function<unsigned(App::PreviewInput)> renderPreview;
     std::function<unsigned(const Project::ProjectChannel&)> channelPreview;
     std::function<unsigned(std::size_t)> catalogPreview;

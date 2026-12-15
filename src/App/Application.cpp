@@ -696,6 +696,15 @@ void runApplication(
         compilePending = true;
         compileCurrent = false;
     };
+    const auto setSpirvOptimization = [&](const Render::SpirvOptimization optimization)
+    {
+        if (!renderer->setSpirvOptimization(optimization) || !renderer->getSpirvEnabled())
+            return;
+        lifecycle.invalidatePreparation();
+        shortcutCompilePending = false;
+        compilePending = true;
+        compileCurrent = false;
+    };
     bool lastSaveFailed = false;
     const auto save = [&](const bool saveAs)
     {
@@ -823,6 +832,7 @@ void runApplication(
         .loadExternalChanges = settingsStorage.getSettings().loadExternalChanges,
         .spirvSupported = spirvSupported,
         .spirvEnabled = renderer->getSpirvEnabled(),
+        .spirvOptimization = renderer->getSpirvOptimization(),
         .paused = playback.getPaused(),
         .muted = lifecycle.getMuted(),
         .playbackFrame = playback.getFrame(),
@@ -839,6 +849,7 @@ void runApplication(
         .setAppImageEnabled = setAppImageEnabled,
         .setLoadExternalChanges = setLoadExternalChanges,
         .setSpirvEnabled = setSpirvEnabled,
+        .setSpirvOptimization = setSpirvOptimization,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },
@@ -1222,6 +1233,7 @@ void runApplication(
         frame.focused = desktop.focused();
         frame.muted = lifecycle.getMuted();
         frame.spirvEnabled = renderer->getSpirvEnabled();
+        frame.spirvOptimization = renderer->getSpirvOptimization();
         const auto mcpStatus = mcpRuntime.getStatus();
         frame.mcpStatus = mcpStatus == McpRuntime::Status::Disabled ? Ui::McpStatus::Disabled :
             mcpStatus == McpRuntime::Status::Failed ? Ui::McpStatus::Failed :

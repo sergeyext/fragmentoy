@@ -82,7 +82,7 @@ void ShaderPreparationWorker::run(const std::stop_token stop)
         {
             if (!request.inputs.empty() && request.inputs.front().spirv)
             {
-                result.vertex = prepareVertexSpirv(request.inputs.front().limits);
+                result.vertex = prepareVertexSpirv(request.inputs.front().limits, request.inputs.front().spirvOptimization);
                 if (!result.vertex.error.empty())
                     result.error = "Vertex shader (" + result.vertex.errorStage + "): " + result.vertex.error;
             }

@@ -224,6 +224,32 @@ void mainImage(out vec4 c, in vec2 p)
     EXPECT_LT(result.spirv.size(), result.rawSpirv.size());
 }
 
+TEST(ShaderPreparation, SpirvOptimizationProfilesSelectDifferentPipelines)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = R"(
+float twice(float x) { return x * 2.0; }
+void mainImage(out vec4 c, in vec2 p) { c = vec4(twice(p.x), twice(p.y), iTime, 1.0); }
+)";
+    spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
+    EXPECT_EQ(value.spirvOptimization, SpirvOptimization::Conservative);
+    for (const auto profile : { SpirvOptimization::Conservative, SpirvOptimization::Performance,
+                                SpirvOptimization::Size })
+    {
+        value.spirvOptimization = profile;
+        const auto fragment = prepareShader(value);
+        const auto vertex = prepareVertexSpirv(value.limits, profile);
+        ASSERT_TRUE(fragment.error.empty()) << fragment.error;
+        ASSERT_TRUE(vertex.error.empty()) << vertex.error;
+        EXPECT_TRUE(tools.Validate(fragment.spirv));
+        EXPECT_TRUE(tools.Validate(vertex.spirv));
+        EXPECT_NE(fragment.rawDisassembly.find("OpFunctionCall "), std::string::npos);
+        EXPECT_EQ(fragment.optimizedDisassembly.find("OpFunctionCall ") != std::string::npos,
+            profile == SpirvOptimization::Conservative);
+    }
+}
+
 TEST(ShaderPreparation, ToolFailuresRetainEarlierArtifactsAndDiagnostics)
 {
     auto value = input();

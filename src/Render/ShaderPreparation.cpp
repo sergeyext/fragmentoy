@@ -142,7 +142,7 @@ static bool translateFragmentShader(const std::string& source, std::string& tran
 
 static void generateSpirv(
     const std::string& source, const EShLanguage stage, PreparedShader& result, const ShaderLimits& limits,
-    const SpirvToolOverrides& overrides)
+    const SpirvOptimization optimization, const SpirvToolOverrides& overrides)
 {
     result.errorStage = "glslang";
     if (!glslang::InitializeProcess())
@@ -253,22 +253,33 @@ static void generateSpirv(
 
     spvtools::Optimizer optimizer(SPV_ENV_OPENGL_4_5);
     optimizer.SetMessageConsumer(consumer);
-    // Avoid code and constant-array duplication from exhaustive inlining,
-    // loop unrolling, scalar replacement and private-to-local promotion.
-    optimizer.RegisterPass(spvtools::CreateDeadBranchElimPass())
-        .RegisterPass(spvtools::CreateEliminateDeadFunctionsPass())
-        .RegisterPass(spvtools::CreateLocalSingleBlockLoadStoreElimPass())
-        .RegisterPass(spvtools::CreateLocalSingleStoreElimPass())
-        .RegisterPass(spvtools::CreateLocalMultiStoreElimPass())
-        .RegisterPass(spvtools::CreateSSARewritePass())
-        .RegisterPass(spvtools::CreateCCPPass())
-        .RegisterPass(spvtools::CreateSimplificationPass())
-        .RegisterPass(spvtools::CreateDeadBranchElimPass())
-        .RegisterPass(spvtools::CreateRedundancyEliminationPass())
-        .RegisterPass(spvtools::CreateAggressiveDCEPass(true))
-        .RegisterPass(spvtools::CreateBlockMergePass())
-        .RegisterPass(spvtools::CreateCFGCleanupPass())
-        .RegisterPass(spvtools::CreateEliminateDeadFunctionsPass());
+    switch (optimization)
+    {
+    case SpirvOptimization::Conservative:
+        // Avoid code and constant-array duplication from exhaustive inlining,
+        // loop unrolling, scalar replacement and private-to-local promotion.
+        optimizer.RegisterPass(spvtools::CreateDeadBranchElimPass())
+            .RegisterPass(spvtools::CreateEliminateDeadFunctionsPass())
+            .RegisterPass(spvtools::CreateLocalSingleBlockLoadStoreElimPass())
+            .RegisterPass(spvtools::CreateLocalSingleStoreElimPass())
+            .RegisterPass(spvtools::CreateLocalMultiStoreElimPass())
+            .RegisterPass(spvtools::CreateSSARewritePass())
+            .RegisterPass(spvtools::CreateCCPPass())
+            .RegisterPass(spvtools::CreateSimplificationPass())
+            .RegisterPass(spvtools::CreateDeadBranchElimPass())
+            .RegisterPass(spvtools::CreateRedundancyEliminationPass())
+            .RegisterPass(spvtools::CreateAggressiveDCEPass(true))
+            .RegisterPass(spvtools::CreateBlockMergePass())
+            .RegisterPass(spvtools::CreateCFGCleanupPass())
+            .RegisterPass(spvtools::CreateEliminateDeadFunctionsPass());
+        break;
+    case SpirvOptimization::Performance:
+        optimizer.RegisterPerformancePasses(true);
+        break;
+    case SpirvOptimization::Size:
+        optimizer.RegisterSizePasses(true);
+        break;
+    }
     spvtools::OptimizerOptions optimizerOptions;
     optimizerOptions.set_preserve_bindings(true);
     result.errorStage = "SPIR-V optimization";
@@ -307,11 +318,11 @@ static void generateSpirv(
     result.errorStage.clear();
 }
 
-PreparedShader prepareVertexSpirv(const ShaderLimits& limits)
+PreparedShader prepareVertexSpirv(const ShaderLimits& limits, const SpirvOptimization optimization)
 {
     PreparedShader result;
     result.source = fullscreenVertexShader;
-    generateSpirv(result.source, EShLangVertex, result, limits, {});
+    generateSpirv(result.source, EShLangVertex, result, limits, optimization, {});
     return result;
 }
 
@@ -381,7 +392,7 @@ PreparedShader prepareShaderWithTools(const ShaderPreparationInput& input, const
     result.source = assignUniformLocations(result.angleSource, result.uniformNames, faceUniform);
     if (input.spirv)
     {
-        generateSpirv(result.source, EShLangFragment, result, input.limits, overrides);
+        generateSpirv(result.source, EShLangFragment, result, input.limits, input.spirvOptimization, overrides);
     }
     return result;
 }

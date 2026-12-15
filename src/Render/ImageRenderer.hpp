@@ -54,6 +54,8 @@ public:
     [[nodiscard]] bool getSpirvSupported() const;
     [[nodiscard]] bool getSpirvEnabled() const;
     bool setSpirvEnabled(bool enabled);
+    [[nodiscard]] SpirvOptimization getSpirvOptimization() const;
+    bool setSpirvOptimization(SpirvOptimization optimization);
     [[nodiscard]] static bool isSpirvCapabilityUsable(
         bool core46, bool arb, bool shaderBinary, bool coreSpecialize, bool arbSpecialize, bool advertisedFormat);
     std::uint64_t submitPreparation(const ImageProject& project);
@@ -138,6 +140,7 @@ private:
     std::uint64_t shaderGeneration = 0;
     bool spirvSupported = false;
     bool spirvEnabled = false;
+    SpirvOptimization spirvOptimization = SpirvOptimization::Conservative;
     std::array<Pass, 8> passes{};
     struct VideoTexture;
     std::map<std::uint64_t, std::shared_ptr<VideoTexture>> videos;
