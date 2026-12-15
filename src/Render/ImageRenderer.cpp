@@ -684,9 +684,30 @@ std::optional<ShaderPreparationResult> ImageRenderer::waitPreparation(const std:
     return shaderWorker.wait(generation);
 }
 
-bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPreparationResult& prepared,
-    std::string& error, std::vector<ShaderDiagnostic>* diagnostics, double* driverDuration, bool* shaderFailure)
+static ProgramBinary retrieveProgramBinary(const unsigned program)
 {
+    GLint size = 0;
+    glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &size);
+    if (size <= 0)
+        return {};
+    ProgramBinary binary;
+    binary.bytes.resize(static_cast<std::size_t>(size));
+    GLsizei written = 0;
+    GLenum format = 0;
+    glGetProgramBinary(program, size, &written, &format, binary.bytes.data());
+    if (written <= 0 || written > size)
+        return {};
+    binary.bytes.resize(static_cast<std::size_t>(written));
+    binary.format = format;
+    return binary;
+}
+
+bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPreparationResult& prepared,
+    std::string& error, std::vector<ShaderDiagnostic>* diagnostics, double* driverDuration, bool* shaderFailure,
+    std::vector<ProgramBinary>* binaries, const bool saveSuccessfulBinaries)
+{
+    if (binaries != nullptr)
+        binaries->clear();
     auto elapsed = 0.0;
     if (shaderFailure != nullptr)
         *shaderFailure = false;
@@ -753,6 +774,29 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPre
     }
     auto shaderIndex = std::size_t { 0 };
     std::array<Pass, PassCount> candidates{};
+    // The IDs refer only to candidates from this request, in preparation order.
+    std::array<unsigned, PassCount> linkedPrograms{};
+    const auto captureBinaries = [&]
+    {
+        if (binaries == nullptr)
+            return;
+        GLint formats = 0;
+        glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+        if (formats <= 0)
+            return;
+        try
+        {
+            binaries->resize(prepared.shaders.size());
+            for (std::size_t index = 0; index < shaderIndex; ++index)
+                if (linkedPrograms[index] != 0)
+                    (*binaries)[index] = retrieveProgramBinary(linkedPrograms[index]);
+        }
+        catch (const std::bad_alloc&)
+        {
+            // Optional diagnostic artifacts must not prevent publication.
+            binaries->clear();
+        }
+    };
     const auto hasValidFragment = std::ranges::any_of(prepared.shaders,
         [](const auto& fragment) { return fragment.error.empty(); });
     const auto vertexStarted = std::chrono::steady_clock::now();
@@ -778,6 +822,7 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPre
         return false;
     }
     bool failed = false;
+    bool anyShaderFailure = false;
     for (int i = 0; i < PassCount; ++i)
     {
         const ImagePass* pass = i == SoundPassIndex ? (project.sound ? &*project.sound : nullptr) :
@@ -799,6 +844,7 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPre
         {
             if (driverDuration != nullptr)
                 *driverDuration = elapsed;
+            anyShaderFailure |= passShaderFailure;
             if (shaderFailure != nullptr && passShaderFailure)
                 *shaderFailure = true;
             if (diagnostics != nullptr)
@@ -832,13 +878,23 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPre
             error += passError;
             failed = true;
             if (diagnostics == nullptr)
+            {
+                if (anyShaderFailure)
+                    captureBinaries();
                 return false;
+            }
         }
+        else
+            linkedPrograms[shaderIndex - 1] = candidates[i].program;
     }
     if (driverDuration != nullptr)
         *driverDuration = elapsed;
     if (failed)
+    {
+        if (anyShaderFailure)
+            captureBinaries();
         return false;
+    }
     std::map<std::uint64_t, std::shared_ptr<VideoTexture>> candidateVideos;
     const auto stageVideos = [&](const ImagePass& pass)
     {
@@ -946,6 +1002,8 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPre
     cubeGeneration = project.cubeGeneration;
     volumeGeneration = project.volumeGeneration;
     imageDirty = true;
+    if (saveSuccessfulBinaries)
+        captureBinaries();
     return true;
 }
 

@@ -1068,6 +1068,61 @@ TEST_F(ImageRendererTest, ReportsInternalBinarySizesForPublishedPrograms)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+TEST_F(ImageRendererTest, CapturesOnlyRequestedCurrentProgramBinaries)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.buffers[2].emplace();
+    project.buffers[2]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(p, 0, 1); }";
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    std::string error;
+    std::vector<Ftoy::Render::ShaderDiagnostic> diagnostics;
+    std::vector<Ftoy::Render::ProgramBinary> binaries;
+    bool shaderFailure = false;
+    const auto generation = renderer.submitPreparation(project);
+    auto prepared = renderer.waitPreparation(generation);
+    ASSERT_TRUE(prepared.has_value());
+    ASSERT_TRUE(renderer.publishPrepared(project, *prepared, error, &diagnostics, nullptr, &shaderFailure,
+        &binaries, false)) << error;
+    EXPECT_TRUE(binaries.empty());
+    ASSERT_TRUE(renderer.publishPrepared(project, *prepared, error, &diagnostics, nullptr, &shaderFailure,
+        &binaries, true)) << error;
+    const auto sizes = renderer.getInternalBinarySizes();
+    ASSERT_EQ(sizes.size(), 2u);
+    GLint formats = 0;
+    glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+    if (formats > 0)
+    {
+        ASSERT_EQ(binaries.size(), 2u);
+        for (std::size_t index = 0; index < sizes.size(); ++index)
+        {
+            if (sizes[index] != 0)
+            {
+                EXPECT_FALSE(binaries[index].bytes.empty());
+                EXPECT_LE(binaries[index].bytes.size(), sizes[index]);
+                EXPECT_NE(binaries[index].format, 0u);
+            }
+        }
+    }
+    else
+        EXPECT_TRUE(binaries.empty());
+    ASSERT_EQ(prepared->shaders.size(), 2u);
+    prepared->shaders[1].error = "preparation failed for Image";
+    EXPECT_FALSE(renderer.publishPrepared(project, *prepared, error, &diagnostics, nullptr, &shaderFailure,
+        &binaries, false));
+    EXPECT_TRUE(shaderFailure);
+    if (formats > 0)
+    {
+        ASSERT_EQ(binaries.size(), 2u);
+        EXPECT_TRUE(binaries[1].bytes.empty());
+        if (sizes[0] != 0)
+            EXPECT_FALSE(binaries[0].bytes.empty());
+    }
+    else
+        EXPECT_TRUE(binaries.empty());
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
 TEST_F(ImageRendererTest, FailedCompileKeepsPreviousProgram)
 {
     ImageRenderer renderer;

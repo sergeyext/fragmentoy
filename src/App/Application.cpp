@@ -143,9 +143,10 @@ public:
             }
             processedDuration = prepared->duration;
             bool shaderFailure = false;
+            std::vector<Render::ProgramBinary> binaries;
             const auto result = renderer->publishPrepared(project, *prepared, diagnostic, &shaderDiagnostics,
-                &driverDuration, &shaderFailure);
-            const auto dumpNotice = saveCompilationIntermediates(path, project, *prepared, result, shaderFailure);
+                &driverDuration, &shaderFailure, path.empty() ? nullptr : &binaries, alwaysSaveIntermediates);
+            const auto dumpNotice = saveCompilationIntermediates(path, project, *prepared, result, shaderFailure, binaries);
             const auto internalSizes = result ? renderer->getInternalBinarySizes() : std::vector<std::size_t>{};
             finishCompile(result, formatCompilationStatistics(processedDuration, driverDuration, project, *prepared,
                 internalSizes) + dumpNotice);
@@ -300,9 +301,12 @@ private:
         processedDuration = prepared->duration;
         driverDuration = 0.0;
         bool shaderFailure = false;
+        std::vector<Render::ProgramBinary> binaries;
         const auto result = renderer->publishPrepared(*renderProject, *prepared, diagnostic,
-            &shaderDiagnostics, &driverDuration, &shaderFailure);
-        const auto dumpNotice = saveCompilationIntermediates(requestPath, *renderProject, *prepared, result, shaderFailure);
+            &shaderDiagnostics, &driverDuration, &shaderFailure, requestPath.empty() ? nullptr : &binaries,
+            alwaysSaveIntermediates);
+        const auto dumpNotice = saveCompilationIntermediates(requestPath, *renderProject, *prepared, result, shaderFailure,
+            binaries);
         const auto internalSizes = result ? renderer->getInternalBinarySizes() : std::vector<std::size_t>{};
         const auto statistics = formatCompilationStatistics(processedDuration, driverDuration, *renderProject, *prepared,
             internalSizes) + dumpNotice;
@@ -313,13 +317,14 @@ private:
     }
 
     std::string saveCompilationIntermediates(const std::filesystem::path& path, const Render::ImageProject& project,
-        const Render::ShaderPreparationResult& prepared, const bool success, const bool shaderFailure)
+        const Render::ShaderPreparationResult& prepared, const bool success, const bool shaderFailure,
+        const std::vector<Render::ProgramBinary>& binaries)
     {
         std::string notice;
         if (success && alwaysSaveIntermediates)
-            dumpShaderIntermediates(path, project, prepared, notice, true);
+            dumpShaderIntermediates(path, project, prepared, notice, true, binaries);
         else if (shaderFailure)
-            dumpShaderIntermediates(path, project, prepared, diagnostic, false);
+            dumpShaderIntermediates(path, project, prepared, diagnostic, false, binaries);
         return notice;
     }
 

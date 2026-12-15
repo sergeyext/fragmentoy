@@ -39,8 +39,11 @@ TEST(ShaderFailureDumpTest, WritesAvailableRepresentationsAndDoesNotOverwrite)
     prepared.shaders[2].source = "cube";
     prepared.shaders[3].source = "sound";
     prepared.shaders[4].source = "volume";
+    std::vector<Ftoy::Render::ProgramBinary> binaries(5);
+    binaries[1] = {0x8e21u, {0, 0xff, 0x41}};
+    binaries[4] = {42, {0x42, 0}};
     std::string diagnostic = "Buffer A: failed";
-    Ftoy::App::dumpShaderIntermediates(root / "project.json", project, prepared, diagnostic, false);
+    Ftoy::App::dumpShaderIntermediates(root / "project.json", project, prepared, diagnostic, false, binaries);
     ASSERT_TRUE(std::filesystem::is_directory(root / "output"));
     const auto first = std::filesystem::directory_iterator(root / "output")->path();
     EXPECT_EQ(readFile(first / "diagnostics.txt"), "Buffer A: failed");
@@ -52,6 +55,13 @@ TEST(ShaderFailureDumpTest, WritesAvailableRepresentationsAndDoesNotOverwrite)
     EXPECT_EQ(readFile(first / "Sound.glsl"), "sound");
     EXPECT_EQ(readFile(first / "VolumeA.glsl"), "volume");
     EXPECT_FALSE(std::filesystem::exists(first / "Image.raw.spv"));
+    EXPECT_FALSE(std::filesystem::exists(first / "Vertex.internal.bin"));
+    EXPECT_FALSE(std::filesystem::exists(first / "BufferA.internal.bin"));
+    EXPECT_FALSE(std::filesystem::exists(first / "BufferA.internal.format.txt"));
+    EXPECT_EQ(readFile(first / "Image.internal.bin"), std::string("\0\xff\x41", 3));
+    EXPECT_EQ(readFile(first / "Image.internal.format.txt"), "36385\n");
+    EXPECT_EQ(readFile(first / "VolumeA.internal.bin"), std::string("B\0", 2));
+    EXPECT_EQ(readFile(first / "VolumeA.internal.format.txt"), "42\n");
     const auto bytes = readFile(first / "BufferA.raw.spv");
     EXPECT_EQ(bytes, std::string(reinterpret_cast<const char*>(prepared.shaders[0].rawSpirv.data()),
         prepared.shaders[0].rawSpirv.size() * sizeof(std::uint32_t)));
@@ -61,7 +71,7 @@ TEST(ShaderFailureDumpTest, WritesAvailableRepresentationsAndDoesNotOverwrite)
         std::filesystem::directory_iterator()), 2);
     EXPECT_EQ(readFile(first / "diagnostics.txt"), "Buffer A: failed");
     std::string notice;
-    Ftoy::App::dumpShaderIntermediates(root / "project.json", project, prepared, notice, true);
+    Ftoy::App::dumpShaderIntermediates(root / "project.json", project, prepared, notice, true, binaries);
     EXPECT_NE(notice.find("Shader intermediates written to "), std::string::npos);
     std::size_t successes = 0;
     for (const auto& entry : std::filesystem::directory_iterator(root / "output"))
@@ -72,6 +82,8 @@ TEST(ShaderFailureDumpTest, WritesAvailableRepresentationsAndDoesNotOverwrite)
         EXPECT_EQ(readFile(entry.path() / "diagnostics.txt"), "Compilation succeeded");
         EXPECT_EQ(readFile(entry.path() / "BufferA.raw.spv"), bytes);
         EXPECT_EQ(readFile(entry.path() / "Vertex.glsl"), "vertex");
+        EXPECT_EQ(readFile(entry.path() / "Image.internal.bin"), std::string("\0\xff\x41", 3));
+        EXPECT_EQ(readFile(entry.path() / "Image.internal.format.txt"), "36385\n");
     }
     EXPECT_EQ(successes, 1u);
     std::filesystem::remove_all(root);

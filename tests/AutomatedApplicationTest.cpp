@@ -1372,6 +1372,7 @@ TEST(AutomatedApplicationTest, ShaderFailureWritesDumpOnlyAfterFailure)
     EXPECT_TRUE(std::filesystem::is_regular_file(failure / "diagnostics.txt"));
     EXPECT_TRUE(std::filesystem::is_regular_file(failure / "Vertex.glsl"));
     EXPECT_FALSE(std::filesystem::exists(failure / "Image.glsl"));
+    EXPECT_FALSE(std::filesystem::exists(failure / "Image.internal.bin"));
     std::filesystem::remove_all(directory);
 }
 
@@ -1404,6 +1405,15 @@ TEST(AutomatedApplicationTest, AlwaysSaveIntermediatesWritesSuccessfulCompiles)
         EXPECT_TRUE(std::filesystem::is_regular_file(entry.path() / "Vertex.glsl"));
         EXPECT_TRUE(std::filesystem::is_regular_file(entry.path() / "Image.angle.glsl"));
         EXPECT_TRUE(std::filesystem::is_regular_file(entry.path() / "Image.glsl"));
+        const auto binary = entry.path() / "Image.internal.bin";
+        const auto format = entry.path() / "Image.internal.format.txt";
+        EXPECT_EQ(std::filesystem::exists(binary), std::filesystem::exists(format));
+        if (std::filesystem::exists(binary))
+        {
+            EXPECT_GT(std::filesystem::file_size(binary), 0u);
+            EXPECT_GT(std::filesystem::file_size(format), 0u);
+        }
+        EXPECT_FALSE(std::filesystem::exists(entry.path() / "Vertex.internal.bin"));
         ++count;
     }
     EXPECT_EQ(count, 2u);
@@ -1447,6 +1457,7 @@ TEST(AutomatedApplicationTest, DriverCompilationFailureWritesPreparedSource)
     const std::string contents((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
     EXPECT_EQ(contents, "invalid driver shader");
     EXPECT_TRUE(std::filesystem::exists(failure / "Image.angle.glsl"));
+    EXPECT_FALSE(std::filesystem::exists(failure / "Image.internal.bin"));
     std::filesystem::remove_all(directory);
 }
 
@@ -1499,5 +1510,6 @@ TEST(AutomatedApplicationTest, ProgramLinkFailureWritesDump)
     EXPECT_TRUE(std::filesystem::exists(failure / "diagnostics.txt"));
     EXPECT_TRUE(std::filesystem::exists(failure / "Vertex.glsl"));
     EXPECT_TRUE(std::filesystem::exists(failure / "Image.glsl"));
+    EXPECT_FALSE(std::filesystem::exists(failure / "Image.internal.bin"));
     std::filesystem::remove_all(directory);
 }

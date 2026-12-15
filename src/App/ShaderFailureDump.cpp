@@ -42,7 +42,8 @@ static void writeShader(const std::filesystem::path& directory, const std::strin
 }
 
 void dumpShaderIntermediates(const std::filesystem::path& projectPath, const Render::ImageProject& project,
-    const Render::ShaderPreparationResult& prepared, std::string& report, const bool success)
+    const Render::ShaderPreparationResult& prepared, std::string& report, const bool success,
+    const std::span<const Render::ProgramBinary> binaries)
 {
     if (projectPath.empty())
         return;
@@ -60,9 +61,20 @@ void dumpShaderIntermediates(const std::filesystem::path& projectPath, const Ren
         }
         const auto contents = success && report.empty() ? std::string("Compilation succeeded") : report;
         writeFile(directory / "diagnostics.txt", contents.data(), contents.size());
+        std::size_t index = 0;
         forEachPreparedModule(project, prepared, [&](const std::string& name, const Render::PreparedShader& shader)
         {
             writeShader(directory, name, shader);
+            if (&shader == &prepared.vertex)
+                return;
+            const auto binaryIndex = index++;
+            if (binaryIndex >= binaries.size() || binaries[binaryIndex].bytes.empty())
+                return;
+            const auto& binary = binaries[binaryIndex];
+            writeFile(directory / (name + ".internal.bin"),
+                reinterpret_cast<const char*>(binary.bytes.data()), binary.bytes.size());
+            const auto format = std::to_string(binary.format) + "\n";
+            writeFile(directory / (name + ".internal.format.txt"), format.data(), format.size());
         });
         report += "\nShader intermediates written to " + Project::pathUtf8(directory);
     }
