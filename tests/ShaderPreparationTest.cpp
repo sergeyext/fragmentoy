@@ -250,6 +250,46 @@ void mainImage(out vec4 c, in vec2 p) { c = vec4(twice(p.x), twice(p.y), iTime, 
     }
 }
 
+TEST(ShaderPreparation, DontInlinePreservesCallsInAllSpirvOptimizationProfiles)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = R"(
+float twice(float x) { return x * 2.0; }
+void mainImage(out vec4 c, in vec2 p) { c = vec4(twice(p.x), twice(p.y), iTime, 1.0); }
+)";
+    spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
+    EXPECT_FALSE(value.spirvDontInline);
+    for (const auto profile : { SpirvOptimization::Conservative, SpirvOptimization::Performance,
+                                SpirvOptimization::Size })
+    {
+        value.spirvOptimization = profile;
+        value.spirvDontInline = false;
+        const auto normal = prepareShader(value);
+        ASSERT_TRUE(normal.error.empty()) << normal.error;
+        EXPECT_EQ(normal.optimizedDisassembly.find(" DontInline "), std::string::npos);
+
+        value.spirvDontInline = true;
+        const auto marked = prepareShader(value);
+        ASSERT_TRUE(marked.error.empty()) << marked.error;
+        EXPECT_EQ(marked.rawSpirv, normal.rawSpirv);
+        EXPECT_TRUE(tools.Validate(marked.spirv));
+        EXPECT_NE(marked.optimizedDisassembly.find("OpFunctionCall "), std::string::npos);
+        EXPECT_NE(marked.optimizedDisassembly.find(" DontInline "), std::string::npos);
+        EXPECT_NE(marked.optimizedDisassembly.find("%main = OpFunction %void None "), std::string::npos);
+
+        const auto vertex = prepareVertexSpirv(value.limits, profile, true);
+        ASSERT_TRUE(vertex.error.empty()) << vertex.error;
+        EXPECT_TRUE(tools.Validate(vertex.spirv));
+        EXPECT_NE(vertex.optimizedDisassembly.find("%main = OpFunction %void None "), std::string::npos);
+    }
+    value.spirv = false;
+    const auto glsl = prepareShader(value);
+    ASSERT_TRUE(glsl.error.empty()) << glsl.error;
+    EXPECT_TRUE(glsl.rawSpirv.empty());
+    EXPECT_TRUE(glsl.spirv.empty());
+}
+
 TEST(ShaderPreparation, ToolFailuresRetainEarlierArtifactsAndDiagnostics)
 {
     auto value = input();

@@ -395,7 +395,10 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
         throw std::runtime_error(settings->getError());
     const auto preference = settings ? settings->getSettings().spirvEnabled : configuration.spirvPreference;
     if (settings)
+    {
         renderer->setSpirvOptimization(settings->getSettings().spirvOptimization);
+        renderer->setSpirvDontInline(settings->getSettings().spirvDontInline);
+    }
     renderer->setSpirvEnabled(effectiveSpirvMode(preference, configuration.spirvOverride, supported));
     desktop.requireNoGraphicsError();
     ProjectSession session(resources, configuration.projectPath);
@@ -633,6 +636,7 @@ void runApplication(
     const auto initialSpirv = effectiveSpirvMode(settingsStorage.getSettings().spirvEnabled, spirvOverride,
         spirvSupported);
     renderer->setSpirvOptimization(settingsStorage.getSettings().spirvOptimization);
+    renderer->setSpirvDontInline(settingsStorage.getSettings().spirvDontInline);
     renderer->setSpirvEnabled(initialSpirv);
     if (spirvOverride == true && !spirvSupported)
         std::cerr << "SPIR-V compilation is unavailable; using GLSL\n";
@@ -722,7 +726,7 @@ void runApplication(
     };
     const auto setSpirvDontInline = [&](const bool enabled)
     {
-        if (!renderer->getSpirvEnabled())
+        if (!renderer->getSpirvEnabled() || renderer->getSpirvDontInline() == enabled)
             return;
         try
         {
@@ -733,7 +737,13 @@ void runApplication(
         catch (const std::exception& error)
         {
             reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
+            return;
         }
+        renderer->setSpirvDontInline(enabled);
+        lifecycle.invalidatePreparation();
+        shortcutCompilePending = false;
+        compilePending = true;
+        compileCurrent = false;
     };
     bool lastSaveFailed = false;
     const auto save = [&](const bool saveAs)

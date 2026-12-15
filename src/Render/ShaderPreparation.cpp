@@ -9,6 +9,7 @@
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <SPIRV/GlslangToSpv.h>
+#include <SPIRV/spirv.hpp11>
 #include <spirv-tools/libspirv.hpp>
 #include <spirv-tools/optimizer.hpp>
 
@@ -140,9 +141,36 @@ static bool translateFragmentShader(const std::string& source, std::string& tran
 }
 
 
+// The input has already been validated. Preserve other function-control bits
+// and leave entry points alone; they cannot be called from other functions.
+static void markDontInline(std::vector<std::uint32_t>& words)
+{
+    constexpr std::size_t headerWords = 5;
+    constexpr auto entryPoint = static_cast<std::uint32_t>(spv::Op::OpEntryPoint);
+    constexpr auto function = static_cast<std::uint32_t>(spv::Op::OpFunction);
+    constexpr auto inlineMask = static_cast<std::uint32_t>(spv::FunctionControlMask::Inline);
+    constexpr auto dontInlineMask = static_cast<std::uint32_t>(spv::FunctionControlMask::DontInline);
+
+    std::vector<std::uint32_t> entryPoints;
+    // Entry point declarations precede all function definitions in SPIR-V.
+    for (auto offset = headerWords; offset < words.size();)
+    {
+        const auto instruction = words[offset];
+        const auto count = instruction >> spv::WordCountShift;
+        const auto opcode = instruction & spv::OpCodeMask;
+        if (opcode == entryPoint)
+            entryPoints.push_back(words[offset + 2]);
+        else if (opcode == function &&
+                 std::ranges::find(entryPoints, words[offset + 2]) == entryPoints.end())
+            words[offset + 3] = (words[offset + 3] & ~inlineMask) | dontInlineMask;
+        offset += count;
+    }
+}
+
+
 static void generateSpirv(
     const std::string& source, const EShLanguage stage, PreparedShader& result, const ShaderLimits& limits,
-    const SpirvOptimization optimization, const SpirvToolOverrides& overrides)
+    const SpirvOptimization optimization, const bool dontInline, const SpirvToolOverrides& overrides)
 {
     result.errorStage = "glslang";
     if (!glslang::InitializeProcess())
@@ -284,8 +312,17 @@ static void generateSpirv(
     optimizerOptions.set_preserve_bindings(true);
     result.errorStage = "SPIR-V optimization";
     toolDiagnostic.clear();
-    const auto optimized = overrides.optimize ? overrides.optimize(result.rawSpirv, result.spirv, toolDiagnostic) :
-        optimizer.Run(result.rawSpirv.data(), result.rawSpirv.size(), &result.spirv, optimizerOptions);
+    // Keep the original glslang module intact for diagnostic dumps. Mark the
+    // optimizer input, not just its output, so inlining passes see the hint.
+    std::vector<std::uint32_t> markedSpirv;
+    if (dontInline)
+    {
+        markedSpirv = result.rawSpirv;
+        markDontInline(markedSpirv);
+    }
+    const auto& optimizerInput = dontInline ? markedSpirv : result.rawSpirv;
+    const auto optimized = overrides.optimize ? overrides.optimize(optimizerInput, result.spirv, toolDiagnostic) :
+        optimizer.Run(optimizerInput.data(), optimizerInput.size(), &result.spirv, optimizerOptions);
     if (!optimized)
     {
         result.error = toolDiagnostic.empty() ? "SPIR-V optimization failed" : toolDiagnostic;
@@ -318,11 +355,11 @@ static void generateSpirv(
     result.errorStage.clear();
 }
 
-PreparedShader prepareVertexSpirv(const ShaderLimits& limits, const SpirvOptimization optimization)
+PreparedShader prepareVertexSpirv(const ShaderLimits& limits, const SpirvOptimization optimization, const bool dontInline)
 {
     PreparedShader result;
     result.source = fullscreenVertexShader;
-    generateSpirv(result.source, EShLangVertex, result, limits, optimization, {});
+    generateSpirv(result.source, EShLangVertex, result, limits, optimization, dontInline, {});
     return result;
 }
 
@@ -392,7 +429,8 @@ PreparedShader prepareShaderWithTools(const ShaderPreparationInput& input, const
     result.source = assignUniformLocations(result.angleSource, result.uniformNames, faceUniform);
     if (input.spirv)
     {
-        generateSpirv(result.source, EShLangFragment, result, input.limits, input.spirvOptimization, overrides);
+        generateSpirv(result.source, EShLangFragment, result, input.limits, input.spirvOptimization,
+            input.spirvDontInline, overrides);
     }
     return result;
 }

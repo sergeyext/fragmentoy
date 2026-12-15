@@ -3019,6 +3019,45 @@ TEST_F(ImageRendererTest, SpirvOptimizationSelectionInvalidatesOnlyActiveSpirvRe
     EXPECT_TRUE(renderer.publishPrepared(project, *result, error)) << error;
 }
 
+TEST_F(ImageRendererTest, DontInlineInvalidatesOnlyActiveSpirvRequests)
+{
+    bool captured = false;
+    ImageRenderer renderer([&](const auto& input)
+    {
+        captured = input.spirvDontInline;
+        return Ftoy::Render::prepareShader(input);
+    });
+    EXPECT_FALSE(renderer.getSpirvDontInline());
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(p, 0, 1); }";
+    const auto glsl = renderer.submitPreparation(project);
+    EXPECT_TRUE(renderer.setSpirvDontInline(true));
+    EXPECT_FALSE(renderer.setSpirvDontInline(true));
+    ASSERT_TRUE(renderer.waitPreparation(glsl, std::chrono::seconds(5)).has_value());
+
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    const auto old = renderer.submitPreparation(project);
+    EXPECT_TRUE(renderer.setSpirvDontInline(false));
+    EXPECT_FALSE(renderer.waitPreparation(old, std::chrono::seconds(5)).has_value());
+    const auto current = renderer.submitPreparation(project);
+    const auto result = renderer.waitPreparation(current, std::chrono::seconds(5));
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(result->error.empty()) << result->error;
+    EXPECT_FALSE(captured);
+    EXPECT_FALSE(renderer.getSpirvDontInline());
+    EXPECT_TRUE(renderer.setSpirvDontInline(true));
+    const auto marked = renderer.submitPreparation(project);
+    const auto prepared = renderer.waitPreparation(marked, std::chrono::seconds(5));
+    ASSERT_TRUE(prepared.has_value());
+    ASSERT_TRUE(prepared->error.empty()) << prepared->error;
+    ASSERT_EQ(prepared->shaders.size(), 1u);
+    ASSERT_TRUE(prepared->shaders.front().error.empty()) << prepared->shaders.front().error;
+    EXPECT_TRUE(captured);
+    EXPECT_NE(prepared->shaders.front().optimizedDisassembly.find(" DontInline "), std::string::npos);
+}
+
 TEST(SpirvCapabilityTest, RequiresAdvertisedFormatAndUsableCoreOrArbFunctions)
 {
     EXPECT_TRUE(ImageRenderer::isSpirvCapabilityUsable(true, false, true, true, false, true));
