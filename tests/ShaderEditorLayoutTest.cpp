@@ -1,10 +1,13 @@
+#include <algorithm>
 #include <array>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <TextEditor.h>
 
 #include "Ui/GutterGeometry.hpp"
@@ -31,17 +34,73 @@ protected:
         ImGui::DestroyContext();
     }
 
-    void draw(TextEditor& editor)
+    void draw(TextEditor& editor, const float editorWidth = 400.0f, const float editorOffset = 0.0f)
     {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos({0.0f, 0.0f});
         ImGui::SetNextWindowSize({500.0f, 300.0f});
         ImGui::Begin("Test editor");
-        editor.Render("Editor", {400.0f, 150.0f});
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + editorOffset);
+        editor.Render("Editor", {editorWidth, 150.0f});
         ImGui::End();
         ImGui::Render();
     }
 };
+
+TEST_F(ShaderEditorLayoutTest, CurrentLineHighlightTracksEditorWidthPositionAndHorizontalScroll)
+{
+    TextEditor editor;
+    editor.SetText(std::string(300, 'x') + "\nsecond");
+    editor.SetWordWrapEnabled(false);
+    editor.SetShowMiniMapEnabled(false);
+    editor.SetShowCurrentLineHighlightEnabled(true);
+    editor.SetCursor({1, 0});
+    auto palette = TextEditor::GetDarkPalette();
+    constexpr auto highlight = IM_COL32(19, 83, 157, 255);
+    palette[static_cast<std::size_t>(TextEditor::Color::currentLineHighlight)] = highlight;
+    editor.SetPalette(palette);
+    editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
+    float expectedLeft = 0.0f, expectedRight = 0.0f, scrollX = 0.0f;
+    bool requestScroll = false;
+    editor.SetGutterRows([&](const auto& row)
+    {
+        expectedLeft = row.position.x + row.size.x +
+            editor.GetTextLeftMargin() * ImGui::CalcTextSize("#").x;
+        expectedRight = ImGui::GetWindowPos().x + ImGui::GetCurrentWindow()->InnerRect.GetWidth();
+        scrollX = ImGui::GetScrollX();
+        if (requestScroll)
+            ImGui::SetScrollX(100.0f);
+    });
+    const auto checkHighlight = [&]
+    {
+        float left = std::numeric_limits<float>::max();
+        float right = std::numeric_limits<float>::lowest();
+        const auto* drawData = ImGui::GetDrawData();
+        ASSERT_NE(drawData, nullptr);
+        for (const auto* list : drawData->CmdLists)
+            for (const auto& vertex : list->VtxBuffer)
+                if (vertex.col == highlight)
+                {
+                    left = std::min(left, vertex.pos.x);
+                    right = std::max(right, vertex.pos.x);
+                }
+        ASSERT_LT(left, right);
+        EXPECT_NEAR(left, expectedLeft, 0.5f);
+        EXPECT_NEAR(right, expectedRight, 0.5f);
+    };
+
+    draw(editor, 240.0f, 160.0f);
+    checkHighlight();
+    draw(editor, 360.0f, 40.0f);
+    checkHighlight();
+
+    requestScroll = true;
+    draw(editor, 360.0f, 40.0f);
+    requestScroll = false;
+    draw(editor, 360.0f, 40.0f);
+    EXPECT_GT(scrollX, 0.0f);
+    checkHighlight();
+}
 
 TEST_F(ShaderEditorLayoutTest, AnnotationsReserveOnlyTheirOwnRows)
 {
