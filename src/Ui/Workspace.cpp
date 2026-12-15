@@ -98,6 +98,28 @@ static bool themeButton(const bool lightTheme)
     return pressed;
 }
 
+static bool outputButton(const bool open)
+{
+    const auto size = ImGui::GetFrameHeight();
+    if (open)
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    const auto pressed = ImGui::Button("##output", {size, size});
+    if (open)
+        ImGui::PopStyleColor();
+    ImGui::SetItemTooltip("Toggle compilation output");
+    const auto min = ImGui::GetItemRectMin();
+    const auto max = ImGui::GetItemRectMax();
+    const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+    const auto unit = size / 24.0f;
+    const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+    auto* draw = ImGui::GetWindowDrawList();
+    const auto point = [&](float x, float y) { return ImVec2(center.x + x * unit, center.y + y * unit); };
+    draw->AddLine(point(-7, -5), point(-1, 0), color, 1.6f * unit);
+    draw->AddLine(point(-1, 0), point(-7, 5), color, 1.6f * unit);
+    draw->AddLine(point(1, 5), point(8, 5), color, 1.6f * unit);
+    return pressed;
+}
+
 void Workspace::drawFrame(WorkspaceFrame& frame)
 {
     auto& pendingAction = frame.actions.pendingAction;
@@ -399,6 +421,9 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
             for (auto& editor : editors)
                 editor.SetPalette(palette);
         }
+        ImGui::SameLine();
+        if (outputButton(frame.compilationOutput.open))
+            frame.compilationOutput.open = !frame.compilationOutput.open;
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
         ImGui::AlignTextToFramePadding();
         if (frame.mcpStatus == McpStatus::Disabled)
