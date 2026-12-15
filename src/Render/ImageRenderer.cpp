@@ -628,10 +628,17 @@ std::optional<ShaderPreparationResult> ImageRenderer::waitPreparation(
     return shaderWorker.waitFor(generation, timeout);
 }
 
-bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparationResult prepared,
-    std::string& error, std::vector<ShaderDiagnostic>* diagnostics, double* driverDuration)
+std::optional<ShaderPreparationResult> ImageRenderer::waitPreparation(const std::uint64_t generation)
+{
+    return shaderWorker.wait(generation);
+}
+
+bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPreparationResult& prepared,
+    std::string& error, std::vector<ShaderDiagnostic>* diagnostics, double* driverDuration, bool* shaderFailure)
 {
     auto elapsed = 0.0;
+    if (shaderFailure != nullptr)
+        *shaderFailure = false;
     error.clear();
     if (diagnostics != nullptr)
         diagnostics->clear();
@@ -665,6 +672,8 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
     if (!prepared.error.empty())
     {
         error = prepared.error;
+        if (shaderFailure != nullptr)
+            *shaderFailure = true;
         return false;
     }
     auto passCount = std::size_t { 1 };
@@ -678,7 +687,7 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
         error = "Prepared shader project does not match the render project";
         return false;
     }
-    if (spirvEnabled && (!spirvSupported || prepared.vertexSpirv.empty()))
+    if (spirvEnabled && (!spirvSupported || prepared.vertex.spirv.empty()))
     {
         error = "Vertex shader: Missing supported SPIR-V module";
         return false;
@@ -704,7 +713,7 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
             if (id != 0)
                 glDeleteShader(id);
         }
-    } vertex{!hasValidFragment ? 0u : spirvEnabled ? spirvShader(GL_VERTEX_SHADER, prepared.vertexSpirv, error) :
+    } vertex{!hasValidFragment ? 0u : spirvEnabled ? spirvShader(GL_VERTEX_SHADER, prepared.vertex.spirv, error) :
         shader(GL_VERTEX_SHADER, fullscreenVertexShader, error)};
     if (hasValidFragment)
         elapsed += std::chrono::duration<double>(std::chrono::steady_clock::now() - vertexStarted).count();
@@ -713,6 +722,8 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
     if (hasValidFragment && !vertex.id)
     {
         error = "Vertex shader: " + error;
+        if (shaderFailure != nullptr)
+            *shaderFailure = true;
         return false;
     }
     bool failed = false;
@@ -731,11 +742,14 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
         auto passError = std::string{};
         std::vector<ShaderDiagnostic> passDiagnostics;
         auto* output = diagnostics != nullptr ? &passDiagnostics : nullptr;
+        bool passShaderFailure = false;
         if (!compilePass(*pass, prepared.shaders[shaderIndex++], name, vertex.id, candidates[i],
-            passError, output, elapsed))
+            passError, output, elapsed, passShaderFailure))
         {
             if (driverDuration != nullptr)
                 *driverDuration = elapsed;
+            if (shaderFailure != nullptr && passShaderFailure)
+                *shaderFailure = true;
             if (diagnostics != nullptr)
             {
                 // Common is compiled once per pass. Match occurrences against prior passes so
@@ -892,7 +906,8 @@ bool ImageRenderer::compilePass(
     Pass& result,
     std::string& error,
     std::vector<ShaderDiagnostic>* diagnostics,
-    double& driverDuration)
+    double& driverDuration,
+    bool& shaderFailure)
 {
     const auto& channels = pass.channels;
     error.clear();
@@ -951,6 +966,7 @@ bool ImageRenderer::compilePass(
     }
     if (!prepared.error.empty())
     {
+        shaderFailure = true;
         if (diagnostics != nullptr)
             *diagnostics = prepared.diagnostics;
         const auto stage = prepared.errorStage.empty() ? std::string("ANGLE") : prepared.errorStage;
@@ -968,6 +984,7 @@ bool ImageRenderer::compilePass(
     driverDuration += std::chrono::duration<double>(std::chrono::steady_clock::now() - fragmentStarted).count();
     if (!fs)
     {
+        shaderFailure = true;
         error = name + " (driver, translated shader): " + error;
         return false;
     }
@@ -982,6 +999,7 @@ bool ImageRenderer::compilePass(
     glDeleteShader(fs);
     if (!ok)
     {
+        shaderFailure = true;
         int len = 0;
         glGetProgramiv(candidate, GL_INFO_LOG_LENGTH, &len);
         error.resize(std::max(len, 1));

@@ -280,6 +280,7 @@ set(fragmentoy_render_sources src/Assets/ChannelAssets.cpp src/Render/ImageRende
 add_library(fragmentoy_application STATIC
     src/Audio/AudioOutput.cpp
     src/App/Application.cpp
+    src/App/ShaderFailureDump.cpp
     src/App/CompilationState.cpp
     src/App/CommandLine.cpp
     src/Video/VideoStreams.cpp
@@ -393,7 +394,7 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_project_integration_tests PRIVATE fragmentoy_application stb GTest::gtest_main)
     add_test(NAME fragmentoy_project_integration_tests COMMAND fragmentoy_project_integration_tests)
 
-    add_executable(fragmentoy_application_tests tests/AutomatedApplicationTest.cpp)
+    add_executable(fragmentoy_application_tests tests/AutomatedApplicationTest.cpp tests/ShaderFailureDumpTest.cpp)
     target_compile_definitions(fragmentoy_application_tests PRIVATE FRAGMENTOY_TEST_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/projects")
     target_link_libraries(fragmentoy_application_tests PRIVATE fragmentoy_application GTest::gtest_main)
     add_dependencies(fragmentoy_application_tests fragmentoy_resources)
@@ -451,13 +452,13 @@ if(BUILD_TESTING)
     add_executable(fragmentoy_shader_preparation_tests tests/ShaderPreparationTest.cpp tests/ShaderPreparationWorkerTest.cpp
         src/Render/ShaderPreparation.cpp src/Render/ShaderPreparationWorker.cpp src/Render/ExplicitUniformLocations.cpp)
     target_include_directories(fragmentoy_shader_preparation_tests PRIVATE src)
-    target_link_libraries(fragmentoy_shader_preparation_tests PRIVATE angle_translator glslang::glslang glslang::glslang-default-resource-limits GTest::gtest_main)
+    target_link_libraries(fragmentoy_shader_preparation_tests PRIVATE angle_translator glslang::glslang glslang::glslang-default-resource-limits SPIRV-Tools-opt GTest::gtest_main)
     add_test(NAME fragmentoy_shader_preparation_tests COMMAND fragmentoy_shader_preparation_tests)
 
     add_executable(fragmentoy_gpu_tests tests/ImageRendererTest.cpp src/Platform/FramebufferCapture.cpp src/Platform/ChannelThumbnails.cpp
         src/App/SoundPlayback.cpp src/App/SoundSchedule.cpp src/Audio/AudioOutput.cpp ${fragmentoy_render_sources})
     target_include_directories(fragmentoy_gpu_tests PRIVATE src)
     target_compile_definitions(fragmentoy_gpu_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
-    target_link_libraries(fragmentoy_gpu_tests PRIVATE glfw libglew_static stb miniaudio angle_translator glslang::glslang glslang::glslang-default-resource-limits GTest::gtest_main nlohmann_json::nlohmann_json)
+    target_link_libraries(fragmentoy_gpu_tests PRIVATE glfw libglew_static stb miniaudio angle_translator glslang::glslang glslang::glslang-default-resource-limits SPIRV-Tools-opt GTest::gtest_main nlohmann_json::nlohmann_json)
     add_test(NAME fragmentoy_gpu_tests COMMAND fragmentoy_gpu_tests)
 endif()

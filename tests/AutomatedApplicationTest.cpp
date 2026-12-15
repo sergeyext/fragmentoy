@@ -8,6 +8,7 @@
 #include <semaphore>
 #include <stdexcept>
 
+#include <GL/glew.h>
 #include <gtest/gtest.h>
 
 #include "App/Application.hpp"
@@ -482,10 +483,17 @@ TEST(AutomatedApplicationTest, ReportsInvalidProjectAndShader)
     auto run = configuration();
     run.projectPath = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / "missing.json";
     EXPECT_THROW(Ftoy::App::runAutomated(run), std::exception);
-    run.projectPath = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / "invalid_shader/project.json";
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-invalid-shader";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto fixture = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / "invalid_shader";
+    std::filesystem::copy_file(fixture / "project.json", directory / "project.json");
+    std::filesystem::copy_file(fixture / "image.glsl", directory / "image.glsl");
+    run.projectPath = directory / "project.json";
     EXPECT_THROW(Ftoy::App::runAutomated(run), std::runtime_error);
     run.frames = 0;
     EXPECT_THROW(Ftoy::App::runAutomated(run), std::invalid_argument);
+    std::filesystem::remove_all(directory);
 }
 
 TEST(AutomatedApplicationTest, UsesFixedDateMouseKeyboardAndFrameRate)
@@ -779,7 +787,7 @@ TEST(AutomatedApplicationTest, EditingWithoutCompilingInvalidatesInFlightResult)
     run.frameActions.resize(4);
     run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
     {
-        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+        session.getProject().image.source = "invalid shader";
     };
     run.frameActions[1].requestCompile = true;
     run.frameActions[2].beforeFrame = [&]
@@ -803,6 +811,7 @@ TEST(AutomatedApplicationTest, EditingWithoutCompilingInvalidatesInFlightResult)
         EXPECT_EQ(frame.pixels[1], 0);
         EXPECT_EQ(frame.pixels[2], 0);
     }
+    EXPECT_FALSE(std::filesystem::exists(directory / "output"));
     std::filesystem::remove_all(directory);
 }
 
@@ -1334,5 +1343,121 @@ TEST(AutomatedApplicationTest, FailedCompileClearsBusyAndAllowsManualRetry)
     EXPECT_EQ(states[2], Ftoy::App::CompilationState::Failed);
     EXPECT_EQ(states[3], Ftoy::App::CompilationState::Pending);
     EXPECT_TRUE(accepted);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, ShaderFailureWritesDumpOnlyAfterFailure)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-shader-dump";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1.0); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    EXPECT_FALSE(std::filesystem::exists(directory / "output"));
+    run.frames = 2;
+    run.frameActions.resize(2);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "invalid shader";
+    };
+    run.frameActions[1].compile = true;
+    run.frameActions[1].expectCompileFailure = true;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_TRUE(std::filesystem::is_directory(directory / "output"));
+    const auto failure = std::filesystem::directory_iterator(directory / "output")->path();
+    EXPECT_TRUE(std::filesystem::is_regular_file(failure / "diagnostics.txt"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(failure / "Vertex.glsl"));
+    EXPECT_FALSE(std::filesystem::exists(failure / "Image.glsl"));
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, DriverCompilationFailureWritesPreparedSource)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-driver-dump";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1.0); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 2;
+    run.frameActions.resize(2);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0.5); }";
+    };
+    run.frameActions[1].compile = true;
+    run.frameActions[1].expectCompileFailure = true;
+    run.prepareShader = [](const Ftoy::Render::ShaderPreparationInput& input)
+    {
+        auto result = Ftoy::Render::prepareShader(input);
+        if (input.source.find("0.5") != std::string::npos)
+            result.source = "invalid driver shader";
+        return result;
+    };
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_TRUE(std::filesystem::is_directory(directory / "output"));
+    const auto failure = std::filesystem::directory_iterator(directory / "output")->path();
+    std::ifstream source(failure / "Image.glsl");
+    const std::string contents((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(contents, "invalid driver shader");
+    EXPECT_TRUE(std::filesystem::exists(failure / "Image.angle.glsl"));
+    std::filesystem::remove_all(directory);
+}
+
+namespace
+{
+PFNGLGETPROGRAMIVPROC originalGetProgramiv = nullptr;
+
+void GLAPIENTRY failNextLinkStatus(const GLuint program, const GLenum parameter, GLint* value)
+{
+    originalGetProgramiv(program, parameter, value);
+    if (parameter == GL_LINK_STATUS)
+    {
+        *value = GL_FALSE;
+        __glewGetProgramiv = originalGetProgramiv;
+    }
+}
+}
+
+TEST(AutomatedApplicationTest, ProgramLinkFailureWritesDump)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-link-dump";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1.0); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 2;
+    run.frameActions.resize(2);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0.5); }";
+        originalGetProgramiv = __glewGetProgramiv;
+        __glewGetProgramiv = failNextLinkStatus;
+    };
+    run.frameActions[1].compile = true;
+    run.frameActions[1].expectCompileFailure = true;
+    try
+    {
+        static_cast<void>(Ftoy::App::runAutomated(run));
+    }
+    catch (...)
+    {
+        if (originalGetProgramiv != nullptr) __glewGetProgramiv = originalGetProgramiv;
+        throw;
+    }
+    ASSERT_TRUE(std::filesystem::is_directory(directory / "output"));
+    const auto failure = std::filesystem::directory_iterator(directory / "output")->path();
+    EXPECT_TRUE(std::filesystem::exists(failure / "diagnostics.txt"));
+    EXPECT_TRUE(std::filesystem::exists(failure / "Vertex.glsl"));
+    EXPECT_TRUE(std::filesystem::exists(failure / "Image.glsl"));
     std::filesystem::remove_all(directory);
 }

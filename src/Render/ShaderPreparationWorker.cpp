@@ -1,6 +1,8 @@
 #include <exception>
 #include <utility>
 
+#include "Render/FullscreenVertexShader.hpp"
+
 #include "ShaderPreparationWorker.hpp"
 
 
@@ -80,12 +82,12 @@ void ShaderPreparationWorker::run(const std::stop_token stop)
         {
             if (!request.inputs.empty() && request.inputs.front().spirv)
             {
-                auto vertex = prepareVertexSpirv(request.inputs.front().limits);
-                if (!vertex.error.empty())
-                    result.error = "Vertex shader (glslang): " + vertex.error;
-                else
-                    result.vertexSpirv = std::move(vertex.spirv);
+                result.vertex = prepareVertexSpirv(request.inputs.front().limits);
+                if (!result.vertex.error.empty())
+                    result.error = "Vertex shader (" + result.vertex.errorStage + "): " + result.vertex.error;
             }
+            else if (!request.inputs.empty())
+                result.vertex.source = fullscreenVertexShader;
             for (const auto& input : request.inputs)
                 result.shaders.emplace_back(prepare(input));
         }

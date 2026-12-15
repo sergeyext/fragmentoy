@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -51,8 +52,12 @@ struct OfflineUniform
 
 struct PreparedShader
 {
+    std::string angleSource;
     std::string source;
+    std::vector<std::uint32_t> rawSpirv;
+    std::string rawDisassembly;
     std::vector<std::uint32_t> spirv;
+    std::string optimizedDisassembly;
     std::vector<OfflineUniform> uniforms;
     std::map<std::string, std::string> uniformNames;
     std::string internalName;
@@ -61,6 +66,14 @@ struct PreparedShader
     std::vector<ShaderDiagnostic> diagnostics;
 };
 
+// Optional operations for deterministic failure-path tests. Empty callbacks use SPIRV-Tools.
+struct SpirvToolOverrides
+{
+    std::function<bool(const std::vector<std::uint32_t>&, std::string&)> validate;
+    std::function<bool(const std::vector<std::uint32_t>&, std::vector<std::uint32_t>&, std::string&)> optimize;
+};
+
 PreparedShader prepareShader(const ShaderPreparationInput& input);
+PreparedShader prepareShaderWithTools(const ShaderPreparationInput& input, const SpirvToolOverrides& overrides);
 PreparedShader prepareVertexSpirv(const ShaderLimits& limits);
 }

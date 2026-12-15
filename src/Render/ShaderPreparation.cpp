@@ -9,6 +9,8 @@
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <SPIRV/GlslangToSpv.h>
+#include <spirv-tools/libspirv.hpp>
+#include <spirv-tools/optimizer.hpp>
 
 #include "Audio/AudioConfig.hpp"
 #include "Render/ExplicitUniformLocations.hpp"
@@ -139,8 +141,10 @@ static bool translateFragmentShader(const std::string& source, std::string& tran
 
 
 static void generateSpirv(
-    const std::string& source, const EShLanguage stage, PreparedShader& result, const ShaderLimits& limits)
+    const std::string& source, const EShLanguage stage, PreparedShader& result, const ShaderLimits& limits,
+    const SpirvToolOverrides& overrides)
 {
+    result.errorStage = "glslang";
     if (!glslang::InitializeProcess())
     {
         result.error = "glslang initialization failed";
@@ -213,19 +217,90 @@ static void generateSpirv(
         result.error = "glslang did not provide an intermediate shader";
         return;
     }
-    glslang::GlslangToSpv(*intermediate, result.spirv);
-    if (result.spirv.empty())
+    glslang::SpvOptions options;
+    options.disableOptimizer = true;
+    glslang::GlslangToSpv(*intermediate, result.rawSpirv, &options);
+    if (result.rawSpirv.empty())
+    {
         result.error = "glslang generated an empty SPIR-V module";
+        return;
+    }
+
+    spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
+    std::string toolDiagnostic;
+    const auto consumer = [&](spv_message_level_t, const char*, const spv_position_t& position, const char* message)
+    {
+        toolDiagnostic += "word " + std::to_string(position.index) + ": " + message + "\n";
+    };
+    tools.SetMessageConsumer(consumer);
+    result.errorStage = "raw SPIR-V validation";
+    const auto rawValid = overrides.validate ? overrides.validate(result.rawSpirv, toolDiagnostic) :
+        tools.Validate(result.rawSpirv);
+    if (!rawValid)
+    {
+        const auto validationError = std::move(toolDiagnostic);
+        tools.Disassemble(result.rawSpirv, &result.rawDisassembly);
+        result.error = validationError.empty() ? "SPIR-V validation failed" : validationError;
+        return;
+    }
+    result.errorStage = "raw SPIR-V disassembly";
+    toolDiagnostic.clear();
+    if (!tools.Disassemble(result.rawSpirv, &result.rawDisassembly))
+    {
+        result.error = toolDiagnostic.empty() ? "SPIR-V disassembly failed" : toolDiagnostic;
+        return;
+    }
+
+    spvtools::Optimizer optimizer(SPV_ENV_OPENGL_4_5);
+    optimizer.SetMessageConsumer(consumer);
+    optimizer.RegisterPerformancePasses(true);
+    spvtools::OptimizerOptions optimizerOptions;
+    optimizerOptions.set_preserve_bindings(true);
+    result.errorStage = "SPIR-V optimization";
+    toolDiagnostic.clear();
+    const auto optimized = overrides.optimize ? overrides.optimize(result.rawSpirv, result.spirv, toolDiagnostic) :
+        optimizer.Run(result.rawSpirv.data(), result.rawSpirv.size(), &result.spirv, optimizerOptions);
+    if (!optimized)
+    {
+        result.error = toolDiagnostic.empty() ? "SPIR-V optimization failed" : toolDiagnostic;
+        if (!result.spirv.empty())
+        {
+            const auto optimizationError = std::move(result.error);
+            tools.Disassemble(result.spirv, &result.optimizedDisassembly);
+            result.error = optimizationError;
+        }
+        return;
+    }
+    result.errorStage = "optimized SPIR-V validation";
+    toolDiagnostic.clear();
+    const auto optimizedValid = overrides.validate ? overrides.validate(result.spirv, toolDiagnostic) :
+        tools.Validate(result.spirv);
+    if (!optimizedValid)
+    {
+        const auto validationError = std::move(toolDiagnostic);
+        tools.Disassemble(result.spirv, &result.optimizedDisassembly);
+        result.error = validationError.empty() ? "SPIR-V validation failed" : validationError;
+        return;
+    }
+    result.errorStage = "optimized SPIR-V disassembly";
+    toolDiagnostic.clear();
+    if (!tools.Disassemble(result.spirv, &result.optimizedDisassembly))
+    {
+        result.error = toolDiagnostic.empty() ? "SPIR-V disassembly failed" : toolDiagnostic;
+        return;
+    }
+    result.errorStage.clear();
 }
 
 PreparedShader prepareVertexSpirv(const ShaderLimits& limits)
 {
     PreparedShader result;
-    generateSpirv(fullscreenVertexShader, EShLangVertex, result, limits);
+    result.source = fullscreenVertexShader;
+    generateSpirv(result.source, EShLangVertex, result, limits, {});
     return result;
 }
 
-PreparedShader prepareShader(const ShaderPreparationInput& input)
+PreparedShader prepareShaderWithTools(const ShaderPreparationInput& input, const SpirvToolOverrides& overrides)
 {
     const auto& common = input.common;
     const auto& source = input.source;
@@ -282,20 +357,22 @@ PreparedShader prepareShader(const ShaderPreparationInput& input)
         frag += "out vec4 outputColor; void main(){ mainImage(outputColor, gl_FragCoord.xy); }\n";
     PreparedShader result;
     result.internalName = faceUniform;
-    if (!translateFragmentShader(frag, result.source, result.uniformNames, result.error, input.limits))
+    if (!translateFragmentShader(frag, result.angleSource, result.uniformNames, result.error, input.limits))
     {
         result.errorStage = "ANGLE";
         appendShaderDiagnostics(result.error, passSource, common, source, result.diagnostics);
         return result;
     }
-    result.source = assignUniformLocations(result.source, result.uniformNames, faceUniform);
+    result.source = assignUniformLocations(result.angleSource, result.uniformNames, faceUniform);
     if (input.spirv)
     {
-        generateSpirv(result.source, EShLangFragment, result, input.limits);
-        if (!result.error.empty())
-            result.errorStage = "glslang";
-        result.source.clear();
+        generateSpirv(result.source, EShLangFragment, result, input.limits, overrides);
     }
     return result;
+}
+
+PreparedShader prepareShader(const ShaderPreparationInput& input)
+{
+    return prepareShaderWithTools(input, {});
 }
 }

@@ -1,6 +1,7 @@
 #include <algorithm>
 
 #include <gtest/gtest.h>
+#include <spirv-tools/libspirv.hpp>
 
 #include "Render/ShaderPreparation.hpp"
 
@@ -102,7 +103,8 @@ TEST(ShaderPreparation, SpirvHasManagedLocationsAndReservesAbsentUniforms)
     ASSERT_TRUE(result.error.empty()) << result.error;
     ASSERT_FALSE(result.spirv.empty());
     EXPECT_EQ(result.spirv[0], 0x07230203u);
-    EXPECT_TRUE(result.source.empty());
+    EXPECT_FALSE(result.angleSource.empty());
+    EXPECT_FALSE(result.source.empty());
     const auto mappedTime = result.uniformNames.at("iTime");
     const auto mappedCustom = result.uniformNames.at("custom");
     const auto findUniform = [&](const std::string& name)
@@ -118,6 +120,86 @@ TEST(ShaderPreparation, SpirvHasManagedLocationsAndReservesAbsentUniforms)
     ASSERT_NE(custom, result.uniforms.end());
     EXPECT_EQ(time->location, 1);
     EXPECT_GE(custom->location, 21);
+}
+
+TEST(ShaderPreparation, RetainsValidRawAndOptimizedModulesAndDisassemblies)
+{
+    auto value = input();
+    value.spirv = true;
+    const auto fragment = prepareShader(value);
+    const auto vertex = prepareVertexSpirv(value.limits);
+    spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
+    for (const auto* shader : { &vertex, &fragment })
+    {
+        ASSERT_TRUE(shader->error.empty()) << shader->error;
+        ASSERT_FALSE(shader->source.empty());
+        ASSERT_FALSE(shader->rawSpirv.empty());
+        ASSERT_FALSE(shader->spirv.empty());
+        EXPECT_TRUE(tools.Validate(shader->rawSpirv));
+        EXPECT_TRUE(tools.Validate(shader->spirv));
+        std::string raw;
+        std::string optimized;
+        ASSERT_TRUE(tools.Disassemble(shader->rawSpirv, &raw));
+        ASSERT_TRUE(tools.Disassemble(shader->spirv, &optimized));
+        EXPECT_EQ(shader->rawDisassembly, raw);
+        EXPECT_EQ(shader->optimizedDisassembly, optimized);
+    }
+    EXPECT_NE(fragment.angleSource, fragment.source);
+    EXPECT_NE(fragment.rawSpirv, fragment.spirv);
+}
+
+TEST(ShaderPreparation, ToolFailuresRetainEarlierArtifactsAndDiagnostics)
+{
+    auto value = input();
+    value.spirv = true;
+    SpirvToolOverrides overrides;
+    overrides.validate = [](const auto&, auto& diagnostic)
+    {
+        diagnostic = "injected validation error";
+        return false;
+    };
+    auto result = prepareShaderWithTools(value, overrides);
+    EXPECT_EQ(result.errorStage, "raw SPIR-V validation");
+    EXPECT_EQ(result.error, "injected validation error");
+    EXPECT_FALSE(result.source.empty());
+    EXPECT_FALSE(result.rawSpirv.empty());
+    EXPECT_FALSE(result.rawDisassembly.empty());
+    EXPECT_TRUE(result.spirv.empty());
+
+    overrides.validate = {};
+    overrides.optimize = [](const auto& raw, auto& output, auto& diagnostic)
+    {
+        output = raw;
+        diagnostic = "injected optimization error";
+        return false;
+    };
+    result = prepareShaderWithTools(value, overrides);
+    EXPECT_EQ(result.errorStage, "SPIR-V optimization");
+    EXPECT_EQ(result.error, "injected optimization error");
+    EXPECT_FALSE(result.rawDisassembly.empty());
+    EXPECT_FALSE(result.spirv.empty());
+    EXPECT_FALSE(result.optimizedDisassembly.empty());
+
+    auto calls = 0;
+    overrides.optimize = {};
+    overrides.validate = [&](const auto&, auto& diagnostic)
+    {
+        if (++calls == 1)
+            return true;
+        diagnostic = "injected optimized validation error";
+        return false;
+    };
+    result = prepareShaderWithTools(value, overrides);
+    EXPECT_EQ(result.errorStage, "optimized SPIR-V validation");
+    EXPECT_EQ(result.error, "injected optimized validation error");
+    EXPECT_FALSE(result.rawDisassembly.empty());
+    EXPECT_FALSE(result.optimizedDisassembly.empty());
+
+    calls = 0;
+    value.spirv = false;
+    result = prepareShaderWithTools(value, overrides);
+    EXPECT_TRUE(result.error.empty()) << result.error;
+    EXPECT_EQ(calls, 0);
 }
 
 TEST(ShaderPreparation, GeneratesSpirvForInternalStages)
@@ -222,6 +304,8 @@ TEST(ShaderPreparation, SpirvUsesCapturedTexelOffsetLimits)
     EXPECT_EQ(invalid.errorStage, "glslang") << invalid.error;
     EXPECT_FALSE(invalid.error.empty());
     EXPECT_TRUE(invalid.spirv.empty());
+    EXPECT_FALSE(invalid.angleSource.empty());
+    EXPECT_FALSE(invalid.source.empty());
 
     value.limits.minProgramTexelOffset = -8;
     value.limits.maxProgramTexelOffset = 1;

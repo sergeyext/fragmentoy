@@ -61,8 +61,10 @@ public:
     std::optional<ShaderPreparationResult> pollPreparation();
     std::optional<ShaderPreparationResult> waitPreparation(
         std::uint64_t generation, std::chrono::milliseconds timeout);
-    bool publishPrepared(const ImageProject& project, ShaderPreparationResult prepared, std::string& error,
-        std::vector<ShaderDiagnostic>* diagnostics = nullptr, double* driverDuration = nullptr);
+    std::optional<ShaderPreparationResult> waitPreparation(std::uint64_t generation);
+    bool publishPrepared(const ImageProject& project, const ShaderPreparationResult& prepared, std::string& error,
+        std::vector<ShaderDiagnostic>* diagnostics = nullptr, double* driverDuration = nullptr,
+        bool* shaderFailure = nullptr);
     bool render(int width, int height, const ImageFrame& frame, bool advance = true,
         const std::function<void()>& soundService = {});
     bool uploadVideoFrame(std::uint64_t id, std::span<const std::uint8_t> rgba, double pts, std::string& error);
@@ -112,7 +114,8 @@ private:
         Pass& result,
         std::string& error,
         std::vector<ShaderDiagnostic>* diagnostics,
-        double& driverDuration);
+        double& driverDuration,
+        bool& shaderFailure);
 
     bool createBuffer(int width, int height, Buffer& buffer) const;
     bool createCube(Buffer& cube) const;

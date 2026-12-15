@@ -24,6 +24,7 @@
 #include "ProjectFileWatcher.hpp"
 #include "ProjectSession.hpp"
 #include "SoundPlayback.hpp"
+#include "ShaderFailureDump.hpp"
 #include "Mcp/Dispatcher.hpp"
 #include "Platform/ChannelThumbnails.hpp"
 #include "Platform/Desktop.hpp"
@@ -77,6 +78,7 @@ public:
                 });
                 requestedProject = session.getProject();
                 renderProject = std::move(project);
+                requestPath = session.getPath();
                 requestGeneration = renderer->submitPreparation(*renderProject);
                 compilationState = CompilationState::Running;
                 diagnostic.clear();
@@ -127,7 +129,20 @@ public:
             {
                 videos.prepare(session, source, channel, projectResetPending ? 0 : playback.getFrame().time);
             });
-            const auto result = renderer->compile(project, diagnostic, &shaderDiagnostics);
+            const auto path = session.getPath();
+            const auto generation = renderer->submitPreparation(project);
+            auto prepared = renderer->waitPreparation(generation);
+            if (!prepared)
+            {
+                diagnostic = "Shader preparation did not complete";
+                finishCompile(false);
+                return false;
+            }
+            bool shaderFailure = false;
+            const auto result = renderer->publishPrepared(project, *prepared, diagnostic, &shaderDiagnostics,
+                nullptr, &shaderFailure);
+            if (shaderFailure)
+                dumpShaderFailure(path, project, *prepared, diagnostic);
             finishCompile(result);
             return result;
         }
@@ -275,8 +290,11 @@ private:
             return std::nullopt;
         }
         processedDuration = prepared->duration;
-        const auto result = renderer->publishPrepared(*renderProject, std::move(*prepared), diagnostic,
-            &shaderDiagnostics, &driverDuration);
+        bool shaderFailure = false;
+        const auto result = renderer->publishPrepared(*renderProject, *prepared, diagnostic,
+            &shaderDiagnostics, &driverDuration, &shaderFailure);
+        if (shaderFailure)
+            dumpShaderFailure(requestPath, *renderProject, *prepared, diagnostic);
         requestedProject.reset();
         renderProject.reset();
         finishCompile(result);
@@ -339,6 +357,7 @@ private:
     std::optional<Project::Project> requestedProject;
     std::optional<Render::ImageProject> renderProject;
     std::uint64_t requestGeneration = 0;
+    std::filesystem::path requestPath;
     bool restartVideoFrame = false;
     bool projectResetPending = true;
     bool restartClockOnRender = false;

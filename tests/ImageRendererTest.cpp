@@ -2793,6 +2793,84 @@ TEST_F(ImageRendererTest, PreparationFailureHasNoDriverTime)
     EXPECT_DOUBLE_EQ(duration, 0.0);
 }
 
+TEST_F(ImageRendererTest, DriverCompilationFailureIsClassifiedAndRetainsPreviousProgram)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    const auto generation = renderer.submitPreparation(project);
+    auto prepared = renderer.waitPreparation(generation, std::chrono::seconds(5));
+    ASSERT_TRUE(prepared.has_value());
+    ASSERT_EQ(prepared->shaders.size(), 1u);
+    ASSERT_TRUE(prepared->shaders[0].error.empty()) << prepared->shaders[0].error;
+    prepared->shaders[0].source = "invalid driver shader";
+    bool shaderFailure = false;
+    EXPECT_FALSE(renderer.publishPrepared(project, *prepared, error, nullptr, nullptr, &shaderFailure));
+    EXPECT_TRUE(shaderFailure);
+    EXPECT_NE(error.find("driver"), std::string::npos) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+}
+
+struct SpecializationFailureCalls
+{
+    PFNGLSPECIALIZESHADERPROC core = __glewSpecializeShader;
+    PFNGLSPECIALIZESHADERARBPROC arb = __glewSpecializeShaderARB;
+    int count = 0;
+    ~SpecializationFailureCalls();
+};
+
+static SpecializationFailureCalls* specializationFailureCalls = nullptr;
+
+static void GLAPIENTRY failFragmentSpecialization(const GLuint shader, const GLchar* entry,
+    const GLuint count, const GLuint* indices, const GLuint* values)
+{
+    assert(specializationFailureCalls != nullptr);
+    auto& calls = *specializationFailureCalls;
+    if (++calls.count == 2)
+    {
+        glEnable(0);
+        return;
+    }
+    if (GLEW_VERSION_4_6 && calls.core != nullptr)
+        calls.core(shader, entry, count, indices, values);
+    else
+        calls.arb(shader, entry, count, indices, values);
+}
+
+SpecializationFailureCalls::~SpecializationFailureCalls()
+{
+    __glewSpecializeShader = core;
+    __glewSpecializeShaderARB = arb;
+    specializationFailureCalls = nullptr;
+}
+
+TEST_F(ImageRendererTest, SpirvSpecializationFailureIsClassifiedAndRetainsPreviousProgram)
+{
+    ImageRenderer renderer;
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    const auto generation = renderer.submitPreparation(project);
+    auto prepared = renderer.waitPreparation(generation, std::chrono::seconds(5));
+    ASSERT_TRUE(prepared.has_value());
+    SpecializationFailureCalls calls;
+    specializationFailureCalls = &calls;
+    __glewSpecializeShader = failFragmentSpecialization;
+    __glewSpecializeShaderARB = failFragmentSpecialization;
+    bool shaderFailure = false;
+    EXPECT_FALSE(renderer.publishPrepared(project, *prepared, error, nullptr, nullptr, &shaderFailure));
+    EXPECT_EQ(calls.count, 2);
+    EXPECT_TRUE(shaderFailure);
+    EXPECT_NE(error.find("specialize"), std::string::npos) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+}
+
 TEST_F(ImageRendererTest, CapturesShaderLimitsFromCurrentContext)
 {
     Ftoy::Render::ShaderLimits captured;
@@ -2883,6 +2961,27 @@ void mainImage(out vec4 c, vec2 p) {
     const auto retained = texturePixel(renderer.getTexture());
     for (std::size_t i = 0; i < retained.size(); ++i)
         EXPECT_NEAR(retained[i], actual[i], 1.0f / 255.0f) << i;
+}
+
+TEST_F(ImageRendererTest, SpirvPreservesFeedbackOrderingAfterFailedRecompile)
+{
+    ImageRenderer renderer;
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    auto project = feedbackProject();
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 1.0f);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(1))[0], 2.0f);
+
+    project.image.source = "invalid shader";
+    EXPECT_FALSE(renderer.compile(project, error));
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(0))[0], 4.0f);
+    EXPECT_FLOAT_EQ(texturePixel(renderer.getBufferTexture(1))[0], 8.0f);
+    EXPECT_NEAR(texturePixel(renderer.getTexture())[0], 8.0f / 32.0f, 1.0f / 255.0f);
 }
 
 TEST(SpirvCapabilityTest, RequiresAdvertisedFormatAndUsableCoreOrArbFunctions)

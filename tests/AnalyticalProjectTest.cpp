@@ -189,6 +189,10 @@ TEST_F(ProjectTest, GeneratedVolumeLifecyclePreservesOrResetsHistory)
     const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-volume-integration-lifecycle";
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
+    const auto fixture = std::filesystem::path(FRAGMENTOY_TEST_PROJECTS) / "volume_feedback";
+    for (const auto& entry : std::filesystem::directory_iterator(fixture))
+        if (entry.is_regular_file())
+            std::filesystem::copy_file(entry.path(), directory / entry.path().filename());
     auto images = std::vector<integration::Image> {};
     auto originalSource = std::string {};
     auto run = Ftoy::App::AutomatedRun {};
@@ -236,7 +240,8 @@ TEST_F(ProjectTest, GeneratedVolumeLifecyclePreservesOrResetsHistory)
         session.save(directory / "copy.json");
     };
     run.frameActions[7].reload = true;
-    static_cast<void>(integration::runProject("volume_feedback/project.json", run));
+    run.projectPath = directory / "project.json";
+    static_cast<void>(Ftoy::App::runAutomated(run));
     ASSERT_EQ(images.size(), 8u);
     const auto check = [&](const std::size_t index, const int frameCount, const int width)
     {
