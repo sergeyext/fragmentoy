@@ -161,17 +161,14 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                 frame.setSpirvEnabled(!frame.spirvEnabled);
             if (ImGui::BeginMenu("SPIR-V Options", frame.spirvSupported && frame.spirvEnabled))
             {
-                if (ImGui::BeginMenu("Optimize"))
-                {
-                    using Render::SpirvOptimization;
-                    if (ImGui::MenuItem("conservative", nullptr, frame.spirvOptimization == SpirvOptimization::Conservative))
-                        frame.setSpirvOptimization(SpirvOptimization::Conservative);
-                    if (ImGui::MenuItem("performance", nullptr, frame.spirvOptimization == SpirvOptimization::Performance))
-                        frame.setSpirvOptimization(SpirvOptimization::Performance);
-                    if (ImGui::MenuItem("size", nullptr, frame.spirvOptimization == SpirvOptimization::Size))
-                        frame.setSpirvOptimization(SpirvOptimization::Size);
-                    ImGui::EndMenu();
-                }
+                using Render::SpirvOptimization;
+                if (ImGui::MenuItem("Optimize conservative", nullptr, frame.spirvOptimization == SpirvOptimization::Conservative))
+                    frame.setSpirvOptimization(SpirvOptimization::Conservative);
+                if (ImGui::MenuItem("Optimize performance", nullptr, frame.spirvOptimization == SpirvOptimization::Performance))
+                    frame.setSpirvOptimization(SpirvOptimization::Performance);
+                if (ImGui::MenuItem("Optimize size", nullptr, frame.spirvOptimization == SpirvOptimization::Size))
+                    frame.setSpirvOptimization(SpirvOptimization::Size);
+                ImGui::Separator();
                 if (ImGui::MenuItem("Don't inline", nullptr, frame.spirvDontInline))
                     frame.setSpirvDontInline(!frame.spirvDontInline);
                 ImGui::EndMenu();
