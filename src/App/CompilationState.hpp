@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 
 namespace Ftoy::App
@@ -15,4 +16,12 @@ enum class CompilationState : std::uint8_t
 };
 
 [[nodiscard]] bool isCompilationBusy(CompilationState state);
+
+struct CompilationOutput
+{
+    bool open = false;
+    std::string text;
+
+    void complete(bool success, const std::string& diagnostic);
+};
 }

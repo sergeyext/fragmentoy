@@ -122,10 +122,8 @@ void Workspace::passRemoved(const std::string_view pass)
     }
 }
 
-void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, const float horizontalMargin,
-    const float columnWidth, const bool tabsOnly)
+void Workspace::drawEditorColumn(WorkspaceFrame& frame, const float columnWidth, const bool tabsOnly)
 {
-    assert(viewport != nullptr);
     auto& compilePending = frame.compilePending;
     const auto& compileFlashUntil = frame.compileFlashUntil;
     const auto& compileFlashSuccess = frame.compileFlashSuccess;
@@ -515,7 +513,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
             : std::to_string(frame.shaderDiagnostics.size()) +
               (frame.shaderDiagnostics.size() == 1 ? " error" : " errors");
         if (ImGui::Button(label.c_str()))
-            ImGui::OpenPopup("Diagnostics");
+            frame.compilationOutput.open = true;
     }
     char count[64];
     std::snprintf(count, sizeof(count), "%zu chars", editors[sourceIndex(selected)].GetText().size());
@@ -528,16 +526,6 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() +
             ImGui::GetContentRegionAvail().x - width));
     ImGui::TextUnformatted(count);
-    const float diagnosticWidth = std::max(1.0f, std::min(720.0f, viewport->WorkSize.x - 2.0f * horizontalMargin));
-    const float diagnosticHeight = std::max(1.0f, viewport->WorkSize.y * 0.65f);
-    ImGui::SetNextWindowSizeConstraints({diagnosticWidth, 0.0f}, {diagnosticWidth, diagnosticHeight});
-    if (ImGui::BeginPopup("Diagnostics"))
-    {
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextUnformatted(diagnostic.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::EndPopup();
-    }
     channelSlots[1] = ImGui::GetCursorScreenPos();
     if (channelDock == ChannelDock::Right)
         drawChannelPanel(frame);

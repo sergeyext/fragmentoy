@@ -101,6 +101,7 @@ public:
                 processedDuration = 0.0;
                 driverDuration = 0.0;
                 compilationState = CompilationState::Failed;
+                compilationOutput.complete(false, diagnostic);
                 completeMcp(false);
                 return false;
             }
@@ -158,6 +159,7 @@ public:
             shaderDiagnostics.clear();
             diagnostic = error.what();
             compilationState = CompilationState::Failed;
+            compilationOutput.complete(false, diagnostic);
             std::cerr << diagnostic << '\n';
             return false;
         }
@@ -272,6 +274,7 @@ public:
     double processedDuration = 0.0;
     double driverDuration = 0.0;
     bool compilePending = true;
+    CompilationOutput compilationOutput;
 
     bool waitUntilVideoReady()
     {
@@ -326,6 +329,7 @@ private:
     void finishCompile(const bool result)
     {
         compilationState = result ? CompilationState::Succeeded : CompilationState::Failed;
+        compilationOutput.complete(result, diagnostic);
         videos.prune(*renderer);
         if (!result)
         {
@@ -880,6 +884,7 @@ void runApplication(
         .gitMarkers = gitGutter.getMarkers(),
         .catalogSize = session.getCatalog().size(),
         .diagnostic = diagnostic,
+        .compilationOutput = lifecycle.compilationOutput,
         .shaderDiagnostics = shaderDiagnostics,
         .processedDuration = lifecycle.processedDuration,
         .driverDuration = lifecycle.driverDuration,

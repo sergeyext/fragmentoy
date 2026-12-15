@@ -302,7 +302,10 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     }
     const auto statusHeight = std::min(std::max(0.0f, available.y), ImGui::GetFrameHeight());
     const auto gap = std::min(ImGui::GetStyle().ItemSpacing.y, std::max(0.0f, available.y - statusHeight));
-    const auto contentHeight = std::max(0.0f, available.y - statusHeight - gap);
+    const auto bodyHeight = std::max(0.0f, available.y - statusHeight - gap);
+    const auto outputHeight = frame.compilationOutput.open && bodyHeight >= 4.0f * ImGui::GetFrameHeight()
+        ? std::min(bodyHeight * 0.3f, bodyHeight - gap - 2.0f * ImGui::GetFrameHeight()) : 0.0f;
+    const auto contentHeight = std::max(0.0f, bodyHeight - (outputHeight > 0.0f ? outputHeight + gap : 0.0f));
     const auto contentOrigin = ImGui::GetCursorScreenPos();
     if (contentHeight >= 1.0f && available.x >= 3.0f)
     {
@@ -318,7 +321,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         const auto columnOrigin = ImGui::GetCursorScreenPos();
         const auto editorWidth = panelWidth - previewWidth;
         ImGui::SetCursorScreenPos({columnOrigin.x + previewWidth + actualGap, columnOrigin.y});
-        drawEditorColumn(frame, viewport, horizontalMargin, editorWidth, true);
+        drawEditorColumn(frame, editorWidth, true);
         ImGui::SetCursorScreenPos(columnOrigin);
         drawPreviewColumn(frame, previewWidth);
         ImGui::SameLine(0, 0);
@@ -336,7 +339,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::GetWindowDrawList()->AddLine({splitterPos.x + actualGap * 0.5f, splitterPos.y},
             {splitterPos.x + actualGap * 0.5f, splitterPos.y + contentAvailable.y}, splitterColor);
         ImGui::SameLine(0, 0);
-        drawEditorColumn(frame, viewport, horizontalMargin, editorWidth, false);
+        drawEditorColumn(frame, editorWidth, false);
         const auto mouse = ImGui::GetIO().MousePos;
         const auto insideY = mouse.y >= columnOrigin.y && mouse.y < columnOrigin.y + contentAvailable.y;
         const auto insideLeft = insideY && mouse.x >= columnOrigin.x && mouse.x < columnOrigin.x + previewWidth;
@@ -368,6 +371,15 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     }
     else
         advanceChannelDrag(channelDrag, false, ImGui::IsMouseDown(ImGuiMouseButton_Left), true, std::nullopt);
+    if (outputHeight >= 1.0f && available.x >= 3.0f)
+    {
+        ImGui::SetCursorScreenPos({contentOrigin.x, contentOrigin.y + bodyHeight - outputHeight});
+        ImGui::PushFont(codeFont);
+        auto& text = frame.compilationOutput.text;
+        ImGui::InputTextMultiline("##Compilation output", text.data(), text.size() + 1,
+            {available.x, outputHeight}, ImGuiInputTextFlags_ReadOnly);
+        ImGui::PopFont();
+    }
     if (statusHeight >= 1.0f && available.x >= 1.0f)
     {
         ImGui::SetCursorScreenPos({contentOrigin.x, contentOrigin.y + available.y - statusHeight});

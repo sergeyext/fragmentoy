@@ -39,3 +39,23 @@ TEST(CompilationProgressTest, FormatsBothDurations)
     EXPECT_EQ(Ftoy::Ui::formatCompilationDurations(0.0, 0.0),
         "Processed in 0.00 sec, compiled in 0.00 sec");
 }
+
+TEST(CompilationProgressTest, OutputVisibilityAndBufferAreIndependent)
+{
+    Ftoy::App::CompilationOutput output;
+    EXPECT_FALSE(output.open);
+    EXPECT_TRUE(output.text.empty());
+    output.complete(true, "");
+    EXPECT_FALSE(output.open);
+    EXPECT_EQ(output.text, "Compilation succeeded");
+    output.complete(false, "driver log\nsecond line");
+    EXPECT_TRUE(output.open);
+    EXPECT_EQ(output.text, "Compilation failed\n\ndriver log\nsecond line");
+    output.open = false;
+    EXPECT_EQ(output.text, "Compilation failed\n\ndriver log\nsecond line");
+    output.complete(true, "");
+    EXPECT_FALSE(output.open);
+    output.open = true;
+    output.complete(true, "");
+    EXPECT_TRUE(output.open);
+}

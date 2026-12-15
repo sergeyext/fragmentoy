@@ -72,6 +72,7 @@ struct WorkspaceFrame
     const std::array<std::vector<Git::LineChange>, Project::sourceCount>& gitMarkers;
     std::size_t catalogSize;
     std::string& diagnostic;
+    App::CompilationOutput& compilationOutput;
     std::vector<Render::ShaderDiagnostic>& shaderDiagnostics;
     double processedDuration;
     double driverDuration;
@@ -154,8 +155,7 @@ public:
 private:
     void drawPreviewColumn(const WorkspaceFrame& frame, float columnWidth);
     void drawChannelPanel(const WorkspaceFrame& frame);
-    void drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* viewport, float horizontalMargin,
-        float columnWidth, bool tabsOnly);
+    void drawEditorColumn(WorkspaceFrame& frame, float columnWidth, bool tabsOnly);
 
     Project::Project& project;
     std::string defaultBufferSource;
