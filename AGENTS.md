@@ -59,6 +59,20 @@ ctest --test-dir build -C Debug --output-on-failure
 - Inspect the final diff for scope, dependency violations, resource lifetime and accidental changes. Do not commit, push or overwrite unrelated work unless requested.
 - Keep the completion report short: implemented behavior, tests actually run and any remaining issues or decisions requiring review. Update architecture only when an approved architectural decision changes it.
 
+## Token efficiency
+
+- Minimize tool output and context consumption.
+- Redirect verbose build, configuration, test, and application output to local log files.
+- On success, report only a concise summary and exit status.
+- On failure, inspect only relevant diagnostics and limited surrounding context. Preserve full logs for targeted investigation.
+- Never dump entire log files, generated files, shader dumps, or third-party source trees into the context.
+- Use targeted searches and read only relevant portions of source files.
+- Prefer `git diff --stat` before inspecting individual diffs.
+- Avoid repeatedly reading unchanged files or rerunning successful commands without a specific reason.
+- Prefer automated tests over manual UI interaction and screenshot inspection.
+- Do not reduce test coverage or suppress relevant diagnostics to save tokens.
+- Keep implementation changes and final reports minimal.
+
 ## Reference documentation
 
 - `ARCHITECTURE.md` — authoritative architecture and project requirements. Read before making architectural or implementation decisions.
