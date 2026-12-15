@@ -7,6 +7,7 @@
 #include "Project/ProjectPaths.hpp"
 
 #include "ShaderFailureDump.hpp"
+#include "PreparedShaderModules.hpp"
 
 
 namespace Ftoy::App
@@ -58,20 +59,10 @@ void dumpShaderFailure(const std::filesystem::path& projectPath, const Render::I
                 break;
         }
         writeFile(directory / "diagnostics.txt", diagnostic.data(), diagnostic.size());
-        writeShader(directory, "Vertex", prepared.vertex);
-        std::size_t index = 0;
-        const auto writePass = [&](const std::string& name)
+        forEachPreparedModule(project, prepared, [&](const std::string& name, const Render::PreparedShader& shader)
         {
-            if (index < prepared.shaders.size())
-                writeShader(directory, name, prepared.shaders[index++]);
-        };
-        for (std::size_t i = 0; i < project.buffers.size(); ++i)
-            if (project.buffers[i])
-                writePass(std::string("Buffer") + static_cast<char>('A' + i));
-        writePass("Image");
-        if (project.cubeA) writePass("CubeA");
-        if (project.sound) writePass("Sound");
-        if (project.volumeA) writePass("VolumeA");
+            writeShader(directory, name, shader);
+        });
         diagnostic += "\nShader intermediates written to " + Project::pathUtf8(directory);
     }
     catch (const std::exception& error)

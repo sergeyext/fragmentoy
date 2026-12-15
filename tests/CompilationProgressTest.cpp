@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include "App/CompilationState.hpp"
+#include "Render/ImageInputs.hpp"
+#include "Render/ShaderPreparationWorker.hpp"
 #include "Ui/CompilationProgress.hpp"
 
 
@@ -58,4 +60,56 @@ TEST(CompilationProgressTest, OutputVisibilityAndBufferAreIndependent)
     output.open = true;
     output.complete(true, "");
     EXPECT_TRUE(output.open);
+}
+
+TEST(CompilationProgressTest, ReportsPerModuleBinaryMetricsAndBothTimings)
+{
+    Ftoy::Render::ImageProject project;
+    project.buffers[1].emplace();
+    project.cubeA.emplace();
+    project.sound.emplace();
+    project.volumeA.emplace();
+    Ftoy::Render::ShaderPreparationResult prepared;
+    prepared.shaders.resize(5);
+    // Structurally sized instructions, independent of opcode semantics.
+    const std::vector<std::uint32_t> raw {0x07230203u, 0x10000u, 0, 10, 0, 0x10000u, 0x20000u, 7};
+    const std::vector<std::uint32_t> optimized {0x07230203u, 0x10000u, 0, 10, 0, 0x10000u};
+    prepared.vertex.rawSpirv = raw;
+    prepared.vertex.spirv = optimized;
+    for (auto& shader : prepared.shaders)
+    {
+        shader.rawSpirv = raw;
+        shader.spirv = optimized;
+    }
+    prepared.shaders[1].spirv = raw; // Image has different optimized metrics.
+    const auto statistics = Ftoy::App::formatCompilationStatistics(4.56, 1.23, project, prepared);
+    EXPECT_EQ(statistics,
+        "Processed in 4.56 sec, compiled in 1.23 sec"
+        "\n\nVertex\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nBufferB\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nImage\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 2 instructions, 32 bytes"
+        "\n\nCubeA\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nSound\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nVolumeA\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes");
+    Ftoy::App::CompilationOutput output;
+    output.complete(true, "", statistics);
+    EXPECT_FALSE(output.open);
+    EXPECT_EQ(output.text, "Compilation succeeded\n\n" + statistics);
+    output.complete(false, "full driver log", statistics);
+    EXPECT_TRUE(output.open);
+    EXPECT_EQ(output.text, "Compilation failed\n\n" + statistics + "\n\nfull driver log");
+}
+
+TEST(CompilationProgressTest, OmitsAbsentSpirvAndHandlesMalformedInstructionLengths)
+{
+    Ftoy::Render::ImageProject project;
+    Ftoy::Render::ShaderPreparationResult prepared;
+    prepared.shaders.resize(1);
+    EXPECT_EQ(Ftoy::App::formatCompilationStatistics(0.25, 0.5, project, prepared),
+        "Processed in 0.25 sec, compiled in 0.50 sec");
+    prepared.shaders.front().rawSpirv = {0x07230203u, 0x10000u, 0, 10, 0, 0};
+    prepared.shaders.front().spirv = {0x07230203u, 0x10000u, 0, 10, 0, 0x30000u};
+    const auto statistics = Ftoy::App::formatCompilationStatistics(0, 0, project, prepared);
+    EXPECT_NE(statistics.find("glslang: unknown instructions, 24 bytes"), std::string::npos);
+    EXPECT_NE(statistics.find("Optimized SPIR-V: unknown instructions, 24 bytes"), std::string::npos);
 }

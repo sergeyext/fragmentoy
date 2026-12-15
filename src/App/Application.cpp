@@ -123,6 +123,8 @@ public:
     {
         requestedProject.reset();
         renderProject.reset();
+        processedDuration = 0.0;
+        driverDuration = 0.0;
         try
         {
             videos.beginCompile(session);
@@ -139,12 +141,13 @@ public:
                 finishCompile(false);
                 return false;
             }
+            processedDuration = prepared->duration;
             bool shaderFailure = false;
             const auto result = renderer->publishPrepared(project, *prepared, diagnostic, &shaderDiagnostics,
-                nullptr, &shaderFailure);
+                &driverDuration, &shaderFailure);
             if (shaderFailure)
                 dumpShaderFailure(path, project, *prepared, diagnostic);
-            finishCompile(result);
+            finishCompile(result, formatCompilationStatistics(processedDuration, driverDuration, project, *prepared));
             return result;
         }
         catch (const Video::VideoPending&)
@@ -293,14 +296,16 @@ private:
             return std::nullopt;
         }
         processedDuration = prepared->duration;
+        driverDuration = 0.0;
         bool shaderFailure = false;
         const auto result = renderer->publishPrepared(*renderProject, *prepared, diagnostic,
             &shaderDiagnostics, &driverDuration, &shaderFailure);
         if (shaderFailure)
             dumpShaderFailure(requestPath, *renderProject, *prepared, diagnostic);
+        const auto statistics = formatCompilationStatistics(processedDuration, driverDuration, *renderProject, *prepared);
         requestedProject.reset();
         renderProject.reset();
-        finishCompile(result);
+        finishCompile(result, statistics);
         return result;
     }
 
@@ -326,10 +331,10 @@ private:
         completion(std::move(response));
     }
 
-    void finishCompile(const bool result)
+    void finishCompile(const bool result, const std::string& statistics = {})
     {
         compilationState = result ? CompilationState::Succeeded : CompilationState::Failed;
-        compilationOutput.complete(result, diagnostic);
+        compilationOutput.complete(result, diagnostic, statistics);
         videos.prune(*renderer);
         if (!result)
         {
