@@ -290,6 +290,60 @@ void mainImage(out vec4 c, in vec2 p) { c = vec4(twice(p.x), twice(p.y), iTime, 
     EXPECT_TRUE(glsl.spirv.empty());
 }
 
+TEST(ShaderPreparation, DontInlineIsRestoredBeforeFinalValidation)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = R"(
+float twice(float x) { return x * 2.0; }
+void mainImage(out vec4 c, in vec2 p) { c = vec4(twice(p.x), twice(p.y), iTime, 1.0); }
+)";
+    const auto original = prepareShader(value);
+    ASSERT_TRUE(original.error.empty()) << original.error;
+    ASSERT_EQ(original.rawDisassembly.find(" DontInline "), std::string::npos);
+
+    value.spirvDontInline = true;
+    spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
+    SpirvToolOverrides overrides;
+    overrides.optimize = [&](const auto& marked, auto& output, auto&)
+    {
+        std::string assembly;
+        EXPECT_TRUE(tools.Disassemble(marked, &assembly));
+        EXPECT_NE(assembly.find(" DontInline "), std::string::npos);
+        // Simulate an optimizer stripping all DontInline flags.
+        output = original.rawSpirv;
+        return true;
+    };
+    auto validationCalls = 0;
+    overrides.validate = [&](const auto& words, auto&)
+    {
+        if (++validationCalls == 2)
+        {
+            std::string assembly;
+            EXPECT_TRUE(tools.Disassemble(words, &assembly));
+            EXPECT_NE(assembly.find(" DontInline "), std::string::npos);
+            EXPECT_NE(assembly.find("%main = OpFunction %void None "), std::string::npos);
+        }
+        return tools.Validate(words);
+    };
+    const auto result = prepareShaderWithTools(value, overrides);
+    ASSERT_TRUE(result.error.empty()) << result.error;
+    EXPECT_EQ(validationCalls, 2);
+    EXPECT_EQ(result.rawSpirv, original.rawSpirv);
+    EXPECT_NE(result.optimizedDisassembly.find(" DontInline "), std::string::npos);
+
+    overrides.validate = {};
+    overrides.optimize = [&](const auto&, auto& output, auto&)
+    {
+        output = original.rawSpirv;
+        output[5] = 0; // Invalid instruction word count.
+        return true;
+    };
+    const auto malformed = prepareShaderWithTools(value, overrides);
+    EXPECT_EQ(malformed.errorStage, "optimized SPIR-V validation");
+    EXPECT_FALSE(malformed.error.empty());
+}
+
 TEST(ShaderPreparation, ToolFailuresRetainEarlierArtifactsAndDiagnostics)
 {
     auto value = input();

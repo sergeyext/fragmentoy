@@ -141,15 +141,18 @@ static bool translateFragmentShader(const std::string& source, std::string& tran
 }
 
 
-// The input has already been validated. Preserve other function-control bits
-// and leave entry points alone; they cannot be called from other functions.
-static void markDontInline(std::vector<std::uint32_t>& words)
+// Preserve other function-control bits and leave entry points alone.
+// Check instruction bounds because optimizer output has not yet been validated.
+static bool markDontInline(std::vector<std::uint32_t>& words)
 {
     constexpr std::size_t headerWords = 5;
     constexpr auto entryPoint = static_cast<std::uint32_t>(spv::Op::OpEntryPoint);
     constexpr auto function = static_cast<std::uint32_t>(spv::Op::OpFunction);
     constexpr auto inlineMask = static_cast<std::uint32_t>(spv::FunctionControlMask::Inline);
     constexpr auto dontInlineMask = static_cast<std::uint32_t>(spv::FunctionControlMask::DontInline);
+
+    if (words.size() < headerWords)
+        return false;
 
     std::vector<std::uint32_t> entryPoints;
     // Entry point declarations precede all function definitions in SPIR-V.
@@ -158,6 +161,9 @@ static void markDontInline(std::vector<std::uint32_t>& words)
         const auto instruction = words[offset];
         const auto count = instruction >> spv::WordCountShift;
         const auto opcode = instruction & spv::OpCodeMask;
+        if (count == 0 || count > words.size() - offset ||
+            (opcode == entryPoint && count < 3) || (opcode == function && count < 5))
+            return false;
         if (opcode == entryPoint)
             entryPoints.push_back(words[offset + 2]);
         else if (opcode == function &&
@@ -165,6 +171,7 @@ static void markDontInline(std::vector<std::uint32_t>& words)
             words[offset + 3] = (words[offset + 3] & ~inlineMask) | dontInlineMask;
         offset += count;
     }
+    return true;
 }
 
 
@@ -318,7 +325,11 @@ static void generateSpirv(
     if (dontInline)
     {
         markedSpirv = result.rawSpirv;
-        markDontInline(markedSpirv);
+        if (!markDontInline(markedSpirv))
+        {
+            result.error = "Cannot mark malformed SPIR-V module as DontInline";
+            return;
+        }
     }
     const auto& optimizerInput = dontInline ? markedSpirv : result.rawSpirv;
     const auto optimized = overrides.optimize ? overrides.optimize(optimizerInput, result.spirv, toolDiagnostic) :
@@ -335,6 +346,13 @@ static void generateSpirv(
         return;
     }
     result.errorStage = "optimized SPIR-V validation";
+    // Reapply the hint to every surviving non-entry function before validation
+    // and disassembly of the exact binary that will be sent to OpenGL.
+    if (dontInline && !markDontInline(result.spirv))
+    {
+        result.error = "Cannot mark malformed optimized SPIR-V module as DontInline";
+        return;
+    }
     toolDiagnostic.clear();
     const auto optimizedValid = overrides.validate ? overrides.validate(result.spirv, toolDiagnostic) :
         tools.Validate(result.spirv);
