@@ -661,7 +661,8 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::Text("%.2f s", frame.playbackFrame.time);
-    ImGui::SameLine();
+    const auto metricSpacing = ImGui::GetStyle().ItemSpacing.x * 2.0f;
+    ImGui::SameLine(0.0f, metricSpacing);
     ImGui::AlignTextToFramePadding();
     const auto milliseconds = frame.getGpuFrameTimeMs();
     if (milliseconds)
@@ -675,7 +676,7 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
         showFrameTime = !showFrameTime;
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, metricSpacing);
     ImGui::AlignTextToFramePadding();
     ImGui::Text("%d x %d", width, height);
     ImGui::SameLine();

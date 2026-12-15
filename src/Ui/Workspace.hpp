@@ -175,7 +175,7 @@ private:
     std::optional<Project::SourceId> requestedTab;
     float previewFraction = 0.5f;
     float outputFraction = 0.3f;
-    bool showFrameTime = false;
+    bool showFrameTime = true;
     ChannelDock channelDock = ChannelDock::Right;
     ChannelDrag channelDrag;
     bool channelDragStarted = false;
