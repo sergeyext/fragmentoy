@@ -1222,6 +1222,122 @@ TEST(AutomatedApplicationTest, NewMcpCompileSupersedesPreviousRequest)
     std::filesystem::remove_all(directory);
 }
 
+TEST(AutomatedApplicationTest, SupersededCompileAndPlaybackPreserveLastCompilationOutput)
+{
+    const auto directory = std::filesystem::temp_directory_path() / ("fragmentoy-output-superseded-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    std::binary_semaphore entered(0);
+    std::binary_semaphore proceed(0);
+    auto calls = 0;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.asynchronousShaders = true;
+    run.frames = 6;
+    run.frameActions.resize(6);
+    run.prepareShader = [&](const auto& input)
+    {
+        if (++calls == 3)
+        {
+            entered.release();
+            if (!proceed.try_acquire_for(std::chrono::seconds(10)))
+                throw std::runtime_error("Shader preparation gate timed out");
+        }
+        return Ftoy::Render::prepareShader(input);
+    };
+    auto output = std::vector<Ftoy::App::CompilationOutput> {};
+    for (auto& action : run.frameActions)
+        action.observeCompilationOutput = [&](const auto& value) { output.emplace_back(value); };
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "invalid shader";
+    };
+    run.frameActions[1].requestCompile = true;
+    run.frameActions[2].waitForShader = true;
+    run.frameActions[2].expectCompileFailure = true;
+    run.frameActions[3].edit = [project](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = project.image.source;
+    };
+    run.frameActions[3].requestCompile = true;
+    run.frameActions[4].beforeFrame = [&]
+    {
+        if (!entered.try_acquire_for(std::chrono::seconds(5)))
+            throw std::runtime_error("Shader worker did not start");
+    };
+    run.frameActions[4].cancelPendingCompile = true;
+    run.frameActions[4].togglePause = true;
+    run.frameActions[5].beforeFrame = [&] { proceed.release(); };
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    ASSERT_EQ(output.size(), 6u);
+    EXPECT_FALSE(output[0].open);
+    EXPECT_TRUE(output[2].open);
+    EXPECT_TRUE(output[2].text.starts_with("Compilation failed"));
+    EXPECT_EQ(output[3].text, output[2].text);
+    EXPECT_EQ(output[4].text, output[2].text);
+    EXPECT_EQ(output[5].text, output[2].text);
+    EXPECT_TRUE(output[5].open);
+    std::filesystem::remove_all(directory);
+}
+
+static GLsync GLAPIENTRY failSoundFence(GLenum, GLbitfield)
+{
+    return nullptr;
+}
+
+TEST(AutomatedApplicationTest, SoundPlaybackDiagnosticDoesNotEraseCompilationOutput)
+{
+    const auto directory = std::filesystem::temp_directory_path() / ("fragmentoy-output-sound-error-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    project.sound.emplace().source = "vec2 mainSound(int samp, float time) { return vec2(0); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    struct FenceGuard
+    {
+        PFNGLFENCESYNCPROC original = nullptr;
+        void install()
+        {
+            original = __glewFenceSync;
+            __glewFenceSync = failSoundFence;
+        }
+        ~FenceGuard()
+        {
+            if (original != nullptr)
+                __glewFenceSync = original;
+        }
+    } fence;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frameActions.resize(1);
+    run.frameActions[0].beforeFrame = [&] { fence.install(); };
+    auto output = Ftoy::App::CompilationOutput {};
+    auto observed = false;
+    run.frameActions[0].observeCompilationOutput = [&](const auto& value)
+    {
+        output = value;
+        observed = true;
+    };
+    try
+    {
+        static_cast<void>(Ftoy::App::runAutomated(run));
+        FAIL() << "Expected the forced Sound submission error";
+    }
+    catch (const std::runtime_error& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("Sound readback submission failed"), std::string::npos);
+    }
+    EXPECT_TRUE(observed);
+    EXPECT_FALSE(output.open);
+    EXPECT_TRUE(output.text.starts_with("Compilation succeeded"));
+    EXPECT_EQ(output.text.find("Sound readback submission failed"), std::string::npos);
+    std::filesystem::remove_all(directory);
+}
+
 TEST(AutomatedApplicationTest, StartupSpirvOverrideAndUnsupportedCapability)
 {
     auto run = configuration();

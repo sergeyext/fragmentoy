@@ -7,7 +7,9 @@
 
 #include "ChannelLayout.hpp"
 #include "ChannelPicker.hpp"
+#include "CompilationConsole.hpp"
 #include "PlaybackMetric.hpp"
+#include "SpirvOptionsMenu.hpp"
 #include "Workspace.hpp"
 
 #include <imgui_stdlib.h>
@@ -99,28 +101,6 @@ static bool themeButton(const bool lightTheme)
     return pressed;
 }
 
-static bool outputButton(const bool open)
-{
-    const auto size = ImGui::GetFrameHeight();
-    if (open)
-        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-    const auto pressed = ImGui::Button("##output", {size, size});
-    if (open)
-        ImGui::PopStyleColor();
-    ImGui::SetItemTooltip("Toggle compilation output");
-    const auto min = ImGui::GetItemRectMin();
-    const auto max = ImGui::GetItemRectMax();
-    const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
-    const auto unit = size / 24.0f;
-    const auto color = ImGui::GetColorU32(ImGuiCol_Text);
-    auto* draw = ImGui::GetWindowDrawList();
-    const auto point = [&](float x, float y) { return ImVec2(center.x + x * unit, center.y + y * unit); };
-    draw->AddLine(point(-7, -5), point(-1, 0), color, 1.6f * unit);
-    draw->AddLine(point(-1, 0), point(-7, 5), color, 1.6f * unit);
-    draw->AddLine(point(1, 5), point(8, 5), color, 1.6f * unit);
-    return pressed;
-}
-
 void Workspace::drawFrame(WorkspaceFrame& frame)
 {
     auto& pendingAction = frame.actions.pendingAction;
@@ -182,25 +162,10 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
             ImGui::Separator();
             if (ImGui::MenuItem("Enable SPIR-V compilation", nullptr, frame.spirvEnabled, frame.spirvSupported))
                 frame.setSpirvEnabled(!frame.spirvEnabled);
-            if (ImGui::BeginMenu("SPIR-V Options", frame.spirvSupported && frame.spirvEnabled))
-            {
-                using Render::SpirvOptimization;
-                if (ImGui::MenuItem("Optimize conservative", nullptr, frame.spirvOptimization == SpirvOptimization::Conservative))
-                    frame.setSpirvOptimization(SpirvOptimization::Conservative);
-                if (ImGui::MenuItem("Optimize performance", nullptr, frame.spirvOptimization == SpirvOptimization::Performance))
-                    frame.setSpirvOptimization(SpirvOptimization::Performance);
-                if (ImGui::MenuItem("Optimize size", nullptr, frame.spirvOptimization == SpirvOptimization::Size))
-                    frame.setSpirvOptimization(SpirvOptimization::Size);
-                ImGui::Separator();
-                if (ImGui::MenuItem("Don't inline", nullptr, frame.spirvDontInline))
-                    frame.setSpirvDontInline(!frame.spirvDontInline);
-                if (ImGui::MenuItem("Don't unroll", nullptr, frame.spirvDontUnroll))
-                    frame.setSpirvDontUnroll(!frame.spirvDontUnroll);
-                ImGui::Separator();
-                if (ImGui::MenuItem("Always save intermediates", nullptr, frame.alwaysSaveIntermediates))
-                    frame.setAlwaysSaveIntermediates(!frame.alwaysSaveIntermediates);
-                ImGui::EndMenu();
-            }
+            drawSpirvOptionsMenu({frame.spirvSupported, frame.spirvEnabled, frame.spirvOptimization,
+                frame.spirvDontInline, frame.spirvDontUnroll, frame.alwaysSaveIntermediates,
+                frame.setSpirvOptimization, frame.setSpirvDontInline, frame.setSpirvDontUnroll,
+                frame.setAlwaysSaveIntermediates});
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();
@@ -314,8 +279,10 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::EndPopup();
     }
     const auto available = ImGui::GetContentRegionAvail();
+    const auto console = compilationConsoleLayout(available, ImGui::GetFrameHeight(),
+        ImGui::GetStyle().ItemSpacing.y, outputFraction, frame.compilationOutput.open, fullscreen);
     channelDragStarted = false;
-    if (fullscreen)
+    if (console.fullscreen)
     {
         advanceChannelDrag(channelDrag, false, ImGui::IsMouseDown(ImGuiMouseButton_Left), true, std::nullopt);
         const float previewWidth = std::max(0.0f, std::min(available.x, available.y * 16.0f / 9.0f));
@@ -326,17 +293,8 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
         ImGui::End();
         return;
     }
-    const auto statusHeight = std::min(std::max(0.0f, available.y), ImGui::GetFrameHeight());
-    const auto gap = std::min(ImGui::GetStyle().ItemSpacing.y, std::max(0.0f, available.y - statusHeight));
-    const auto bodyHeight = std::max(0.0f, available.y - statusHeight - gap);
-    const auto outputSplitterHeight = std::max(6.0f, gap);
-    const auto splitHeight = bodyHeight - outputSplitterHeight;
-    const auto minimumPaneHeight = 2.0f * ImGui::GetFrameHeight();
-    const bool showOutput = frame.compilationOutput.open && available.x >= 3.0f &&
-        splitHeight >= 2.0f * minimumPaneHeight;
-    const auto outputHeight = showOutput
-        ? std::clamp(splitHeight * outputFraction, minimumPaneHeight, splitHeight - minimumPaneHeight) : 0.0f;
-    const auto contentHeight = showOutput ? splitHeight - outputHeight : bodyHeight;
+    const auto statusHeight = console.statusHeight;
+    const auto contentHeight = console.contentHeight;
     const auto contentOrigin = ImGui::GetCursorScreenPos();
     if (contentHeight >= 1.0f && available.x >= 3.0f)
     {
@@ -402,30 +360,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     }
     else
         advanceChannelDrag(channelDrag, false, ImGui::IsMouseDown(ImGuiMouseButton_Left), true, std::nullopt);
-    if (showOutput)
-    {
-        const ImVec2 splitterPos {contentOrigin.x, contentOrigin.y + contentHeight};
-        ImGui::SetCursorScreenPos(splitterPos);
-        ImGui::InvisibleButton("Output splitter", {available.x, outputSplitterHeight});
-        const bool splitterHovered = ImGui::IsItemHovered();
-        const bool splitterActive = ImGui::IsItemActive();
-        if (splitterHovered || splitterActive)
-            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
-        if (splitterActive)
-            outputFraction = std::clamp(outputHeight - ImGui::GetIO().MouseDelta.y,
-                minimumPaneHeight, splitHeight - minimumPaneHeight) / splitHeight;
-        const ImU32 splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive :
-            splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator);
-        const auto splitterY = splitterPos.y + outputSplitterHeight * 0.5f;
-        ImGui::GetWindowDrawList()->AddLine({splitterPos.x, splitterY},
-            {splitterPos.x + available.x, splitterY}, splitterColor);
-        ImGui::SetCursorScreenPos({contentOrigin.x, contentOrigin.y + bodyHeight - outputHeight});
-        ImGui::PushFont(codeFont);
-        auto& text = frame.compilationOutput.text;
-        ImGui::InputTextMultiline("##Compilation output", text.data(), text.size() + 1,
-            {available.x, outputHeight}, ImGuiInputTextFlags_ReadOnly);
-        ImGui::PopFont();
-    }
+    drawCompilationConsole(console, contentOrigin, available.x, outputFraction, frame.compilationOutput.text, codeFont);
     if (statusHeight >= 1.0f && available.x >= 1.0f)
     {
         ImGui::SetCursorScreenPos({contentOrigin.x, contentOrigin.y + available.y - statusHeight});
@@ -446,8 +381,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                 editor.SetPalette(palette);
         }
         ImGui::SameLine();
-        if (outputButton(frame.compilationOutput.open))
-            frame.compilationOutput.open = !frame.compilationOutput.open;
+        drawCompilationOutputButton(frame.compilationOutput);
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
         ImGui::AlignTextToFramePadding();
         if (frame.mcpStatus == McpStatus::Disabled)

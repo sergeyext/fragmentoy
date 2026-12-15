@@ -14,6 +14,7 @@
 #include "Git/LineDiff.hpp"
 
 #include "ChannelPicker.hpp"
+#include "CompilationConsole.hpp"
 #include "CompilationProgress.hpp"
 #include "GutterGeometry.hpp"
 #include "Workspace.hpp"
@@ -512,8 +513,7 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const float columnWidth,
             ? std::string("Compilation failed")
             : std::to_string(frame.shaderDiagnostics.size()) +
               (frame.shaderDiagnostics.size() == 1 ? " error" : " errors");
-        if (ImGui::Button(label.c_str()))
-            frame.compilationOutput.open = true;
+        drawCompilationErrorButton(label.c_str(), frame.compilationOutput);
     }
     char count[64];
     std::snprintf(count, sizeof(count), "%zu chars", editors[sourceIndex(selected)].GetText().size());

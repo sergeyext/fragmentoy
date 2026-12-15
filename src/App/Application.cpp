@@ -591,6 +591,8 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
             throw std::runtime_error("Shader frame could not be completed");
         if (configuration.asynchronousShaders && configuration.asynchronousVideo && lifecycle.compilePending)
             diagnostic.clear();
+        if (action != nullptr && action->observeCompilationOutput)
+            action->observeCompilationOutput(lifecycle.compilationOutput);
         if (!diagnostic.empty())
             throw std::runtime_error("Sound playback failed: " + diagnostic);
         if (action != nullptr && action->observeCompilationState)

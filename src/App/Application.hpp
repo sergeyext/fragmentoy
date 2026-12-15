@@ -33,6 +33,7 @@ struct AutomatedFrame
     bool cancelPendingCompile = false;
     std::function<void(bool)> manualCompileResult;
     std::function<void(CompilationState)> observeCompilationState;
+    std::function<void(const CompilationOutput&)> observeCompilationOutput;
     bool compile = false;
     bool expectCompileFailure = false;
     bool requestCompile = false;
