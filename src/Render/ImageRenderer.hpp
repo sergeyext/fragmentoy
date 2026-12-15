@@ -81,6 +81,8 @@ public:
     void resetSound();
     [[nodiscard]] std::size_t getSoundOccupiedSlots() const;
     [[nodiscard]] std::size_t getSoundUsableSlots() const;
+    // Sizes of published programs in preparation order; zero means unavailable.
+    [[nodiscard]] std::vector<std::size_t> getInternalBinarySizes() const;
     [[nodiscard]] unsigned getTexture() const;
     [[nodiscard]] unsigned getBufferTexture(int index) const;
     bool capture(CaptureTarget target, double scale, CapturedImage& result, std::string& error);

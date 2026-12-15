@@ -46,7 +46,8 @@ static std::optional<std::size_t> instructionCount(const std::span<const std::ui
 }
 
 std::string formatCompilationStatistics(const double processed, const double compiled,
-    const Render::ImageProject& project, const Render::ShaderPreparationResult& prepared)
+    const Render::ImageProject& project, const Render::ShaderPreparationResult& prepared,
+    const std::span<const std::size_t> internalBinarySizes)
 {
     auto result = Ui::formatCompilationDurations(processed, compiled);
     struct Metrics
@@ -55,6 +56,16 @@ std::string formatCompilationStatistics(const double processed, const double com
         std::size_t bytes = 0;
     };
     Metrics rawTotal, optimizedTotal;
+    std::size_t internalTotal = 0;
+    std::size_t unavailableInternal = 0;
+    std::size_t moduleIndex = 0;
+    const auto appendInternal = [&](const std::size_t bytes, const bool partial = false)
+    {
+        result += "\n  Internal binary: ";
+        result += bytes == 0 ? "unavailable" : std::to_string(bytes) + " bytes";
+        if (bytes != 0 && partial)
+            result += " (partial)";
+    };
     constexpr auto rawLabel = "glslang SPIR-V";
     constexpr auto optimizedLabel = "Optimized SPIR-V";
     const auto append = [&](const char* label, const Metrics& metrics)
@@ -80,17 +91,31 @@ std::string formatCompilationStatistics(const double processed, const double com
     };
     forEachPreparedModule(project, prepared, [&](const std::string& name, const Render::PreparedShader& shader)
     {
-        if (&shader == &prepared.vertex || (shader.rawSpirv.empty() && shader.spirv.empty()))
+        if (&shader == &prepared.vertex)
+            return;
+        const auto index = moduleIndex++;
+        const bool hasInternalSize = index < internalBinarySizes.size();
+        if (!hasInternalSize && shader.rawSpirv.empty() && shader.spirv.empty())
             return;
         result += "\n\n" + name;
         appendModule(rawLabel, shader.rawSpirv, rawTotal);
         appendModule(optimizedLabel, shader.spirv, optimizedTotal);
+        if (hasInternalSize)
+        {
+            const auto size = internalBinarySizes[index];
+            appendInternal(size);
+            internalTotal += size;
+            if (size == 0)
+                ++unavailableInternal;
+        }
     });
-    if (rawTotal.bytes != 0 || optimizedTotal.bytes != 0)
+    if (rawTotal.bytes != 0 || optimizedTotal.bytes != 0 || !internalBinarySizes.empty())
     {
         result += "\n\nTotal";
         append(rawLabel, rawTotal);
         append(optimizedLabel, optimizedTotal);
+        if (!internalBinarySizes.empty())
+            appendInternal(internalTotal, unavailableInternal != 0 || internalBinarySizes.size() < moduleIndex);
     }
     return result;
 }

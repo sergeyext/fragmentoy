@@ -147,7 +147,9 @@ public:
                 &driverDuration, &shaderFailure);
             if (shaderFailure)
                 dumpShaderFailure(path, project, *prepared, diagnostic);
-            finishCompile(result, formatCompilationStatistics(processedDuration, driverDuration, project, *prepared));
+            const auto internalSizes = result ? renderer->getInternalBinarySizes() : std::vector<std::size_t>{};
+            finishCompile(result, formatCompilationStatistics(processedDuration, driverDuration, project, *prepared,
+                internalSizes));
             return result;
         }
         catch (const Video::VideoPending&)
@@ -302,7 +304,9 @@ private:
             &shaderDiagnostics, &driverDuration, &shaderFailure);
         if (shaderFailure)
             dumpShaderFailure(requestPath, *renderProject, *prepared, diagnostic);
-        const auto statistics = formatCompilationStatistics(processedDuration, driverDuration, *renderProject, *prepared);
+        const auto internalSizes = result ? renderer->getInternalBinarySizes() : std::vector<std::size_t>{};
+        const auto statistics = formatCompilationStatistics(processedDuration, driverDuration, *renderProject, *prepared,
+            internalSizes);
         requestedProject.reset();
         renderProject.reset();
         finishCompile(result, statistics);

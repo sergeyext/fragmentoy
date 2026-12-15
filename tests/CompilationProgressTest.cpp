@@ -1,3 +1,4 @@
+#include <array>
 #include <limits>
 
 #include <gtest/gtest.h>
@@ -82,15 +83,16 @@ TEST(CompilationProgressTest, ReportsPerModuleBinaryMetricsAndBothTimings)
         shader.spirv = optimized;
     }
     prepared.shaders[1].spirv = raw; // Image has different optimized metrics.
-    const auto statistics = Ftoy::App::formatCompilationStatistics(4.56, 1.23, project, prepared);
+    const std::array<std::size_t, 5> internalSizes {100, 200, 300, 400, 500};
+    const auto statistics = Ftoy::App::formatCompilationStatistics(4.56, 1.23, project, prepared, internalSizes);
     EXPECT_EQ(statistics,
         "Processed in 4.56 sec, compiled in 1.23 sec"
-        "\n\nBufferB\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nImage\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 2 instructions, 32 bytes"
-        "\n\nCubeA\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nSound\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nVolumeA\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nTotal\n  glslang SPIR-V: 10 instructions, 160 bytes\n  Optimized SPIR-V: 6 instructions, 128 bytes");
+        "\n\nBufferB\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes\n  Internal binary: 100 bytes"
+        "\n\nImage\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 2 instructions, 32 bytes\n  Internal binary: 200 bytes"
+        "\n\nCubeA\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes\n  Internal binary: 300 bytes"
+        "\n\nSound\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes\n  Internal binary: 400 bytes"
+        "\n\nVolumeA\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes\n  Internal binary: 500 bytes"
+        "\n\nTotal\n  glslang SPIR-V: 10 instructions, 160 bytes\n  Optimized SPIR-V: 6 instructions, 128 bytes\n  Internal binary: 1500 bytes");
     Ftoy::App::CompilationOutput output;
     output.complete(true, "", statistics);
     EXPECT_FALSE(output.open);
@@ -114,4 +116,32 @@ TEST(CompilationProgressTest, OmitsAbsentSpirvAndHandlesMalformedInstructionLeng
     EXPECT_NE(statistics.find("Optimized SPIR-V: unknown instructions, 24 bytes"), std::string::npos);
     EXPECT_NE(statistics.find("\n\nTotal\n  glslang SPIR-V: unknown instructions, 24 bytes"
         "\n  Optimized SPIR-V: unknown instructions, 24 bytes"), std::string::npos);
+}
+
+TEST(CompilationProgressTest, ReportsInternalBinaryWithoutSpirvAndHandlesUnavailableSizes)
+{
+    Ftoy::Render::ImageProject project;
+    project.buffers[2].emplace();
+    Ftoy::Render::ShaderPreparationResult prepared;
+    prepared.shaders.resize(2);
+    const std::array<std::size_t, 2> sizes {128, 256};
+    EXPECT_EQ(Ftoy::App::formatCompilationStatistics(0, 0, project, prepared, sizes),
+        "Processed in 0.00 sec, compiled in 0.00 sec"
+        "\n\nBufferC\n  Internal binary: 128 bytes"
+        "\n\nImage\n  Internal binary: 256 bytes"
+        "\n\nTotal\n  Internal binary: 384 bytes");
+
+    const std::array<std::size_t, 2> partial {0, 256};
+    EXPECT_EQ(Ftoy::App::formatCompilationStatistics(0, 0, project, prepared, partial),
+        "Processed in 0.00 sec, compiled in 0.00 sec"
+        "\n\nBufferC\n  Internal binary: unavailable"
+        "\n\nImage\n  Internal binary: 256 bytes"
+        "\n\nTotal\n  Internal binary: 256 bytes (partial)");
+
+    const std::array<std::size_t, 2> unavailable {0, 0};
+    EXPECT_EQ(Ftoy::App::formatCompilationStatistics(0, 0, project, prepared, unavailable),
+        "Processed in 0.00 sec, compiled in 0.00 sec"
+        "\n\nBufferC\n  Internal binary: unavailable"
+        "\n\nImage\n  Internal binary: unavailable"
+        "\n\nTotal\n  Internal binary: unavailable");
 }

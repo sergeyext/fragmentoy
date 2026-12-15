@@ -1044,6 +1044,30 @@ void mainImage(out vec4 color, in vec2 p)
     EXPECT_EQ(result[3], 255);
 }
 
+TEST_F(ImageRendererTest, ReportsInternalBinarySizesForPublishedPrograms)
+{
+    ImageRenderer renderer;
+    EXPECT_TRUE(renderer.getInternalBinarySizes().empty());
+    ImageProject project;
+    project.buffers[2].emplace();
+    project.buffers[2]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(p, 0, 1); }";
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    std::string error;
+    for (const bool spirv : {false, true})
+    {
+        if (spirv && !renderer.getSpirvSupported())
+            continue;
+        renderer.setSpirvEnabled(spirv);
+        ASSERT_TRUE(renderer.compile(project, error)) << error;
+        EXPECT_EQ(renderer.getInternalBinarySizes().size(), 2u);
+        EXPECT_EQ(glGetError(), GL_NO_ERROR);
+    }
+    project.buffers[2].reset();
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_EQ(renderer.getInternalBinarySizes().size(), 1u);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
 TEST_F(ImageRendererTest, FailedCompileKeepsPreviousProgram)
 {
     ImageRenderer renderer;

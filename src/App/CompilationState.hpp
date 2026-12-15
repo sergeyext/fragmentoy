@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 
 
@@ -32,5 +34,6 @@ struct CompilationOutput
 };
 
 [[nodiscard]] std::string formatCompilationStatistics(double processed, double compiled,
-    const Render::ImageProject& project, const Render::ShaderPreparationResult& prepared);
+    const Render::ImageProject& project, const Render::ShaderPreparationResult& prepared,
+    std::span<const std::size_t> internalBinarySizes = {});
 }

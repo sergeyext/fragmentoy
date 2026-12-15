@@ -1040,6 +1040,7 @@ bool ImageRenderer::compilePass(
         return false;
     }
     unsigned candidate = glCreateProgram();
+    glProgramParameteri(candidate, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
     glAttachShader(candidate, vertexShader);
     glAttachShader(candidate, fs);
     const auto linkStarted = std::chrono::steady_clock::now();
@@ -1828,6 +1829,21 @@ void ImageRenderer::restart()
     resetPending = true;
     resetSound();
     captureValid.fill(false);
+}
+
+std::vector<std::size_t> ImageRenderer::getInternalBinarySizes() const
+{
+    std::vector<std::size_t> sizes;
+    sizes.reserve(passes.size());
+    for (const auto& pass : passes)
+    {
+        if (!pass.program)
+            continue;
+        GLint size = 0;
+        glGetProgramiv(pass.program, GL_PROGRAM_BINARY_LENGTH, &size);
+        sizes.push_back(static_cast<std::size_t>(std::max(0, size)));
+    }
+    return sizes;
 }
 
 unsigned ImageRenderer::getTexture() const
