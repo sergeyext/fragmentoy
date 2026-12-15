@@ -72,6 +72,7 @@ struct AutomatedRun
     std::optional<bool> spirvOverride;
     bool forceSpirvUnsupported = false;
     std::function<void(bool)> reportSpirvCapability;
+    std::function<void()> beforeRenderer;
     Render::ShaderPreparationWorker::Prepare prepareShader = Render::prepareShader;
     std::function<void()> videoInitializing;
     std::vector<AutomatedFrame> frameActions;

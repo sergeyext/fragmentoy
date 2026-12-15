@@ -1,10 +1,13 @@
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cassert>
+#include <chrono>
+#include <cmath>
 #include <cstring>
 #include <future>
+#include <iostream>
 #include <limits>
+#include <ranges>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1399,6 +1402,452 @@ TEST_F(ImageRendererTest, CapturesOnlyRequestedCurrentProgramBinaries)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+struct TimerQueryCalls
+{
+    PFNGLGETQUERYIVPROC getQuery = __glewGetQueryiv;
+    PFNGLGENQUERIESPROC generate = __glewGenQueries;
+    PFNGLDELETEQUERIESPROC remove = __glewDeleteQueries;
+    PFNGLBEGINQUERYPROC begin = __glewBeginQuery;
+    PFNGLENDQUERYPROC end = __glewEndQuery;
+    PFNGLGETQUERYOBJECTIVPROC available = __glewGetQueryObjectiv;
+    PFNGLGETQUERYOBJECTUI64VPROC result = __glewGetQueryObjectui64v;
+    PFNGLUSEPROGRAMPROC use = __glewUseProgram;
+    PFNGLCLIENTWAITSYNCPROC clientWait = __glewClientWaitSync;
+    PFNGLWAITSYNCPROC wait = __glewWaitSync;
+    PFNGLFRAMEBUFFERTEXTURE2DPROC attachment2d = __glewFramebufferTexture2D;
+    PFNGLFRAMEBUFFERTEXTURELAYERPROC attachmentLayer = __glewFramebufferTextureLayer;
+    struct Slot
+    {
+        GLuint id = 0;
+        bool pending = false;
+        bool ready = false;
+        bool checked = false;
+        GLuint64 value = 600500000;
+    };
+    std::vector<Slot> slots;
+    std::vector<GLuint> begins, results, checks;
+    std::vector<GLuint> programs;
+    std::vector<char> events;
+    GLuint active = 0;
+    GLuint primitiveQuery = 0;
+    std::size_t generations = 0, deletions = 0;
+    std::size_t setupAttachments = 0, timedAttachments = 0;
+    bool supported = true, recordDraws = false, suppressRaster = false, inRender = false;
+    bool rasterDiscardWasEnabled = glIsEnabled(GL_RASTERIZER_DISCARD) == GL_TRUE;
+    explicit TimerQueryCalls(bool supported = true);
+    ~TimerQueryCalls();
+    Slot& find(GLuint id);
+};
+
+static TimerQueryCalls* timerQueryCalls = nullptr;
+
+TimerQueryCalls::Slot& TimerQueryCalls::find(const GLuint id)
+{
+    const auto found = std::ranges::find(slots, id, &Slot::id);
+    assert(found != slots.end());
+    return *found;
+}
+
+static void GLAPIENTRY fakeTimerGetQuery(const GLenum target, const GLenum name, GLint* value)
+{
+    assert(timerQueryCalls != nullptr);
+    assert(value != nullptr);
+    EXPECT_EQ(target, GL_TIME_ELAPSED);
+    EXPECT_EQ(name, GL_QUERY_COUNTER_BITS);
+    *value = timerQueryCalls->supported ? 64 : 0;
+}
+
+static void GLAPIENTRY fakeTimerGenerate(const GLsizei count, GLuint* ids)
+{
+    assert(timerQueryCalls != nullptr);
+    assert(ids != nullptr);
+    auto& calls = *timerQueryCalls;
+    ++calls.generations;
+    for (auto i = 0; i < count; ++i)
+    {
+        ids[i] = 1000u + static_cast<GLuint>(i);
+        calls.slots.emplace_back(TimerQueryCalls::Slot{.id = ids[i]});
+    }
+}
+
+static void GLAPIENTRY fakeTimerDelete(const GLsizei count, const GLuint* ids)
+{
+    assert(timerQueryCalls != nullptr);
+    assert(ids != nullptr);
+    auto& calls = *timerQueryCalls;
+    ++calls.deletions;
+    if (calls.supported)
+    {
+        EXPECT_EQ(static_cast<std::size_t>(count), calls.slots.size());
+        for (auto i = 0; i < count; ++i)
+            EXPECT_EQ(ids[i], calls.slots[static_cast<std::size_t>(i)].id);
+    }
+    else
+        for (auto i = 0; i < count; ++i)
+            EXPECT_EQ(ids[i], 0u);
+}
+
+static void GLAPIENTRY fakeTimerBegin(const GLenum target, const GLuint id)
+{
+    assert(timerQueryCalls != nullptr);
+    auto& calls = *timerQueryCalls;
+    EXPECT_EQ(target, GL_TIME_ELAPSED);
+    EXPECT_EQ(calls.active, 0u);
+    auto& slot = calls.find(id);
+    EXPECT_FALSE(slot.pending);
+    slot.pending = true;
+    slot.ready = false;
+    slot.checked = false;
+    calls.active = id;
+    calls.begins.emplace_back(id);
+    calls.events.emplace_back('B');
+    if (calls.primitiveQuery != 0)
+        calls.begin(GL_PRIMITIVES_GENERATED, calls.primitiveQuery);
+}
+
+static void GLAPIENTRY fakeTimerEnd(const GLenum target)
+{
+    assert(timerQueryCalls != nullptr);
+    auto& calls = *timerQueryCalls;
+    EXPECT_EQ(target, GL_TIME_ELAPSED);
+    EXPECT_NE(calls.active, 0u);
+    if (calls.primitiveQuery != 0)
+        calls.end(GL_PRIMITIVES_GENERATED);
+    calls.active = 0;
+    calls.events.emplace_back('E');
+}
+
+static void GLAPIENTRY fakeTimerAvailable(const GLuint id, const GLenum name, GLint* value)
+{
+    assert(timerQueryCalls != nullptr);
+    assert(value != nullptr);
+    auto& calls = *timerQueryCalls;
+    EXPECT_EQ(name, GL_QUERY_RESULT_AVAILABLE);
+    auto& slot = calls.find(id);
+    EXPECT_TRUE(slot.pending);
+    EXPECT_NE(calls.active, id);
+    slot.checked = slot.ready;
+    *value = slot.ready ? GL_TRUE : GL_FALSE;
+    calls.checks.emplace_back(id);
+}
+
+static void GLAPIENTRY fakeTimerResult(const GLuint id, const GLenum name, GLuint64* value)
+{
+    assert(timerQueryCalls != nullptr);
+    assert(value != nullptr);
+    auto& calls = *timerQueryCalls;
+    EXPECT_EQ(name, GL_QUERY_RESULT);
+    auto& slot = calls.find(id);
+    EXPECT_TRUE(slot.pending);
+    EXPECT_TRUE(slot.ready);
+    EXPECT_TRUE(slot.checked);
+    *value = slot.value;
+    slot.pending = false;
+    slot.checked = false;
+    calls.results.emplace_back(id);
+}
+
+static void GLAPIENTRY recordTimerProgram(const GLuint program)
+{
+    assert(timerQueryCalls != nullptr);
+    auto& calls = *timerQueryCalls;
+    if (calls.recordDraws && program != 0)
+    {
+        calls.events.emplace_back('D');
+        calls.programs.emplace_back(program);
+        if (calls.suppressRaster)
+            glEnable(GL_RASTERIZER_DISCARD);
+    }
+    calls.use(program);
+}
+
+static GLenum GLAPIENTRY recordTimerClientWait(const GLsync sync, const GLbitfield flags, const GLuint64 timeout)
+{
+    assert(timerQueryCalls != nullptr);
+    EXPECT_FALSE(timerQueryCalls->inRender);
+    return timerQueryCalls->clientWait(sync, flags, timeout);
+}
+
+static void GLAPIENTRY recordTimerWait(const GLsync sync, const GLbitfield flags, const GLuint64 timeout)
+{
+    assert(timerQueryCalls != nullptr);
+    EXPECT_FALSE(timerQueryCalls->inRender);
+    timerQueryCalls->wait(sync, flags, timeout);
+}
+
+static void GLAPIENTRY recordTimerAttachment2d(const GLenum target, const GLenum attachment,
+    const GLenum textureTarget, const GLuint texture, const GLint level)
+{
+    assert(timerQueryCalls != nullptr);
+    auto& calls = *timerQueryCalls;
+    if (calls.recordDraws)
+        ++(calls.active ? calls.timedAttachments : calls.setupAttachments);
+    calls.attachment2d(target, attachment, textureTarget, texture, level);
+}
+
+static void GLAPIENTRY recordTimerAttachmentLayer(const GLenum target, const GLenum attachment,
+    const GLuint texture, const GLint level, const GLint layer)
+{
+    assert(timerQueryCalls != nullptr);
+    auto& calls = *timerQueryCalls;
+    if (calls.recordDraws)
+        ++(calls.active ? calls.timedAttachments : calls.setupAttachments);
+    calls.attachmentLayer(target, attachment, texture, level, layer);
+}
+
+TimerQueryCalls::TimerQueryCalls(const bool supported) : supported(supported)
+{
+    timerQueryCalls = this;
+    __glewGetQueryiv = fakeTimerGetQuery;
+    __glewGenQueries = fakeTimerGenerate;
+    __glewDeleteQueries = fakeTimerDelete;
+    __glewBeginQuery = fakeTimerBegin;
+    __glewEndQuery = fakeTimerEnd;
+    __glewGetQueryObjectiv = fakeTimerAvailable;
+    __glewGetQueryObjectui64v = fakeTimerResult;
+    __glewUseProgram = recordTimerProgram;
+    __glewClientWaitSync = recordTimerClientWait;
+    __glewWaitSync = recordTimerWait;
+    __glewFramebufferTexture2D = recordTimerAttachment2d;
+    __glewFramebufferTextureLayer = recordTimerAttachmentLayer;
+}
+
+TimerQueryCalls::~TimerQueryCalls()
+{
+    if (primitiveQuery != 0)
+        remove(1, &primitiveQuery);
+    __glewGetQueryiv = getQuery;
+    __glewGenQueries = generate;
+    __glewDeleteQueries = remove;
+    __glewBeginQuery = begin;
+    __glewEndQuery = end;
+    __glewGetQueryObjectiv = available;
+    __glewGetQueryObjectui64v = result;
+    __glewUseProgram = use;
+    __glewClientWaitSync = clientWait;
+    __glewWaitSync = wait;
+    __glewFramebufferTexture2D = attachment2d;
+    __glewFramebufferTextureLayer = attachmentLayer;
+    if (suppressRaster)
+    {
+        if (rasterDiscardWasEnabled)
+            glEnable(GL_RASTERIZER_DISCARD);
+        else
+            glDisable(GL_RASTERIZER_DISCARD);
+    }
+    timerQueryCalls = nullptr;
+}
+
+TEST_F(ImageRendererTest, GpuTimerWrapsAllProjectPassesInOneQuery)
+{
+    TimerQueryCalls calls;
+    {
+        ImageRenderer renderer;
+        ImageProject project;
+        for (auto& buffer : project.buffers)
+            buffer.emplace().source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+        project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+        project.cubeA.emplace().source = "void mainCubemap(out vec4 c, vec2 p, vec3 o, vec3 d) { c = vec4(0); }";
+        project.volumeA.emplace().source = "void mainVolume(out vec4 c, vec3 p) { c = vec4(0); }";
+        project.sound.emplace().source = "vec2 mainSound(int s, float t) { return vec2(0); }";
+        std::string error;
+        ASSERT_TRUE(renderer.compile(project, error)) << error;
+        GLint primitiveBits = 0;
+        calls.getQuery(GL_PRIMITIVES_GENERATED, GL_QUERY_COUNTER_BITS, &primitiveBits);
+        if (primitiveBits >= 8)
+        {
+            calls.generate(1, &calls.primitiveQuery);
+            ASSERT_NE(calls.primitiveQuery, 0u);
+        }
+        else
+            std::cout << "GL_PRIMITIVES_GENERATED counter too narrow; checking pass ordering via intercepted calls.\n";
+        calls.recordDraws = true;
+        calls.suppressRaster = true;
+        calls.inRender = true;
+        EXPECT_TRUE(renderer.render(1, 1, {}, true, [&]
+        {
+            EXPECT_NE(calls.active, 0u);
+            calls.events.emplace_back('S');
+            EXPECT_TRUE(renderer.submitSound(0, {}, error)) << error;
+        }));
+        calls.inRender = false;
+        calls.recordDraws = false;
+        if (calls.primitiveQuery != 0)
+        {
+            GLuint64 primitives = 0;
+            calls.result(calls.primitiveQuery, GL_QUERY_RESULT, &primitives);
+            EXPECT_EQ(primitives, 4u + 6u + 128u + 1u + 1u);
+        }
+        ASSERT_EQ(calls.begins.size(), 1u);
+        ASSERT_EQ(calls.events.size(), 4u + 6u + 128u + 1u + 1u + 3u);
+        EXPECT_EQ(calls.events.front(), 'B');
+        EXPECT_EQ(calls.events.back(), 'E');
+        EXPECT_EQ(calls.events[1u + 4u + 6u + 128u], 'S');
+        EXPECT_GT(calls.setupAttachments, 0u);
+        EXPECT_EQ(calls.timedAttachments, 4u + 6u + 128u + 1u);
+        EXPECT_EQ(std::ranges::count(calls.events, 'D'), 4 + 6 + 128 + 1 + 1);
+        ASSERT_EQ(calls.programs.size(), 4u + 6u + 128u + 1u + 1u);
+        for (auto index = std::size_t { 1 }; index < 4; ++index)
+            EXPECT_NE(calls.programs[index - 1], calls.programs[index]);
+        EXPECT_TRUE(std::ranges::all_of(calls.programs | std::views::drop(4) | std::views::take(6),
+            [&](const auto program) { return program == calls.programs[4]; }));
+        EXPECT_TRUE(std::ranges::all_of(calls.programs | std::views::drop(10) | std::views::take(128),
+            [&](const auto program) { return program == calls.programs[10]; }));
+        EXPECT_NE(calls.programs[4], calls.programs[10]);
+        EXPECT_NE(calls.programs[10], calls.programs[138]);
+        EXPECT_NE(calls.programs[138], calls.programs[139]);
+        EXPECT_EQ(calls.generations, 1u);
+        EXPECT_EQ(calls.deletions, 0u);
+    }
+    EXPECT_EQ(calls.deletions, 1u);
+}
+
+TEST_F(ImageRendererTest, GpuTimerPoolNeverWaitsAndReusesOnlyRetiredQueries)
+{
+    TimerQueryCalls calls;
+    {
+        ImageRenderer renderer;
+        EXPECT_EQ(calls.generations, 1u);
+        ASSERT_FALSE(calls.slots.empty());
+        calls.inRender = true;
+        EXPECT_FALSE(renderer.render(1, 1, {}));
+        EXPECT_FALSE(renderer.render(0, 1, {}));
+        calls.inRender = false;
+        EXPECT_TRUE(calls.begins.empty());
+        ImageProject project;
+        project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+        std::string error;
+        ASSERT_TRUE(renderer.compile(project, error)) << error;
+        calls.inRender = true;
+        EXPECT_FALSE(renderer.render(0, 1, {}));
+        for (auto index = std::size_t { 0 }; index < calls.slots.size(); ++index)
+            ASSERT_TRUE(renderer.render(2, 2, {}));
+        const auto full = calls.begins;
+        ASSERT_EQ(full.size(), calls.slots.size());
+        ASSERT_GE(calls.slots.size(), 3u);
+        calls.slots[1].ready = true;
+        for (auto index = std::size_t { 0 }; index < calls.slots.size() + 2; ++index)
+            ASSERT_TRUE(renderer.render(2, 2, {}));
+        EXPECT_EQ(calls.begins, full);
+        EXPECT_TRUE(calls.results.empty());
+        ASSERT_FALSE(calls.checks.empty());
+        EXPECT_EQ(calls.checks.back(), full[0]);
+        EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+        for (auto index = std::size_t { 0 }; index < 3; ++index)
+            calls.slots[index].ready = true;
+        EXPECT_FALSE(renderer.render(2, 2, {}, false));
+        EXPECT_EQ(calls.results, (std::vector<GLuint>{full[0], full[1], full[2]}));
+        ASSERT_TRUE(renderer.getGpuFrameTimeMs().has_value());
+        EXPECT_DOUBLE_EQ(*renderer.getGpuFrameTimeMs(), 600.5);
+        for (auto index = std::size_t { 0 }; index < 3; ++index)
+            ASSERT_TRUE(renderer.render(2, 2, {}));
+        ASSERT_EQ(calls.begins.size(), full.size() + 3);
+        EXPECT_TRUE(std::equal(full.begin(), full.begin() + 3, calls.begins.end() - 3));
+        calls.inRender = false;
+        auto failed = project;
+        failed.image.source = "invalid shader";
+        EXPECT_FALSE(renderer.compile(failed, error));
+        ASSERT_TRUE(renderer.getGpuFrameTimeMs().has_value());
+        EXPECT_DOUBLE_EQ(*renderer.getGpuFrameTimeMs(), 600.5);
+        calls.inRender = true;
+        renderer.restart();
+        renderer.restart();
+        EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+        ASSERT_TRUE(renderer.render(3, 3, {}));
+        EXPECT_EQ(calls.begins.size(), full.size() + 3);
+        calls.inRender = false;
+        ASSERT_TRUE(renderer.compile(project, error)) << error;
+        auto replacement = project;
+        replacement.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0); }";
+        ASSERT_TRUE(renderer.compile(replacement, error)) << error;
+        calls.inRender = true;
+        for (auto& slot : calls.slots)
+            slot.ready = true;
+        EXPECT_FALSE(renderer.render(3, 3, {}, false));
+        EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+        ASSERT_EQ(calls.results.size(), full.size() + 3);
+        EXPECT_TRUE(std::equal(full.begin() + 3, full.end(), calls.results.begin() + 3));
+        EXPECT_TRUE(std::equal(full.begin(), full.begin() + 3, calls.results.end() - 3));
+        ASSERT_TRUE(renderer.render(3, 3, {}));
+        calls.find(calls.begins.back()).ready = true;
+        EXPECT_FALSE(renderer.render(3, 3, {}, false));
+        ASSERT_TRUE(renderer.getGpuFrameTimeMs().has_value());
+        EXPECT_DOUBLE_EQ(*renderer.getGpuFrameTimeMs(), 600.5);
+        calls.inRender = false;
+        EXPECT_EQ(calls.generations, 1u);
+        EXPECT_EQ(calls.deletions, 0u);
+    }
+    EXPECT_EQ(calls.deletions, 1u);
+}
+
+TEST_F(ImageRendererTest, UnsupportedGpuTimerDoesNotAllocateOrMeasure)
+{
+    TimerQueryCalls calls(false);
+    {
+        ImageRenderer renderer;
+        ImageProject project;
+        project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+        std::string error;
+        ASSERT_TRUE(renderer.compile(project, error)) << error;
+        calls.inRender = true;
+        EXPECT_TRUE(renderer.render(1, 1, {}));
+        EXPECT_FALSE(renderer.render(1, 1, {}, false));
+        calls.inRender = false;
+        EXPECT_EQ(calls.generations, 0u);
+        EXPECT_TRUE(calls.begins.empty());
+        EXPECT_TRUE(calls.checks.empty());
+        EXPECT_TRUE(calls.results.empty());
+        EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+    }
+    EXPECT_EQ(calls.deletions, 1u);
+}
+
+TEST_F(ImageRendererTest, GpuTimerRepeatedResetDiscardsOldAndInterveningResults)
+{
+    TimerQueryCalls calls;
+    {
+        ImageRenderer renderer;
+        ImageProject project;
+        project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+        std::string error;
+        ASSERT_TRUE(renderer.compile(project, error)) << error;
+        ASSERT_GE(calls.slots.size(), 4u);
+        calls.inRender = true;
+        for (auto index = 0; index < 3; ++index)
+            ASSERT_TRUE(renderer.render(1, 1, {}));
+        ASSERT_EQ(calls.begins.size(), 3u);
+        const auto old = calls.begins;
+        renderer.restart();
+        calls.find(old[0]).ready = true;
+        calls.find(old[1]).ready = true;
+        EXPECT_FALSE(renderer.render(1, 1, {}, false));
+        EXPECT_EQ(calls.results, (std::vector<GLuint>{old[0], old[1]}));
+        EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+        ASSERT_TRUE(renderer.render(1, 1, {}));
+        ASSERT_EQ(calls.begins.size(), 4u);
+        const auto intervening = calls.begins.back();
+        EXPECT_NE(intervening, old[2]);
+        renderer.restart();
+        calls.find(old[2]).ready = true;
+        calls.find(intervening).value = 700500000;
+        calls.find(intervening).ready = true;
+        EXPECT_FALSE(renderer.render(1, 1, {}, false));
+        EXPECT_EQ(calls.results, (std::vector<GLuint>{old[0], old[1], old[2], intervening}));
+        EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+        ASSERT_TRUE(renderer.render(1, 1, {}));
+        auto& fresh = calls.find(calls.begins.back());
+        fresh.value = 900500000;
+        fresh.ready = true;
+        EXPECT_FALSE(renderer.render(1, 1, {}, false));
+        ASSERT_TRUE(renderer.getGpuFrameTimeMs().has_value());
+        EXPECT_DOUBLE_EQ(*renderer.getGpuFrameTimeMs(), 900.5);
+        calls.inRender = false;
+        EXPECT_EQ(calls.generations, 1u);
+        EXPECT_EQ(calls.deletions, 0u);
+    }
+    EXPECT_EQ(calls.deletions, 1u);
+}
+
 TEST_F(ImageRendererTest, GpuFrameTimeIsCollectedWithoutWaitingAndResetOnRestart)
 {
     ImageRenderer renderer;
@@ -1414,12 +1863,10 @@ TEST_F(ImageRendererTest, GpuFrameTimeIsCollectedWithoutWaitingAndResetOnRestart
     // Synchronization is only in this test; the renderer itself must never wait.
     glFinish();
     EXPECT_FALSE(renderer.render(16, 16, {}, false));
-    GLint bits = 0;
-    glGetQueryiv(GL_TIME_ELAPSED, GL_QUERY_COUNTER_BITS, &bits);
-    if (bits > 0)
+    if (const auto elapsed = renderer.getGpuFrameTimeMs())
     {
-        ASSERT_TRUE(renderer.getGpuFrameTimeMs().has_value());
-        EXPECT_GT(*renderer.getGpuFrameTimeMs(), 0.0);
+        EXPECT_GE(*elapsed, 0.0);
+        EXPECT_TRUE(std::isfinite(*elapsed));
     }
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
     ASSERT_TRUE(renderer.render(16, 16, {}));

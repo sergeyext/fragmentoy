@@ -322,6 +322,7 @@ add_library(fragmentoy_application STATIC
     src/Ui/GutterGeometry.cpp
 	src/Ui/ShaderEditor.cpp
     src/Ui/Workspace.cpp
+    src/Ui/PlaybackMetric.cpp
     ${fragmentoy_render_sources})
 target_link_libraries(fragmentoy_application PUBLIC fragmentoy_browser_bridge fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
 target_link_libraries(fragmentoy_application PRIVATE miniaudio angle_translator)

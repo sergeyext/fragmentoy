@@ -421,6 +421,8 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
     requireResources(resources);
     Platform::Desktop desktop(Ui::codeFontSize, resources, true);
     desktop.clearGraphicsErrors();
+    if (configuration.beforeRenderer)
+        configuration.beforeRenderer();
     auto renderer = std::make_unique<Render::ImageRenderer>(configuration.prepareShader);
     const auto supported = renderer->getSpirvSupported() && !configuration.forceSpirvUnsupported;
     if (configuration.reportSpirvCapability)

@@ -7,6 +7,7 @@
 
 #include "ChannelLayout.hpp"
 #include "ChannelPicker.hpp"
+#include "PlaybackMetric.hpp"
 #include "Workspace.hpp"
 
 #include <imgui_stdlib.h>
@@ -664,18 +665,7 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
     const auto metricSpacing = ImGui::GetStyle().ItemSpacing.x * 2.0f;
     ImGui::SameLine(0.0f, metricSpacing);
     ImGui::AlignTextToFramePadding();
-    const auto milliseconds = frame.getGpuFrameTimeMs();
-    if (milliseconds)
-        ImGui::Text(showFrameTime ? "%.2f ms" : "%.2f fps", showFrameTime ? *milliseconds : 1000.0 / *milliseconds);
-    else
-        ImGui::TextUnformatted(showFrameTime ? "-- ms" : "-- fps");
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::SetTooltip("%s", showFrameTime ? "Click to show fps" : "Click to show frame time");
-    }
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-        showFrameTime = !showFrameTime;
+    drawPlaybackMetric(showFrameTime, frame.getGpuFrameTimeMs());
     ImGui::SameLine(0.0f, metricSpacing);
     ImGui::AlignTextToFramePadding();
     ImGui::Text("%d x %d", width, height);

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -10,12 +11,14 @@
 
 #include <GL/glew.h>
 #include <gtest/gtest.h>
+#include <imgui.h>
 
 #include "App/Application.hpp"
 #include "App/ApplicationSettings.hpp"
 #include "Platform/ResourcePaths.hpp"
 #include "Project/ProjectFile.hpp"
 #include "Project/ProjectPaths.hpp"
+#include "Ui/PlaybackMetric.hpp"
 #include "Video/VideoDecoder.hpp"
 
 static Ftoy::App::AutomatedRun configuration()
@@ -27,6 +30,93 @@ static Ftoy::App::AutomatedRun configuration()
     run.frames = 1;
     run.delta = 0.125;
     return run;
+}
+
+struct AutomatedTimerCalls
+{
+    PFNGLGETQUERYIVPROC getQuery = nullptr;
+    PFNGLGENQUERIESPROC generate = nullptr;
+    PFNGLDELETEQUERIESPROC remove = nullptr;
+    PFNGLBEGINQUERYPROC begin = nullptr;
+    PFNGLENDQUERYPROC end = nullptr;
+    PFNGLGETQUERYOBJECTIVPROC available = nullptr;
+    std::size_t allocations = 0;
+    std::size_t deletions = 0;
+    std::size_t starts = 0;
+    std::size_t ends = 0;
+    void install();
+    ~AutomatedTimerCalls();
+};
+
+static AutomatedTimerCalls* automatedTimerCalls = nullptr;
+
+static void GLAPIENTRY automatedTimerCapability(GLenum, GLenum, GLint* value)
+{
+    assert(value != nullptr);
+    *value = 64;
+}
+
+static void GLAPIENTRY automatedTimerGenerate(const GLsizei count, GLuint* ids)
+{
+    assert(automatedTimerCalls != nullptr);
+    assert(ids != nullptr);
+    ++automatedTimerCalls->allocations;
+    for (auto i = 0; i < count; ++i)
+        ids[i] = 1000u + static_cast<GLuint>(i);
+}
+
+static void GLAPIENTRY automatedTimerDelete(GLsizei, const GLuint*)
+{
+    assert(automatedTimerCalls != nullptr);
+    ++automatedTimerCalls->deletions;
+}
+
+static void GLAPIENTRY automatedTimerBegin(GLenum, GLuint)
+{
+    assert(automatedTimerCalls != nullptr);
+    ++automatedTimerCalls->starts;
+}
+
+static void GLAPIENTRY automatedTimerEnd(GLenum)
+{
+    assert(automatedTimerCalls != nullptr);
+    ++automatedTimerCalls->ends;
+}
+
+static void GLAPIENTRY automatedTimerAvailable(GLuint, GLenum, GLint* value)
+{
+    assert(value != nullptr);
+    *value = GL_FALSE;
+}
+
+void AutomatedTimerCalls::install()
+{
+    getQuery = __glewGetQueryiv;
+    generate = __glewGenQueries;
+    remove = __glewDeleteQueries;
+    begin = __glewBeginQuery;
+    end = __glewEndQuery;
+    available = __glewGetQueryObjectiv;
+    automatedTimerCalls = this;
+    __glewGetQueryiv = automatedTimerCapability;
+    __glewGenQueries = automatedTimerGenerate;
+    __glewDeleteQueries = automatedTimerDelete;
+    __glewBeginQuery = automatedTimerBegin;
+    __glewEndQuery = automatedTimerEnd;
+    __glewGetQueryObjectiv = automatedTimerAvailable;
+}
+
+AutomatedTimerCalls::~AutomatedTimerCalls()
+{
+    if (automatedTimerCalls != this)
+        return;
+    __glewGetQueryiv = getQuery;
+    __glewGenQueries = generate;
+    __glewDeleteQueries = remove;
+    __glewBeginQuery = begin;
+    __glewEndQuery = end;
+    __glewGetQueryObjectiv = available;
+    automatedTimerCalls = nullptr;
 }
 
 static void checkImage(const Ftoy::Render::CapturedImage& image, const int frame)
@@ -44,6 +134,88 @@ static void checkImage(const Ftoy::Render::CapturedImage& image, const int frame
         EXPECT_NEAR(image.pixels[i + 2], blue, 1);
         EXPECT_EQ(image.pixels[i + 3], 255);
     }
+}
+
+TEST(AutomatedApplicationTest, MetricToggleAndProjectReplacementKeepTimerPoolAndPlayback)
+{
+    struct ImGuiContextGuard
+    {
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGuiContextGuard()
+        {
+            ImGui::SetCurrentContext(context);
+        }
+        ~ImGuiContextGuard()
+        {
+            ImGui::DestroyContext(context);
+            ImGui::SetCurrentContext(previous);
+        }
+    } imgui;
+    const auto root = std::filesystem::temp_directory_path() / ("fragmentoy-timer-playback-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(root);
+    Ftoy::Project::Project project;
+    project.image.source =
+        "void mainImage(out vec4 c, vec2 p) { c = vec4(float(iFrame) / 10.0, 0, 0, 1); }";
+    Ftoy::Project::saveProject(root / "first.json", project);
+    Ftoy::Project::saveProject(root / "second.json", project);
+    AutomatedTimerCalls calls;
+    auto run = configuration();
+    run.projectPath = root / "first.json";
+    run.replacementProjectPath = root / "second.json";
+    run.replaceProjectAtFrame = 4;
+    run.frames = 6;
+    run.frameActions.resize(6);
+    run.frameActions[2].togglePause = true;
+    run.frameActions[3].togglePause = true;
+    run.beforeRenderer = [&] { calls.install(); };
+    auto showFrameTime = true;
+    ImVec2 point {};
+    auto states = std::vector<bool> {};
+    for (auto i = 0; i < run.frames; ++i)
+    {
+        run.frameActions[static_cast<std::size_t>(i)].beforeFrame = [&, i]
+        {
+            auto& io = ImGui::GetIO();
+            io.IniFilename = nullptr;
+            io.DisplaySize = {800, 600};
+            io.DeltaTime = 1.0f / 60.0f;
+            unsigned char* pixels = nullptr;
+            int width = 0;
+            int height = 0;
+            io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+            io.AddMousePosEvent(i == 0 ? -100.0f : point.x, i == 0 ? -100.0f : point.y);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, i == 1 || i == 3);
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos({0, 0});
+            ImGui::SetNextWindowSize({300, 100});
+            ImGui::Begin("Metric interaction");
+            Ftoy::Ui::drawPlaybackMetric(showFrameTime, 5.0);
+            const auto min = ImGui::GetItemRectMin();
+            const auto max = ImGui::GetItemRectMax();
+            point = {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f};
+            ImGui::End();
+            ImGui::Render();
+            states.emplace_back(showFrameTime);
+        };
+    }
+    auto frames = std::vector<Ftoy::Render::CapturedImage> {};
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    EXPECT_EQ(states, (std::vector<bool>{true, false, false, true, true, true}));
+    ASSERT_EQ(frames.size(), 6u);
+    EXPECT_EQ(frames[0].pixels[0], 0);
+    EXPECT_NEAR(frames[1].pixels[0], 26, 1);
+    EXPECT_EQ(frames[2].pixels[0], frames[1].pixels[0]);
+    EXPECT_NEAR(frames[3].pixels[0], 51, 1);
+    EXPECT_EQ(frames[4].pixels[0], 0);
+    EXPECT_NEAR(frames[5].pixels[0], 26, 1);
+    EXPECT_EQ(calls.allocations, 1u);
+    EXPECT_EQ(calls.deletions, 1u);
+    EXPECT_EQ(calls.starts, calls.ends);
+    EXPECT_EQ(calls.starts, 5u);
+    std::filesystem::remove_all(root);
 }
 
 TEST(AutomatedApplicationTest, VideoFollowsPlaybackPauseAndRestart)
