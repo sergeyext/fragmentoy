@@ -148,6 +148,48 @@ TEST(ShaderPreparation, RetainsValidRawAndOptimizedModulesAndDisassemblies)
     EXPECT_NE(fragment.rawSpirv, fragment.spirv);
 }
 
+TEST(ShaderPreparation, SpirvOptimizationPreservesSharedFunctionsAndLoops)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = R"(
+const float table[8] = float[8](0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8);
+float sampleTable(int index, int count)
+{
+    float sum = 0.0;
+    for (int i = 0; i < count; ++i)
+        sum += table[(index + i) & 7];
+    return sum;
+}
+void mainImage(out vec4 c, in vec2 p)
+{
+    int count = clamp(iFrame, 1, 4);
+    c = vec4(sampleTable(int(p.x), count), sampleTable(int(p.y), count), 0.0, 1.0);
+}
+)";
+    const auto result = prepareShader(value);
+    ASSERT_TRUE(result.error.empty()) << result.error;
+    spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
+    ASSERT_TRUE(tools.Validate(result.rawSpirv));
+    ASSERT_TRUE(tools.Validate(result.spirv));
+
+    const auto countOpcode = [](const std::string& assembly, const std::string& opcode)
+    {
+        std::size_t count = 0;
+        for (auto offset = assembly.find(opcode); offset != std::string::npos;
+             offset = assembly.find(opcode, offset + opcode.size()))
+            ++count;
+        return count;
+    };
+    const auto rawCalls = countOpcode(result.rawDisassembly, "OpFunctionCall ");
+    const auto rawLoops = countOpcode(result.rawDisassembly, "OpLoopMerge ");
+    ASSERT_GE(rawCalls, 2u);
+    ASSERT_EQ(rawLoops, 1u);
+    EXPECT_EQ(countOpcode(result.optimizedDisassembly, "OpFunctionCall "), rawCalls);
+    EXPECT_EQ(countOpcode(result.optimizedDisassembly, "OpLoopMerge "), rawLoops);
+    EXPECT_LT(result.spirv.size(), result.rawSpirv.size());
+}
+
 TEST(ShaderPreparation, ToolFailuresRetainEarlierArtifactsAndDiagnostics)
 {
     auto value = input();

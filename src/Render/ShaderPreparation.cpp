@@ -253,7 +253,22 @@ static void generateSpirv(
 
     spvtools::Optimizer optimizer(SPV_ENV_OPENGL_4_5);
     optimizer.SetMessageConsumer(consumer);
-    optimizer.RegisterPerformancePasses(true);
+    // Avoid code and constant-array duplication from exhaustive inlining,
+    // loop unrolling, scalar replacement and private-to-local promotion.
+    optimizer.RegisterPass(spvtools::CreateDeadBranchElimPass())
+        .RegisterPass(spvtools::CreateEliminateDeadFunctionsPass())
+        .RegisterPass(spvtools::CreateLocalSingleBlockLoadStoreElimPass())
+        .RegisterPass(spvtools::CreateLocalSingleStoreElimPass())
+        .RegisterPass(spvtools::CreateLocalMultiStoreElimPass())
+        .RegisterPass(spvtools::CreateSSARewritePass())
+        .RegisterPass(spvtools::CreateCCPPass())
+        .RegisterPass(spvtools::CreateSimplificationPass())
+        .RegisterPass(spvtools::CreateDeadBranchElimPass())
+        .RegisterPass(spvtools::CreateRedundancyEliminationPass())
+        .RegisterPass(spvtools::CreateAggressiveDCEPass(true))
+        .RegisterPass(spvtools::CreateBlockMergePass())
+        .RegisterPass(spvtools::CreateCFGCleanupPass())
+        .RegisterPass(spvtools::CreateEliminateDeadFunctionsPass());
     spvtools::OptimizerOptions optimizerOptions;
     optimizerOptions.set_preserve_bindings(true);
     result.errorStage = "SPIR-V optimization";
