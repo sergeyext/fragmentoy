@@ -325,9 +325,14 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     const auto statusHeight = std::min(std::max(0.0f, available.y), ImGui::GetFrameHeight());
     const auto gap = std::min(ImGui::GetStyle().ItemSpacing.y, std::max(0.0f, available.y - statusHeight));
     const auto bodyHeight = std::max(0.0f, available.y - statusHeight - gap);
-    const auto outputHeight = frame.compilationOutput.open && bodyHeight >= 4.0f * ImGui::GetFrameHeight()
-        ? std::min(bodyHeight * 0.3f, bodyHeight - gap - 2.0f * ImGui::GetFrameHeight()) : 0.0f;
-    const auto contentHeight = std::max(0.0f, bodyHeight - (outputHeight > 0.0f ? outputHeight + gap : 0.0f));
+    const auto outputSplitterHeight = std::max(6.0f, gap);
+    const auto splitHeight = bodyHeight - outputSplitterHeight;
+    const auto minimumPaneHeight = 2.0f * ImGui::GetFrameHeight();
+    const bool showOutput = frame.compilationOutput.open && available.x >= 3.0f &&
+        splitHeight >= 2.0f * minimumPaneHeight;
+    const auto outputHeight = showOutput
+        ? std::clamp(splitHeight * outputFraction, minimumPaneHeight, splitHeight - minimumPaneHeight) : 0.0f;
+    const auto contentHeight = showOutput ? splitHeight - outputHeight : bodyHeight;
     const auto contentOrigin = ImGui::GetCursorScreenPos();
     if (contentHeight >= 1.0f && available.x >= 3.0f)
     {
@@ -393,8 +398,23 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
     }
     else
         advanceChannelDrag(channelDrag, false, ImGui::IsMouseDown(ImGuiMouseButton_Left), true, std::nullopt);
-    if (outputHeight >= 1.0f && available.x >= 3.0f)
+    if (showOutput)
     {
+        const ImVec2 splitterPos {contentOrigin.x, contentOrigin.y + contentHeight};
+        ImGui::SetCursorScreenPos(splitterPos);
+        ImGui::InvisibleButton("Output splitter", {available.x, outputSplitterHeight});
+        const bool splitterHovered = ImGui::IsItemHovered();
+        const bool splitterActive = ImGui::IsItemActive();
+        if (splitterHovered || splitterActive)
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        if (splitterActive)
+            outputFraction = std::clamp(outputHeight - ImGui::GetIO().MouseDelta.y,
+                minimumPaneHeight, splitHeight - minimumPaneHeight) / splitHeight;
+        const ImU32 splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive :
+            splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator);
+        const auto splitterY = splitterPos.y + outputSplitterHeight * 0.5f;
+        ImGui::GetWindowDrawList()->AddLine({splitterPos.x, splitterY},
+            {splitterPos.x + available.x, splitterY}, splitterColor);
         ImGui::SetCursorScreenPos({contentOrigin.x, contentOrigin.y + bodyHeight - outputHeight});
         ImGui::PushFont(codeFont);
         auto& text = frame.compilationOutput.text;

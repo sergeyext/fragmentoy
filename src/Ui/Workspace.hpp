@@ -171,6 +171,7 @@ private:
     Project::SourceId selected = Project::SourceId::Image;
     std::optional<Project::SourceId> requestedTab;
     float previewFraction = 0.5f;
+    float outputFraction = 0.3f;
     ChannelDock channelDock = ChannelDock::Right;
     ChannelDrag channelDrag;
     bool channelDragStarted = false;
