@@ -1,0 +1,33 @@
+#include <limits>
+
+#include <gtest/gtest.h>
+
+#include "App/CompilationState.hpp"
+#include "Ui/CompilationProgress.hpp"
+
+
+TEST(CompilationProgressTest, OnlyPendingAndRunningAreBusy)
+{
+    using Ftoy::App::CompilationState;
+    using Ftoy::App::isCompilationBusy;
+    EXPECT_TRUE(isCompilationBusy(CompilationState::Pending));
+    EXPECT_TRUE(isCompilationBusy(CompilationState::Running));
+    EXPECT_FALSE(isCompilationBusy(CompilationState::Succeeded));
+    EXPECT_FALSE(isCompilationBusy(CompilationState::Failed));
+    EXPECT_FALSE(isCompilationBusy(CompilationState::Superseded));
+}
+
+TEST(CompilationProgressTest, PulseIsSmoothBoundedAndPeriodic)
+{
+    EXPECT_FLOAT_EQ(Ftoy::Ui::compilationPulseAlpha(0.0), 0.25f);
+    EXPECT_NEAR(Ftoy::Ui::compilationPulseAlpha(0.6), 0.7f, 0.0001f);
+    EXPECT_NEAR(Ftoy::Ui::compilationPulseAlpha(0.3), Ftoy::Ui::compilationPulseAlpha(1.5), 0.0001f);
+    EXPECT_NEAR(Ftoy::Ui::compilationPulseAlpha(0.0), Ftoy::Ui::compilationPulseAlpha(0.001), 0.0001f);
+    EXPECT_FLOAT_EQ(Ftoy::Ui::compilationPulseAlpha(std::numeric_limits<double>::infinity()), 0.25f);
+    for (auto i = 0; i <= 240; ++i)
+    {
+        const auto alpha = Ftoy::Ui::compilationPulseAlpha(i * 0.01);
+        EXPECT_GE(alpha, 0.25f);
+        EXPECT_LE(alpha, 0.7f);
+    }
+}

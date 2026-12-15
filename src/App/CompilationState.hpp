@@ -13,4 +13,6 @@ enum class CompilationState : std::uint8_t
     Failed = 3,
     Superseded = 4
 };
+
+[[nodiscard]] bool isCompilationBusy(CompilationState state);
 }

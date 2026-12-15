@@ -173,11 +173,20 @@ public:
             auto completion = std::exchange(mcpCompletion, {});
             completion(Mcp::DispatchResult {{}, "Compilation superseded"});
         }
-        if (renderProject)
+        if (isCompilationBusy(getCompilationState()))
             compilationState = CompilationState::Superseded;
         requestedProject.reset();
         renderProject.reset();
         renderer->invalidatePreparation();
+    }
+
+    bool requestManualCompilation()
+    {
+        if (isCompilationBusy(getCompilationState()))
+            return false;
+        invalidatePreparation();
+        compilePending = true;
+        return true;
     }
 
     void resetSound()
@@ -427,6 +436,19 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
                 renderer->setSpirvEnabled(*action->setSpirv);
                 lifecycle.compilePending = true;
             }
+            if (action->manualCompile)
+            {
+                const auto accepted = lifecycle.requestManualCompilation();
+                if (action->manualCompileResult)
+                    action->manualCompileResult(accepted);
+            }
+            if (action->cancelPendingCompile)
+            {
+                lifecycle.invalidatePreparation();
+                lifecycle.compilePending = false;
+                diagnostic.clear();
+                shaderDiagnostics.clear();
+            }
             if (action->mcpCompile)
             {
                 lifecycle.requestMcpCompile(action->mcpCompile);
@@ -496,6 +518,8 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
             diagnostic.clear();
         if (!diagnostic.empty())
             throw std::runtime_error("Sound playback failed: " + diagnostic);
+        if (action != nullptr && action->observeCompilationState)
+            action->observeCompilationState(lifecycle.getCompilationState());
         if (configuration.frameImages != nullptr)
         {
             auto image = Render::CapturedImage {};
@@ -644,6 +668,7 @@ void runApplication(
             return;
         }
         lifecycle.invalidatePreparation();
+        shortcutCompilePending = false;
         renderer->setSpirvEnabled(enabled);
         compilePending = true;
         compileCurrent = false;
@@ -697,6 +722,7 @@ void runApplication(
         workspace.resetEditors();
         gitGutter.reset();
         lifecycle.resetForProject(desktop.getTime());
+        shortcutCompilePending = false;
         compileCurrent = false;
     };
     const auto renderPreview = [&](const PreviewInput& input) -> unsigned
@@ -736,10 +762,21 @@ void runApplication(
         const auto previousSize = session.getAssets().size();
         const bool changed = session.updateChannel(pass, index, patch);
         if (changed)
+        {
             lifecycle.invalidatePreparation();
+            shortcutCompilePending = false;
+        }
         for (auto i = previousSize; i < session.getAssets().size(); ++i)
             session.setAssetDimensions(i, thumbnails.add(session.getAssets()[i]));
         return changed;
+    };
+
+    const auto requestManualCompile = [&]
+    {
+        if (!lifecycle.requestManualCompilation())
+            return false;
+        shortcutCompilePending = true;
+        return true;
     };
 
     Ui::WorkspaceFrame frame {
@@ -769,6 +806,8 @@ void runApplication(
         .saveFlashUntil = saveFlashUntil,
         .compileFlashSuccess = compileFlashSuccess,
         .compilePending = compilePending,
+        .getCompilationState = [&] { return lifecycle.getCompilationState(); },
+        .requestManualCompile = requestManualCompile,
         .toggleFullscreen = toggleFullscreen,
         .save = save,
         .setMcpEnabled = [&](const bool enabled) { mcpEnabledRequest = enabled; },
@@ -794,7 +833,11 @@ void runApplication(
             }
         },
         .removePass = [&](const std::string_view pass) { session.removePass(pass); },
-        .invalidateShaderPreparation = [&] { lifecycle.invalidatePreparation(); },
+        .invalidateShaderPreparation = [&]
+        {
+            lifecycle.invalidatePreparation();
+            shortcutCompilePending = false;
+        },
         .cancelShaderPreparation = [&]
         {
             lifecycle.invalidatePreparation();
@@ -909,6 +952,7 @@ void runApplication(
                                     gitGutter.sourceEdited(id, *file.contents, GitGutter::Clock::now());
                                 }
                                 lifecycle.invalidatePreparation();
+                                shortcutCompilePending = false;
                                 diagnostic.clear();
                                 shaderDiagnostics.clear();
                                 compileCurrent = false;
@@ -1051,6 +1095,7 @@ void runApplication(
                 if (command.passAction != Mcp::Command::PassAction::List)
                 {
                     lifecycle.invalidatePreparation();
+                    shortcutCompilePending = false;
                     compilePending = true;
                 }
                 result.passes = listPasses(session.getProject());
@@ -1146,13 +1191,8 @@ void runApplication(
                 frame.toggleMute();
             if (shortcuts.restart)
                 frame.restart();
-            if (shortcuts.compile)
-            {
-                lifecycle.invalidatePreparation();
-                compilePending = true;
+            if (shortcuts.compile && requestManualCompile())
                 shortcutRequestedThisFrame = true;
-                shortcutCompilePending = true;
-            }
         }
 
         gitGutter.update(session.getPath(), session.getProject(), GitGutter::Clock::now(), desktop.focused());

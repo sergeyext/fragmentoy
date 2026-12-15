@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <cmath>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,6 +13,7 @@
 #include "Git/LineDiff.hpp"
 
 #include "ChannelPicker.hpp"
+#include "CompilationProgress.hpp"
 #include "GutterGeometry.hpp"
 #include "Workspace.hpp"
 
@@ -457,7 +460,16 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
         assert(draw != nullptr);
         draw->AddRect(editorMin, editorMax, IM_COL32(50, 135, 255, alpha), 0.0f, 5.0f);
     }
-    if (const double remaining = compileFlashUntil - frame.now(); remaining > 0)
+    const auto now = frame.now();
+    const auto busy = App::isCompilationBusy(frame.getCompilationState());
+    if (busy)
+    {
+        auto* draw = ImGui::GetForegroundDrawList();
+        assert(draw != nullptr);
+        const auto alpha = static_cast<int>(compilationPulseAlpha(now) * 255.0f);
+        draw->AddRect(editorMin, editorMax, IM_COL32(255, 220, 40, alpha), 0.0f, 4.0f);
+    }
+    else if (const double remaining = compileFlashUntil - now; remaining > 0)
     {
         const int alpha = static_cast<int>(std::min(1.0, remaining) * 255.0);
         const ImU32 color = compileFlashSuccess ? IM_COL32(40, 235, 110, alpha) : IM_COL32(255, 65, 70, alpha);
@@ -467,13 +479,29 @@ void Workspace::drawEditorColumn(WorkspaceFrame& frame, const ImGuiViewport* vie
     }
     ImGui::PopID();
     ImGui::PopFont();
-    if (playIconButton("Comple (Alt+Enter)", std::max(24.0f, ImGui::GetFrameHeight())))
+    const auto buttonSize = std::max(24.0f, ImGui::GetFrameHeight());
+    if (busy)
     {
-        frame.invalidateShaderPreparation();
-        compilePending = true;
+        ImGui::BeginDisabled();
+        ImGui::Button("##compiling", {buttonSize, buttonSize});
+        ImGui::EndDisabled();
+        const auto min = ImGui::GetItemRectMin();
+        const auto max = ImGui::GetItemRectMax();
+        const ImVec2 center { (min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f };
+        auto* draw = ImGui::GetWindowDrawList();
+        assert(draw != nullptr);
+        constexpr auto period = 1.0;
+        const auto phase = std::fmod(now, period) * 2.0 * std::numbers::pi;
+        const auto angle = static_cast<float>(phase);
+        draw->PathArcTo(center, buttonSize * 0.25f, angle, angle + 4.5f, 24);
+        draw->PathStroke(ImGui::GetColorU32(ImGuiCol_TextDisabled), ImDrawFlags_None, 2.0f);
     }
+    else if (playIconButton("Comple (Alt+Enter)", buttonSize))
+        (void)frame.requestManualCompile();
     ImGui::SameLine();
-    if (!frame.compileCurrent)
+    if (busy)
+        ImGui::TextUnformatted("Compiling...");
+    else if (!frame.compileCurrent)
         ImGui::TextUnformatted("Edited");
     else if (diagnostic.empty())
         ImGui::Text("Compiled in %.2f sec", frame.compileDuration);

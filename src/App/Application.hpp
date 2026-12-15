@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "App/CompilationState.hpp"
 #include "App/Playback.hpp"
 #include "App/ProjectSession.hpp"
 #include "Mcp/Dispatcher.hpp"
@@ -26,6 +27,10 @@ struct AutomatedFrame
     bool waitForVideo = false;
     bool waitForShader = false;
     std::optional<bool> setSpirv;
+    bool manualCompile = false;
+    bool cancelPendingCompile = false;
+    std::function<void(bool)> manualCompileResult;
+    std::function<void(CompilationState)> observeCompilationState;
     bool compile = false;
     bool expectCompileFailure = false;
     bool requestCompile = false;

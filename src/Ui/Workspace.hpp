@@ -11,6 +11,7 @@
 #include <TextEditor.h>
 #include <imgui.h>
 
+#include "App/CompilationState.hpp"
 #include "App/BrowserImportChoice.h"
 #include "App/Playback.hpp"
 #include "App/ProjectOperations.hpp"
@@ -91,6 +92,8 @@ struct WorkspaceFrame
     const double& saveFlashUntil;
     bool compileFlashSuccess;
     bool& compilePending;
+    std::function<App::CompilationState()> getCompilationState;
+    std::function<bool()> requestManualCompile;
     bool& toggleFullscreen;
     std::function<bool(bool)> save;
     std::function<void(bool)> setMcpEnabled;
