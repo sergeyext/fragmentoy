@@ -19,6 +19,7 @@ struct ShaderPreparationResult
 {
     std::uint64_t generation = 0;
     std::vector<PreparedShader> shaders;
+    std::vector<std::uint32_t> vertexSpirv;
     std::string error;
 };
 

@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <gtest/gtest.h>
 
 #include "Render/ShaderPreparation.hpp"
@@ -19,6 +21,7 @@ TEST(ShaderPreparation, PreparesCompleteSourceAndReflection)
 {
     const auto result = prepareShader(input());
     ASSERT_TRUE(result.error.empty()) << result.error;
+    EXPECT_TRUE(result.spirv.empty());
     EXPECT_NE(result.source.find("#version 430"), std::string::npos);
     EXPECT_NE(result.source.find("layout(location = 1)"), std::string::npos);
     EXPECT_TRUE(result.uniformNames.contains("iTime"));
@@ -71,4 +74,119 @@ TEST(ShaderPreparation, ReportsCommonErrors)
     const auto result = prepareShader(value);
     ASSERT_FALSE(result.diagnostics.empty());
     EXPECT_EQ(result.diagnostics.front().source, ShaderSource::Common);
+}
+
+TEST(ShaderPreparation, SpirvHasManagedLocationsAndReservesAbsentUniforms)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = "uniform float custom; void mainImage(out vec4 c, in vec2 p) "
+                   "{ c = vec4(custom + iTime + iChannelTime[1]); }";
+    const auto result = prepareShader(value);
+    ASSERT_TRUE(result.error.empty()) << result.error;
+    ASSERT_FALSE(result.spirv.empty());
+    EXPECT_EQ(result.spirv[0], 0x07230203u);
+    EXPECT_TRUE(result.source.empty());
+    const auto mappedTime = result.uniformNames.at("iTime");
+    const auto mappedCustom = result.uniformNames.at("custom");
+    const auto findUniform = [&](const std::string& name)
+    {
+        return std::ranges::find_if(result.uniforms, [&](const auto& uniform)
+        {
+            return uniform.name == name;
+        });
+    };
+    const auto time = findUniform(mappedTime);
+    const auto custom = findUniform(mappedCustom);
+    ASSERT_NE(time, result.uniforms.end());
+    ASSERT_NE(custom, result.uniforms.end());
+    EXPECT_EQ(time->location, 1);
+    EXPECT_GE(custom->location, 21);
+}
+
+TEST(ShaderPreparation, GeneratesSpirvForInternalStages)
+{
+    const auto vertex = prepareVertexSpirv();
+    ASSERT_TRUE(vertex.error.empty()) << vertex.error;
+    ASSERT_FALSE(vertex.spirv.empty());
+    EXPECT_EQ(vertex.spirv[0], 0x07230203u);
+    auto value = input();
+    value.spirv = true;
+    for (const auto pass : { ShaderSource::BufferA, ShaderSource::BufferB, ShaderSource::BufferC,
+                             ShaderSource::BufferD, ShaderSource::Image })
+    {
+        value.passSource = pass;
+        const auto prepared = prepareShader(value);
+        EXPECT_TRUE(prepared.error.empty()) << prepared.error;
+        EXPECT_FALSE(prepared.spirv.empty());
+    }
+    value.passSource = ShaderSource::CubeA;
+    value.source = "void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) { c = vec4(d, 1.0); }";
+    auto cube = prepareShader(value);
+    EXPECT_TRUE(cube.error.empty()) << cube.error;
+    EXPECT_FALSE(cube.spirv.empty());
+    value.passSource = ShaderSource::VolumeA;
+    value.source = "void mainVolume(out vec4 c, in vec3 p) { c = vec4(p, 1.0); }";
+    auto volume = prepareShader(value);
+    EXPECT_TRUE(volume.error.empty()) << volume.error;
+    EXPECT_FALSE(volume.spirv.empty());
+    value.passSource = ShaderSource::Sound;
+    value.source = "vec2 mainSound(int samp, float time) { return vec2(time); }";
+    auto sound = prepareShader(value);
+    EXPECT_TRUE(sound.error.empty()) << sound.error;
+    EXPECT_FALSE(sound.spirv.empty());
+}
+
+TEST(ShaderPreparation, SpirvSupportsUserArraysStructsAndSamplerTypes)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = R"(
+struct Custom { vec3 tint; float gain; };
+uniform Custom custom[2];
+void mainImage(out vec4 c, in vec2 p) {
+    c = texture(iChannel0, p) + texture(iChannel1, vec3(p, 0.5)) +
+        texture(iChannel2, vec3(p, 1.0)) + vec4(custom[1].tint * custom[0].gain, iChannelTime[1]);
+}
+)";
+    const auto result = prepareShader(value);
+    ASSERT_TRUE(result.error.empty()) << result.error;
+    ASSERT_GE(result.spirv.size(), 2u);
+    EXPECT_EQ(result.spirv[1], 0x00010000u);
+    auto foundCustom = false;
+    for (const auto& uniform : result.uniforms)
+    {
+        if (uniform.name.starts_with(result.uniformNames.at("custom")))
+        {
+            foundCustom = true;
+            EXPECT_GE(uniform.location, 21) << uniform.name;
+        }
+    }
+    EXPECT_TRUE(foundCustom);
+    constexpr std::array expectedTypes { 0x8B5E, 0x8B5F, 0x8B60 };
+    for (auto slot = 0; slot < 3; ++slot)
+    {
+        const auto mapped = result.uniformNames.at("iChannel" + std::to_string(slot));
+        const auto found = std::ranges::find_if(result.uniforms, [&](const auto& uniform)
+        {
+            return uniform.name == mapped;
+        });
+        ASSERT_NE(found, result.uniforms.end()) << mapped;
+        EXPECT_EQ(found->type, expectedTypes[slot]);
+        EXPECT_EQ(found->location, 16 + slot);
+    }
+}
+
+TEST(ShaderPreparation, SpirvUsesCapturedFragmentUniformLimits)
+{
+    auto value = input();
+    value.spirv = true;
+    value.limits.fragmentUniformComponents = 8192;
+    value.source = R"(
+uniform vec4 manyValues[1025];
+void mainImage(out vec4 c, in vec2 p) { c = manyValues[1024]; }
+)";
+    const auto result = prepareShader(value);
+    ASSERT_TRUE(result.error.empty()) << result.error;
+    EXPECT_FALSE(result.spirv.empty());
 }

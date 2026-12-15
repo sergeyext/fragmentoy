@@ -8,6 +8,7 @@
 
 #include <GL/glew.h>
 
+#include "Render/FullscreenVertexShader.hpp"
 #include "Render/ShaderPreparation.hpp"
 #include "Render/UniformLocations.hpp"
 #include "Video/VideoConfig.hpp"
@@ -213,12 +214,232 @@ static unsigned shader(unsigned type, const std::string& source, std::string& er
 }
 
 
+static unsigned spirvShader(const unsigned type, const std::vector<std::uint32_t>& words, std::string& error)
+{
+    if (words.empty() ||
+        words.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) / sizeof(words[0]))
+    {
+        error = "Invalid SPIR-V module size";
+        return 0;
+    }
+    const auto shaderId = glCreateShader(type);
+    if (!shaderId)
+    {
+        error = "Cannot create shader";
+        return 0;
+    }
+    if (const auto code = glGetError(); code != GL_NO_ERROR)
+    {
+        error = "OpenGL error before loading SPIR-V binary: " + std::to_string(code);
+        glDeleteShader(shaderId);
+        return 0;
+    }
+    glShaderBinary(1, &shaderId, GL_SHADER_BINARY_FORMAT_SPIR_V, words.data(),
+        static_cast<GLsizei>(words.size() * sizeof(words[0])));
+    if (const auto code = glGetError(); code != GL_NO_ERROR)
+    {
+        error = "Cannot load SPIR-V binary (OpenGL error " + std::to_string(code) + ")";
+        glDeleteShader(shaderId);
+        return 0;
+    }
+    if (GLEW_VERSION_4_6 && glSpecializeShader != nullptr)
+        glSpecializeShader(shaderId, "main", 0, nullptr, nullptr);
+    else
+        glSpecializeShaderARB(shaderId, "main", 0, nullptr, nullptr);
+    if (const auto code = glGetError(); code != GL_NO_ERROR)
+    {
+        error = "Cannot specialize SPIR-V shader (OpenGL error " + std::to_string(code) + ")";
+        glDeleteShader(shaderId);
+        return 0;
+    }
+    auto success = 0;
+    glGetShaderiv(shaderId, GL_COMPILE_STATUS, &success);
+    if (!success)
+    {
+        auto length = 0;
+        glGetShaderiv(shaderId, GL_INFO_LOG_LENGTH, &length);
+        std::string log(static_cast<std::size_t>(std::max(length, 1)), '\0');
+        auto written = 0;
+        glGetShaderInfoLog(shaderId, length, &written, log.data());
+        log.resize(static_cast<std::size_t>(written));
+        error = log.empty() ? "SPIR-V specialization failed without a diagnostic" : std::move(log);
+        glDeleteShader(shaderId);
+        return 0;
+    }
+    return shaderId;
+}
+
+static bool isSamplerType(const GLenum type)
+{
+    switch (type)
+    {
+    case GL_SAMPLER_2D:
+    case GL_SAMPLER_3D:
+    case GL_SAMPLER_CUBE:
+    case GL_SAMPLER_2D_SHADOW:
+    case GL_SAMPLER_2D_ARRAY:
+    case GL_SAMPLER_2D_ARRAY_SHADOW:
+    case GL_SAMPLER_CUBE_SHADOW:
+    case GL_INT_SAMPLER_2D:
+    case GL_INT_SAMPLER_3D:
+    case GL_INT_SAMPLER_CUBE:
+    case GL_INT_SAMPLER_2D_ARRAY:
+    case GL_UNSIGNED_INT_SAMPLER_2D:
+    case GL_UNSIGNED_INT_SAMPLER_3D:
+    case GL_UNSIGNED_INT_SAMPLER_CUBE:
+    case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool sameUniformName(const std::string& reflected, const std::string& mapped)
+{
+    return reflected == mapped || reflected == mapped + "[0]";
+}
+
+static bool validateSpirvUniforms(const GLuint program, const PreparedShader& prepared,
+    const std::array<ImageChannel, 4>& channels, std::array<bool, UniformLocations::Count>& active,
+    std::string& error)
+{
+    struct ManagedUniform
+    {
+        const char* name;
+        int location;
+        GLenum type;
+        int count;
+    };
+    const std::array managed {
+        ManagedUniform { "iResolution", UniformLocations::Resolution, GL_FLOAT_VEC3, 1 },
+        ManagedUniform { "iTime", UniformLocations::Time, GL_FLOAT, 1 },
+        ManagedUniform { "iTimeDelta", UniformLocations::TimeDelta, GL_FLOAT, 1 },
+        ManagedUniform { "iFrameRate", UniformLocations::FrameRate, GL_FLOAT, 1 },
+        ManagedUniform { "iSampleRate", UniformLocations::SampleRate, GL_FLOAT, 1 },
+        ManagedUniform { "iFrame", UniformLocations::Frame, GL_INT, 1 },
+        ManagedUniform { "iMouse", UniformLocations::Mouse, GL_FLOAT_VEC4, 1 },
+        ManagedUniform { "iDate", UniformLocations::Date, GL_FLOAT_VEC4, 1 },
+        ManagedUniform { "iChannelTime", UniformLocations::ChannelTime, GL_FLOAT, 4 },
+        ManagedUniform { "iChannelResolution", UniformLocations::ChannelResolution, GL_FLOAT_VEC3, 4 },
+        ManagedUniform { "iChannel0", UniformLocations::Channel0, channelType(channels[0]).uniform, 1 },
+        ManagedUniform { "iChannel1", UniformLocations::Channel1, channelType(channels[1]).uniform, 1 },
+        ManagedUniform { "iChannel2", UniformLocations::Channel2, channelType(channels[2]).uniform, 1 },
+        ManagedUniform { "iChannel3", UniformLocations::Channel3, channelType(channels[3]).uniform, 1 },
+        ManagedUniform { prepared.internalName.c_str(), UniformLocations::Internal, GL_INT, 1 }
+    };
+    auto resourceCount = 0;
+    glGetProgramInterfaceiv(program, GL_UNIFORM, GL_ACTIVE_RESOURCES, &resourceCount);
+    constexpr std::array<GLenum, 4> properties { GL_LOCATION, GL_TYPE, GL_ARRAY_SIZE, GL_BLOCK_INDEX };
+    for (auto index = 0; index < resourceCount; ++index)
+    {
+        std::array<GLint, 4> values {};
+        glGetProgramResourceiv(program, GL_UNIFORM, static_cast<GLuint>(index),
+            static_cast<GLsizei>(properties.size()), properties.data(), static_cast<GLsizei>(values.size()),
+            nullptr, values.data());
+        const auto location = values[0];
+        const auto type = static_cast<GLenum>(values[1]);
+        const auto size = values[2];
+        if (values[3] >= 0)
+        {
+            error = "Uniform blocks are unsupported";
+            return false;
+        }
+        if (location < 0)
+            continue;
+        const auto isManaged = location < UniformLocations::Count;
+        if (!isManaged)
+        {
+            if (isSamplerType(type))
+            {
+                error = "Unsupported sampler";
+                return false;
+            }
+            continue;
+        }
+        const auto match = std::ranges::find_if(managed, [&](const ManagedUniform& item)
+        {
+            return location >= item.location && location < item.location + item.count;
+        });
+        if (match == managed.end() || match->name[0] == '\0' || match->type != type)
+        {
+            error = "Unexpected uniform in a reserved location";
+            return false;
+        }
+        const auto mapped = prepared.uniformNames.find(match->name);
+        if (mapped == prepared.uniformNames.end())
+        {
+            error = "Missing offline metadata for a managed uniform";
+            return false;
+        }
+        const auto offline = std::ranges::find_if(prepared.uniforms, [&](const OfflineUniform& item)
+        {
+            return sameUniformName(item.name, mapped->second) && item.location == match->location &&
+                item.type == static_cast<int>(type);
+        });
+        if (offline == prepared.uniforms.end())
+        {
+            error = "Uniform reflection does not match its reserved location";
+            return false;
+        }
+        const auto first = location - match->location;
+        const auto available = std::min({ size, match->count - first, offline->size - first });
+        if (available <= 0 || (isSamplerType(type) && (match->count != 1 || size != 1)))
+        {
+            error = "Invalid managed uniform array size";
+            return false;
+        }
+        for (auto element = 0; element < available; ++element)
+            active[static_cast<std::size_t>(location + element)] = true;
+    }
+    return true;
+}
+
+static bool detectSpirvSupport()
+{
+    auto formatCount = 0;
+    glGetIntegerv(GL_NUM_SHADER_BINARY_FORMATS, &formatCount);
+    std::vector<GLint> formats(static_cast<std::size_t>(std::max(formatCount, 0)));
+    if (!formats.empty())
+        glGetIntegerv(GL_SHADER_BINARY_FORMATS, formats.data());
+    const auto advertised = std::ranges::find(formats, GL_SHADER_BINARY_FORMAT_SPIR_V) != formats.end();
+    return ImageRenderer::isSpirvCapabilityUsable(GLEW_VERSION_4_6, GLEW_ARB_gl_spirv,
+        glShaderBinary != nullptr, glSpecializeShader != nullptr, glSpecializeShaderARB != nullptr, advertised);
+}
+
+bool ImageRenderer::isSpirvCapabilityUsable(const bool core46, const bool arb, const bool shaderBinary,
+    const bool coreSpecialize, const bool arbSpecialize, const bool advertisedFormat)
+{
+    return shaderBinary && advertisedFormat && ((core46 && coreSpecialize) || (arb && arbSpecialize));
+}
+
+bool ImageRenderer::getSpirvSupported() const
+{
+    return spirvSupported;
+}
+
+bool ImageRenderer::getSpirvEnabled() const
+{
+    return spirvEnabled;
+}
+
+bool ImageRenderer::setSpirvEnabled(const bool enabled)
+{
+    const auto effective = enabled && spirvSupported;
+    if (spirvEnabled == effective)
+        return false;
+    spirvEnabled = effective;
+    invalidatePreparation();
+    return true;
+}
+
+
 ImageRenderer::ImageRenderer(ShaderPreparationWorker::Prepare prepare)
     : shaderWorker(std::move(prepare))
 {
     while (glGetError() != GL_NO_ERROR)
     {
     }
+    spirvSupported = detectSpirvSupport();
     for (auto& slot : soundSlots)
     {
         glGenTextures(1, &slot.texture);
@@ -369,6 +590,7 @@ std::uint64_t ImageRenderer::submitPreparation(const ImageProject& project)
             i == ImagePassIndex ? ShaderSource::Image : i == CubePassIndex ? ShaderSource::CubeA :
             i == VolumePassIndex ? ShaderSource::VolumeA : Project::bufferSourceId(i);
         input.limits = limits;
+        input.spirv = spirvEnabled;
         for (auto slot = 0; slot < 4; ++slot)
             input.samplers[slot] = channelType(pass->channels[slot]).sampler;
         inputs.emplace_back(std::move(input));
@@ -441,6 +663,19 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
         error = "Prepared shader project does not match the render project";
         return false;
     }
+    if (spirvEnabled && (!spirvSupported || prepared.vertexSpirv.empty()))
+    {
+        error = "Vertex shader: Missing supported SPIR-V module";
+        return false;
+    }
+    for (const auto& fragment : prepared.shaders)
+    {
+        if (fragment.error.empty() && (fragment.spirv.empty() == spirvEnabled))
+        {
+            error = "Shader preparation returned inconsistent shader formats";
+            return false;
+        }
+    }
     auto shaderIndex = std::size_t { 0 };
     std::array<Pass, PassCount> candidates{};
     struct VertexShader
@@ -450,11 +685,8 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, ShaderPreparati
         {
             glDeleteShader(id);
         }
-    } vertex{shader(GL_VERTEX_SHADER,
-                    "#version 430 core\n"
-                    "void main(){ vec2 p=vec2((gl_VertexID << 1) & "
-                    "2, gl_VertexID & 2); gl_Position=vec4(p*2.0-1.0,0,1); }",
-                    error)};
+    } vertex{spirvEnabled ? spirvShader(GL_VERTEX_SHADER, prepared.vertexSpirv, error) :
+        shader(GL_VERTEX_SHADER, fullscreenVertexShader, error)};
     if (!vertex.id)
     {
         error = "Vertex shader: " + error;
@@ -692,12 +924,17 @@ bool ImageRenderer::compilePass(
     {
         if (diagnostics != nullptr)
             *diagnostics = prepared.diagnostics;
-        error = name + " (ANGLE; source 1: Common, source 2: " + name + "): " + prepared.error;
+        const auto stage = prepared.errorStage.empty() ? std::string("ANGLE") : prepared.errorStage;
+        if (stage == "ANGLE")
+            error = name + " (ANGLE; source 1: Common, source 2: " + name + "): " + prepared.error;
+        else
+            error = name + " (" + stage + ", translated shader): " + prepared.error;
         return false;
     }
     const auto& uniformNames = prepared.uniformNames;
     const auto& faceUniform = prepared.internalName;
-    auto fs = shader(GL_FRAGMENT_SHADER, prepared.source, error);
+    auto fs = prepared.spirv.empty() ? shader(GL_FRAGMENT_SHADER, prepared.source, error) :
+        spirvShader(GL_FRAGMENT_SHADER, prepared.spirv, error);
     if (!fs)
     {
         error = name + " (driver, translated shader): " + error;
@@ -730,55 +967,45 @@ bool ImageRenderer::compilePass(
         glDeleteProgram(candidate);
         return false;
     }
-    int count = 0;
-    glGetProgramiv(candidate, GL_ACTIVE_UNIFORMS, &count);
-    for (int i = 0; i < count; ++i)
+    if (!prepared.spirv.empty())
     {
-        char uniformName[256];
-        int size;
-        unsigned type;
-        glGetActiveUniform(candidate, i, sizeof(uniformName), nullptr, &size, &type, uniformName);
-        bool sampler = false;
-        switch (type)
+        if (!validateSpirvUniforms(candidate, prepared, channels, result.activeUniforms, error))
         {
-        case GL_SAMPLER_2D:
-        case GL_SAMPLER_3D:
-        case GL_SAMPLER_CUBE:
-        case GL_SAMPLER_2D_SHADOW:
-        case GL_SAMPLER_2D_ARRAY:
-        case GL_SAMPLER_2D_ARRAY_SHADOW:
-        case GL_SAMPLER_CUBE_SHADOW:
-        case GL_INT_SAMPLER_2D:
-        case GL_INT_SAMPLER_3D:
-        case GL_INT_SAMPLER_CUBE:
-        case GL_INT_SAMPLER_2D_ARRAY:
-        case GL_UNSIGNED_INT_SAMPLER_2D:
-        case GL_UNSIGNED_INT_SAMPLER_3D:
-        case GL_UNSIGNED_INT_SAMPLER_CUBE:
-        case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:
-            sampler = true;
-            break;
-        default:
-            break;
-        }
-        bool channel = false;
-        for (int slot = 0; slot < 4; ++slot)
-            if (const auto it = uniformNames.find("iChannel" + std::to_string(slot));
-                it != uniformNames.end() && uniformName == it->second && size == 1 &&
-                type == channelType(channels[slot]).uniform)
-                channel = true;
-        if (sampler && !channel)
-        {
-            std::string originalName = uniformName;
-            for (const auto& [original, mapped] : uniformNames)
-                if (originalName == mapped || originalName.starts_with(mapped + "["))
-                {
-                    originalName.replace(0, mapped.size(), original);
-                    break;
-                }
-            error = name + ": Unsupported sampler: " + originalName;
+            error = name + ": " + error;
             glDeleteProgram(candidate);
             return false;
+        }
+    }
+    else
+    {
+        int count = 0;
+        glGetProgramiv(candidate, GL_ACTIVE_UNIFORMS, &count);
+        for (int i = 0; i < count; ++i)
+        {
+            char uniformName[256];
+            int size;
+            unsigned type;
+            glGetActiveUniform(candidate, i, sizeof(uniformName), nullptr, &size, &type, uniformName);
+            const auto sampler = isSamplerType(type);
+            bool channel = false;
+            for (int slot = 0; slot < 4; ++slot)
+                if (const auto it = uniformNames.find("iChannel" + std::to_string(slot));
+                    it != uniformNames.end() && uniformName == it->second && size == 1 &&
+                    type == channelType(channels[slot]).uniform)
+                    channel = true;
+            if (sampler && !channel)
+            {
+                std::string originalName = uniformName;
+                for (const auto& [original, mapped] : uniformNames)
+                    if (originalName == mapped || originalName.starts_with(mapped + "["))
+                    {
+                        originalName.replace(0, mapped.size(), original);
+                        break;
+                    }
+                error = name + ": Unsupported sampler: " + originalName;
+                glDeleteProgram(candidate);
+                return false;
+            }
         }
     }
     int max2d = 0, maxCube = 0, max3d = 0;
@@ -889,35 +1116,38 @@ bool ImageRenderer::compilePass(
     }
     // Query each element once: inactive elements must never receive uploads to a
     // location that the linker may have assigned to another uniform.
-    const auto activate = [&](const std::string& original, const int location, const int elements = 1)
+    if (prepared.spirv.empty())
     {
-        const auto found = uniformNames.find(original);
-        if (found == uniformNames.end())
-            return;
-        for (auto i = 0; i < elements; ++i)
+        const auto activate = [&](const std::string& original, const int location, const int elements = 1)
         {
-            const auto mapped = found->second + (elements > 1 ? "[" + std::to_string(i) + "]" : "");
-            const auto actual = glGetProgramResourceLocation(candidate, GL_UNIFORM, mapped.c_str());
-            if (actual == location + i)
-                result.activeUniforms[static_cast<std::size_t>(location + i)] = true;
-        }
-    };
-    activate("iResolution", UniformLocations::Resolution);
-    activate("iTime", UniformLocations::Time);
-    activate("iTimeDelta", UniformLocations::TimeDelta);
-    activate("iFrameRate", UniformLocations::FrameRate);
-    activate("iSampleRate", UniformLocations::SampleRate);
-    activate("iFrame", UniformLocations::Frame);
-    activate("iMouse", UniformLocations::Mouse);
-    activate("iDate", UniformLocations::Date);
-    activate("iChannelTime", UniformLocations::ChannelTime, 4);
-    activate("iChannelResolution", UniformLocations::ChannelResolution, 4);
-    activate("iChannel0", UniformLocations::Channel0);
-    activate("iChannel1", UniformLocations::Channel1);
-    activate("iChannel2", UniformLocations::Channel2);
-    activate("iChannel3", UniformLocations::Channel3);
-    if (!faceUniform.empty())
-        activate(faceUniform, UniformLocations::Internal);
+            const auto found = uniformNames.find(original);
+            if (found == uniformNames.end())
+                return;
+            for (auto i = 0; i < elements; ++i)
+            {
+                const auto mapped = found->second + (elements > 1 ? "[" + std::to_string(i) + "]" : "");
+                const auto actual = glGetProgramResourceLocation(candidate, GL_UNIFORM, mapped.c_str());
+                if (actual == location + i)
+                    result.activeUniforms[static_cast<std::size_t>(location + i)] = true;
+            }
+        };
+        activate("iResolution", UniformLocations::Resolution);
+        activate("iTime", UniformLocations::Time);
+        activate("iTimeDelta", UniformLocations::TimeDelta);
+        activate("iFrameRate", UniformLocations::FrameRate);
+        activate("iSampleRate", UniformLocations::SampleRate);
+        activate("iFrame", UniformLocations::Frame);
+        activate("iMouse", UniformLocations::Mouse);
+        activate("iDate", UniformLocations::Date);
+        activate("iChannelTime", UniformLocations::ChannelTime, 4);
+        activate("iChannelResolution", UniformLocations::ChannelResolution, 4);
+        activate("iChannel0", UniformLocations::Channel0);
+        activate("iChannel1", UniformLocations::Channel1);
+        activate("iChannel2", UniformLocations::Channel2);
+        activate("iChannel3", UniformLocations::Channel3);
+        if (!faceUniform.empty())
+            activate(faceUniform, UniformLocations::Internal);
+    }
     result.program = candidate;
     result.textures = uploaded;
     result.samplers = samplers;

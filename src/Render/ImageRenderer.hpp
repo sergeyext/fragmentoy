@@ -51,6 +51,11 @@ public:
         const std::array<ImageChannel, 4>& channels,
         std::string& error,
         std::vector<ShaderDiagnostic>* diagnostics = nullptr);
+    [[nodiscard]] bool getSpirvSupported() const;
+    [[nodiscard]] bool getSpirvEnabled() const;
+    bool setSpirvEnabled(bool enabled);
+    [[nodiscard]] static bool isSpirvCapabilityUsable(
+        bool core46, bool arb, bool shaderBinary, bool coreSpecialize, bool arbSpecialize, bool advertisedFormat);
     std::uint64_t submitPreparation(const ImageProject& project);
     void invalidatePreparation();
     std::optional<ShaderPreparationResult> pollPreparation();
@@ -127,6 +132,8 @@ private:
     std::uint64_t soundGeneration = 0;
     ShaderPreparationWorker shaderWorker;
     std::uint64_t shaderGeneration = 0;
+    bool spirvSupported = false;
+    bool spirvEnabled = false;
     std::array<Pass, 8> passes{};
     struct VideoTexture;
     std::map<std::uint64_t, std::shared_ptr<VideoTexture>> videos;

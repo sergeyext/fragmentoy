@@ -77,6 +77,14 @@ void ShaderPreparationWorker::run(const std::stop_token stop)
         result.generation = request.generation;
         try
         {
+            if (!request.inputs.empty() && request.inputs.front().spirv)
+            {
+                auto vertex = prepareVertexSpirv();
+                if (!vertex.error.empty())
+                    result.error = "Vertex shader (glslang): " + vertex.error;
+                else
+                    result.vertexSpirv = std::move(vertex.spirv);
+            }
             for (const auto& input : request.inputs)
                 result.shaders.emplace_back(prepare(input));
         }

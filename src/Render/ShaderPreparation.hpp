@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -25,16 +26,30 @@ struct ShaderPreparationInput
     std::array<std::string, 4> samplers;
     ShaderSource passSource = ShaderSource::Image;
     ShaderLimits limits;
+    bool spirv = false;
+};
+
+struct OfflineUniform
+{
+    std::string name;
+    int location = -1;
+    int type = 0;
+    int size = 0;
+    int blockIndex = -1;
 };
 
 struct PreparedShader
 {
     std::string source;
+    std::vector<std::uint32_t> spirv;
+    std::vector<OfflineUniform> uniforms;
     std::map<std::string, std::string> uniformNames;
     std::string internalName;
     std::string error;
+    std::string errorStage;
     std::vector<ShaderDiagnostic> diagnostics;
 };
 
 PreparedShader prepareShader(const ShaderPreparationInput& input);
+PreparedShader prepareVertexSpirv();
 }

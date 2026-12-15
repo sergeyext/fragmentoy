@@ -2773,3 +2773,220 @@ TEST_F(ImageRendererTest, PendingPreparationKeepsPublishedProgramAndRejectsOldGe
     EXPECT_FALSE(renderer.publishPrepared(project, std::move(outdated), error));
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 0, 255, 255}));
 }
+
+TEST_F(ImageRendererTest, SpirvMatchesGlslForPassesAndManagedUniforms)
+{
+    ImageRenderer renderer;
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ImageProject project;
+    project.common = "float factor() { return 0.25; }";
+    project.buffers[0].emplace();
+    project.buffers[0]->source = "void mainImage(out vec4 c, vec2 p) { c = vec4(iTime, factor(), 0, 1); }";
+    project.image.channels[0].buffer = 0;
+    auto& cube = project.image.channels[1];
+    cube.kind = Ftoy::Render::StaticMediaKind::Cubemap;
+    cube.width = cube.height = 1;
+    for (auto& face : cube.pixels)
+        face = { 0, 64, 0, 255 };
+    auto& volume = project.image.channels[2];
+    volume.kind = Ftoy::Render::StaticMediaKind::Volume;
+    volume.width = volume.height = volume.depth = 1;
+    volume.pixels[0] = { 0, 0, 128, 255 };
+    const std::array<std::uint8_t, 4> videoPixel { 32, 64, 96, 255 };
+    auto& video = project.image.channels[3];
+    video.videoId = 73;
+    video.width = video.height = 1;
+    video.videoFirstFrame = videoPixel;
+    project.image.source = R"(
+uniform float custom;
+void mainImage(out vec4 c, vec2 p) {
+    c = texture(iChannel0, vec2(0.5)) + texture(iChannel1, vec3(1, 0, 0)) * 0.1 +
+        texture(iChannel2, vec3(0.5)) * 0.1 + texture(iChannel3, vec2(0.5)) * 0.1 +
+        vec4(custom, iChannelResolution[0].x * 0.125, iChannelTime[1], 0);
+})";
+    ImageFrame frame;
+    frame.time = 0.5f;
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    const auto expected = texturePixel(renderer.getTexture());
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    const auto actual = texturePixel(renderer.getTexture());
+    for (std::size_t i = 0; i < actual.size(); ++i)
+        EXPECT_NEAR(actual[i], expected[i], 1.0f / 255.0f) << i;
+    project.image.source = "invalid shader";
+    EXPECT_FALSE(renderer.compile(project, error));
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    const auto retained = texturePixel(renderer.getTexture());
+    for (std::size_t i = 0; i < retained.size(); ++i)
+        EXPECT_NEAR(retained[i], actual[i], 1.0f / 255.0f) << i;
+}
+
+TEST(SpirvCapabilityTest, RequiresAdvertisedFormatAndUsableCoreOrArbFunctions)
+{
+    EXPECT_TRUE(ImageRenderer::isSpirvCapabilityUsable(true, false, true, true, false, true));
+    EXPECT_TRUE(ImageRenderer::isSpirvCapabilityUsable(false, true, true, false, true, true));
+    EXPECT_FALSE(ImageRenderer::isSpirvCapabilityUsable(true, false, true, true, false, false));
+    EXPECT_FALSE(ImageRenderer::isSpirvCapabilityUsable(true, false, false, true, false, true));
+    EXPECT_FALSE(ImageRenderer::isSpirvCapabilityUsable(true, false, true, false, false, true));
+    EXPECT_FALSE(ImageRenderer::isSpirvCapabilityUsable(false, true, true, false, false, true));
+    EXPECT_FALSE(ImageRenderer::isSpirvCapabilityUsable(false, false, true, true, true, true));
+}
+
+TEST_F(ImageRendererTest, SpirvSupportsEveryPassAndInternalUniforms)
+{
+    ImageRenderer renderer;
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ImageProject project;
+    for (auto& buffer : project.buffers)
+    {
+        buffer.emplace();
+        buffer->source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0.125, 0, 0, 1); }";
+    }
+    project.cubeA.emplace();
+    project.cubeA->source = "void mainCubemap(out vec4 c, vec2 p, vec3 o, vec3 d) { c = vec4(abs(d), 1); }";
+    project.volumeA.emplace();
+    project.volumeA->source = "void mainVolume(out vec4 c, vec3 p) { c = vec4(p.z / 128.0, 0, 0, 1); }";
+    project.sound.emplace();
+    project.sound->source = "vec2 mainSound(int samp, float time) { return vec2(float(samp) * 0.0 + time); }";
+    project.image.channels[0].cubeA = true;
+    project.image.channels[1].volumeA = true;
+    project.image.channels[2].buffer = 3;
+    project.image.source = R"(
+void mainImage(out vec4 c, vec2 p) {
+    c = vec4(texture(iChannel0, vec3(1,0,0)).r,
+             texture(iChannel1, vec3(0.5)).r, texture(iChannel2, vec2(0.5)).r, 1);
+})";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    const auto expected = texturePixel(renderer.getTexture());
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.render(1, 1, {}));
+    const auto actual = texturePixel(renderer.getTexture());
+    for (std::size_t i = 0; i < actual.size(); ++i)
+        EXPECT_NEAR(actual[i], expected[i], 1.0f / 255.0f) << i;
+    ASSERT_TRUE(renderer.submitSound(37, {}, error)) << error;
+    glFinish();
+    Ftoy::Render::SoundBlock block;
+    ASSERT_TRUE(renderer.pollSound(block, error)) << error;
+    EXPECT_EQ(block.firstSample, 37u);
+    EXPECT_NEAR(block.samples[0], 37.0f / 44100.0f, 0.0001f);
+    EXPECT_NEAR(block.samples[1], 37.0f / 44100.0f, 0.0001f);
+}
+
+TEST_F(ImageRendererTest, SpirvModeSwitchSupersedesPendingGlslPreparation)
+{
+    std::promise<void> entered;
+    std::promise<void> proceed;
+    const auto released = proceed.get_future().share();
+    auto calls = 0;
+    ImageRenderer renderer([&](const auto& input)
+    {
+        if (++calls == 2)
+        {
+            entered.set_value();
+            released.wait();
+        }
+        return Ftoy::Render::prepareShader(input);
+    });
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    const auto old = renderer.submitPreparation(project);
+    EXPECT_EQ(entered.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    EXPECT_TRUE(renderer.setSpirvEnabled(true));
+    const auto current = renderer.submitPreparation(project);
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+    proceed.set_value();
+    EXPECT_FALSE(renderer.waitPreparation(old, std::chrono::seconds(5)).has_value());
+    auto prepared = renderer.waitPreparation(current, std::chrono::seconds(10));
+    ASSERT_TRUE(prepared.has_value());
+    ASSERT_TRUE(renderer.publishPrepared(project, std::move(*prepared), error)) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 255, 0, 255}));
+}
+
+TEST_F(ImageRendererTest, SpirvRejectsUnsupportedSamplerAndUniformBlock)
+{
+    ImageRenderer renderer;
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    project.image.source = R"(
+uniform sampler2D customSampler;
+void mainImage(out vec4 c, vec2 p) { c = texture(customSampler, vec2(0.5)); }
+)";
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_NE(error.find("Unsupported sampler"), std::string::npos) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+    project.image.source = R"(
+layout(std140) uniform CustomBlock { float value; };
+void mainImage(out vec4 c, vec2 p) { c = vec4(value); }
+)";
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_NE(error.find("Uniform blocks are unsupported"), std::string::npos) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+}
+
+TEST_F(ImageRendererTest, SpirvPartiallyActiveArraysDoNotOverwriteUserUniforms)
+{
+    ImageRenderer renderer;
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    ImageProject project;
+    project.image.source = R"(
+uniform vec4 userValue;
+void mainImage(out vec4 c, vec2 p) {
+    c = userValue + vec4(iChannelTime[1], iChannelResolution[2].x, iTime * 0.25, 1);
+})";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ImageFrame frame;
+    frame.time = 2.0f;
+    ASSERT_TRUE(renderer.render(1, 1, frame));
+    const auto value = texturePixel(renderer.getTexture());
+    EXPECT_NEAR(value[0], 0.0f, 1.0f / 255.0f);
+    EXPECT_NEAR(value[1], 0.0f, 1.0f / 255.0f);
+    EXPECT_NEAR(value[2], 0.5f, 1.0f / 255.0f);
+    EXPECT_NEAR(value[3], 1.0f, 1.0f / 255.0f);
+}
+
+TEST_F(ImageRendererTest, SpirvPreparationFailureDoesNotFallBackToGlsl)
+{
+    ImageRenderer renderer([](const auto& input)
+    {
+        if (input.spirv && input.source.find("triggerFailure") != std::string::npos)
+        {
+            Ftoy::Render::PreparedShader result;
+            result.error = "injected failure";
+            result.errorStage = "glslang";
+            return result;
+        }
+        return Ftoy::Render::prepareShader(input);
+    });
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { float triggerFailure = 1.0; c = vec4(triggerFailure); }";
+    EXPECT_FALSE(renderer.compile(project, error));
+    EXPECT_NE(error.find("Image (glslang, translated shader)"), std::string::npos) << error;
+    EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{255, 0, 0, 255}));
+}

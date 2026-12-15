@@ -6,9 +6,14 @@
 
 #include <GLES3/gl3.h>
 #include <GLSLANG/ShaderLang.h>
+#include <glslang/Public/ResourceLimits.h>
+#include <glslang/Public/ShaderLang.h>
+#include <SPIRV/GlslangToSpv.h>
 
 #include "Audio/AudioConfig.hpp"
 #include "Render/ExplicitUniformLocations.hpp"
+#include "Render/FullscreenVertexShader.hpp"
+#include "Render/UniformLocations.hpp"
 
 #include "ShaderPreparation.hpp"
 
@@ -133,6 +138,80 @@ static bool translateFragmentShader(const std::string& source, std::string& tran
 }
 
 
+static void generateSpirv(
+    const std::string& source, const EShLanguage stage, PreparedShader& result, const ShaderLimits* limits = nullptr)
+{
+    if (!glslang::InitializeProcess())
+    {
+        result.error = "glslang initialization failed";
+        return;
+    }
+    struct ProcessLifetime
+    {
+        ~ProcessLifetime() { glslang::FinalizeProcess(); }
+    } process;
+    glslang::TShader shader(stage);
+    const auto* text = source.c_str();
+    shader.setStrings(&text, 1);
+    shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientOpenGL, 430);
+    shader.setEnvClient(glslang::EShClientOpenGL, glslang::EShTargetOpenGL_450);
+    shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
+    shader.setAutoMapBindings(true);
+    shader.setAutoMapLocations(true);
+    shader.setUniformLocationBase(UniformLocations::Count);
+    auto resources = *GetDefaultResources();
+    if (limits != nullptr)
+    {
+        resources.maxFragmentUniformComponents = limits->fragmentUniformComponents;
+        resources.maxFragmentUniformVectors = limits->fragmentUniformComponents / 4;
+        resources.maxTextureImageUnits = limits->textureImageUnits;
+        resources.maxCombinedTextureImageUnits = limits->combinedTextureImageUnits;
+        resources.maxDrawBuffers = limits->drawBuffers;
+    }
+    constexpr auto messages = EShMsgSpvRules;
+    if (!shader.parse(&resources, 430, false, messages))
+    {
+        result.error = shader.getInfoLog();
+        if (result.error.empty()) result.error = "glslang failed without a diagnostic";
+        return;
+    }
+    glslang::TProgram program;
+    program.addShader(&shader);
+    if (!program.link(messages) || !program.mapIO())
+    {
+        result.error = program.getInfoLog();
+        if (result.error.empty()) result.error = "glslang link or interface mapping failed";
+        return;
+    }
+    if (!program.buildReflection())
+    {
+        result.error = "glslang reflection failed";
+        return;
+    }
+    for (auto i = 0; i < program.getNumUniformVariables(); ++i)
+    {
+        const auto& uniform = program.getUniform(i);
+        result.uniforms.emplace_back(uniform.name, static_cast<int>(uniform.layoutLocation()),
+            uniform.glDefineType, uniform.size, uniform.index);
+    }
+    const auto* intermediate = program.getIntermediate(stage);
+    if (intermediate == nullptr)
+    {
+        result.error = "glslang did not provide an intermediate shader";
+        return;
+    }
+    glslang::GlslangToSpv(*intermediate, result.spirv);
+    if (result.spirv.empty())
+        result.error = "glslang generated an empty SPIR-V module";
+}
+
+PreparedShader prepareVertexSpirv()
+{
+    PreparedShader result;
+    generateSpirv(fullscreenVertexShader, EShLangVertex, result);
+    return result;
+}
+
 PreparedShader prepareShader(const ShaderPreparationInput& input)
 {
     const auto& common = input.common;
@@ -192,10 +271,18 @@ PreparedShader prepareShader(const ShaderPreparationInput& input)
     result.internalName = faceUniform;
     if (!translateFragmentShader(frag, result.source, result.uniformNames, result.error, input.limits))
     {
+        result.errorStage = "ANGLE";
         appendShaderDiagnostics(result.error, passSource, common, source, result.diagnostics);
         return result;
     }
     result.source = assignUniformLocations(result.source, result.uniformNames, faceUniform);
+    if (input.spirv)
+    {
+        generateSpirv(result.source, EShLangFragment, result, &input.limits);
+        if (!result.error.empty())
+            result.errorStage = "glslang";
+        result.source.clear();
+    }
     return result;
 }
 }
