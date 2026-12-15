@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,7 +14,9 @@
 
 namespace Ftoy::App
 {
-void runApplication(const char* projectPath, bool mcpEnabled, int mcpPort, const std::string& mcpToken);
+void runApplication(
+    const char* projectPath, bool mcpEnabled, int mcpPort, const std::string& mcpToken,
+    std::optional<bool> spirvOverride = std::nullopt);
 
 struct AutomatedFrame
 {
@@ -22,6 +25,7 @@ struct AutomatedFrame
     Mcp::Dispatcher::Completion mcpCompile;
     bool waitForVideo = false;
     bool waitForShader = false;
+    std::optional<bool> setSpirv;
     bool compile = false;
     bool expectCompileFailure = false;
     bool requestCompile = false;
@@ -56,6 +60,11 @@ struct AutomatedRun
     // Exercise interactive video preparation with a synchronized worker hook.
     bool asynchronousVideo = false;
     bool asynchronousShaders = false;
+    bool spirvPreference = false;
+    std::optional<std::filesystem::path> settingsPath;
+    std::optional<bool> spirvOverride;
+    bool forceSpirvUnsupported = false;
+    std::function<void(bool)> reportSpirvCapability;
     Render::ShaderPreparationWorker::Prepare prepareShader = Render::prepareShader;
     std::function<void()> videoInitializing;
     std::vector<AutomatedFrame> frameActions;

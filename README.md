@@ -81,6 +81,15 @@ the build. A command-line `--parallel N` alone is not propagated to FFmpeg
 by non-Make generators; without the environment variable, FFmpeg uses
 one job. The separate schedulers do not share a global job budget.
 
+### SPIR-V compilation
+
+SPIR-V compilation is off by default. Enable it in the Tools menu to save the preference,
+then Fragmentoy will use it when the current OpenGL driver supports OpenGL 4.6 or
+`GL_ARB_gl_spirv` with the required shader binary format and functions. Otherwise it uses GLSL.
+Use `--spirv` to enable the backend for one launch, or `--no-spirv` to disable it for one
+launch. These options do not change the saved preference and cannot be combined. If
+`--spirv` is requested on unsupported hardware, Fragmentoy prints a warning and starts with GLSL.
+
 ### Portable distribution
 
 Copy the built executable together with its staged resources directory to the target computer:

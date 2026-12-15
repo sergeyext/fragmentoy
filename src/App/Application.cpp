@@ -353,6 +353,15 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
     Platform::Desktop desktop(Ui::codeFontSize, resources, true);
     desktop.clearGraphicsErrors();
     auto renderer = std::make_unique<Render::ImageRenderer>(configuration.prepareShader);
+    const auto supported = renderer->getSpirvSupported() && !configuration.forceSpirvUnsupported;
+    if (configuration.reportSpirvCapability)
+        configuration.reportSpirvCapability(supported);
+    auto settings = configuration.settingsPath ?
+        std::make_unique<ApplicationSettingsStorage>(*configuration.settingsPath) : nullptr;
+    if (settings && !settings->getError().empty())
+        throw std::runtime_error(settings->getError());
+    const auto preference = settings ? settings->getSettings().spirvEnabled : configuration.spirvPreference;
+    renderer->setSpirvEnabled(effectiveSpirvMode(preference, configuration.spirvOverride, supported));
     desktop.requireNoGraphicsError();
     ProjectSession session(resources, configuration.projectPath);
     Playback playback(0);
@@ -409,6 +418,14 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
                 lifecycle.resetForProject(now);
                 if (const auto compiled = lifecycle.beginFrame(); compiled && !*compiled)
                     throw std::runtime_error("Shader compilation failed: " + diagnostic);
+            }
+            if (action->setSpirv && supported && *action->setSpirv != renderer->getSpirvEnabled())
+            {
+                if (settings)
+                    (void)saveSpirvPreference(*settings, *action->setSpirv, supported, renderer->getSpirvEnabled());
+                lifecycle.invalidatePreparation();
+                renderer->setSpirvEnabled(*action->setSpirv);
+                lifecycle.compilePending = true;
             }
             if (action->mcpCompile)
             {
@@ -507,7 +524,9 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
     return result;
 }
 
-void runApplication(const char* projectPath, const bool mcpEnabled, const int mcpPort, const std::string& mcpToken)
+void runApplication(
+    const char* projectPath, const bool mcpEnabled, const int mcpPort, const std::string& mcpToken,
+    const std::optional<bool> spirvOverride)
 {
     const auto resources = Platform::getResourcesPath();
     requireResources(resources);
@@ -561,6 +580,13 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         actions.projectErrorOpen = true;
     }
 
+    const auto spirvSupported = renderer->getSpirvSupported();
+    const auto initialSpirv = effectiveSpirvMode(settingsStorage.getSettings().spirvEnabled, spirvOverride,
+        spirvSupported);
+    renderer->setSpirvEnabled(initialSpirv);
+    if (spirvOverride == true && !spirvSupported)
+        std::cerr << "SPIR-V compilation is unavailable; using GLSL\n";
+
     BrowserImport browserImport(session);
     std::optional<std::uint64_t> browserImportToken;
     BrowserBridge::Server browserBridge;
@@ -604,6 +630,23 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         {
             reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
         }
+    };
+    const auto setSpirvEnabled = [&](const bool enabled)
+    {
+        try
+        {
+            if (!saveSpirvPreference(settingsStorage, enabled, spirvSupported, renderer->getSpirvEnabled()))
+                return;
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
+            return;
+        }
+        lifecycle.invalidatePreparation();
+        renderer->setSpirvEnabled(enabled);
+        compilePending = true;
+        compileCurrent = false;
     };
     bool lastSaveFailed = false;
     const auto save = [&](const bool saveAs)
@@ -717,6 +760,8 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .browserBridgeEnabled = false,
         .appImageEnabled = settingsStorage.getSettings().appImageEnabled,
         .loadExternalChanges = settingsStorage.getSettings().loadExternalChanges,
+        .spirvSupported = spirvSupported,
+        .spirvEnabled = renderer->getSpirvEnabled(),
         .paused = playback.getPaused(),
         .muted = lifecycle.getMuted(),
         .playbackFrame = playback.getFrame(),
@@ -730,6 +775,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         .setBrowserBridgeEnabled = [&](const bool enabled) { browserBridgeEnabledRequest = enabled; },
         .setAppImageEnabled = setAppImageEnabled,
         .setLoadExternalChanges = setLoadExternalChanges,
+        .setSpirvEnabled = setSpirvEnabled,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },
@@ -1113,6 +1159,7 @@ void runApplication(const char* projectPath, const bool mcpEnabled, const int mc
         frame.fullscreen = fullscreen;
         frame.focused = desktop.focused();
         frame.muted = lifecycle.getMuted();
+        frame.spirvEnabled = renderer->getSpirvEnabled();
         const auto mcpStatus = mcpRuntime.getStatus();
         frame.mcpStatus = mcpStatus == McpRuntime::Status::Disabled ? Ui::McpStatus::Disabled :
             mcpStatus == McpRuntime::Status::Failed ? Ui::McpStatus::Failed :

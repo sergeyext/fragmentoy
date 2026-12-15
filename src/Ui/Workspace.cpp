@@ -156,6 +156,9 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
             ImGui::Separator();
             if (ImGui::MenuItem("Enable get_app_image", nullptr, frame.appImageEnabled))
                 frame.setAppImageEnabled(!frame.appImageEnabled);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Enable SPIR-V compilation", nullptr, frame.spirvEnabled, frame.spirvSupported))
+                frame.setSpirvEnabled(!frame.spirvEnabled);
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();

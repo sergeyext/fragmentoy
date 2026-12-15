@@ -280,6 +280,7 @@ set(fragmentoy_render_sources src/Assets/ChannelAssets.cpp src/Render/ImageRende
 add_library(fragmentoy_application STATIC
     src/Audio/AudioOutput.cpp
     src/App/Application.cpp
+    src/App/CommandLine.cpp
     src/Video/VideoStreams.cpp
     src/App/ApplicationSettings.cpp
     src/App/BrowserImport.cpp
@@ -309,6 +310,7 @@ add_library(fragmentoy_application STATIC
     ${fragmentoy_render_sources})
 target_link_libraries(fragmentoy_application PUBLIC fragmentoy_browser_bridge fragmentoy_project fragmentoy_git glfw libglew_static imgui_text_editor nfd::nfd stb cxxmcp::server nlohmann_json::nlohmann_json)
 target_link_libraries(fragmentoy_application PRIVATE miniaudio angle_translator)
+target_include_directories(fragmentoy_application PRIVATE third_party/cxxopts)
 target_link_libraries(fragmentoy_application PRIVATE glslang::glslang glslang::glslang-default-resource-limits SPIRV-Tools-opt)
 if(WIN32)
     target_compile_definitions(fragmentoy_application PRIVATE NOMINMAX)
@@ -432,8 +434,8 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)
 
-    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp src/App/ApplicationSettings.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ShadertoyImportTest.cpp tests/BrowserImportTest.cpp tests/BrowserBridgeImportTest.cpp src/App/BrowserImport.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp tests/ProjectFileWatcherTest.cpp src/App/ProjectFileWatcher.cpp tests/ExternalChangesTest.cpp src/App/ExternalChanges.cpp src/Assets/ChannelAssets.cpp)
-    target_include_directories(fragmentoy_project_tests PRIVATE src third_party/cxxmcp/third_party/httplib)
+    add_executable(fragmentoy_project_tests tests/ApplicationSettingsTest.cpp tests/CommandLineTest.cpp src/App/ApplicationSettings.cpp src/App/CommandLine.cpp tests/ChannelAssetsTest.cpp tests/ProjectFileTest.cpp tests/ShadertoyImportTest.cpp tests/BrowserImportTest.cpp tests/BrowserBridgeImportTest.cpp src/App/BrowserImport.cpp tests/ProjectOperationsTest.cpp src/App/ProjectOperations.cpp src/App/ProjectSession.cpp tests/ProjectFileWatcherTest.cpp src/App/ProjectFileWatcher.cpp tests/ExternalChangesTest.cpp src/App/ExternalChanges.cpp src/Assets/ChannelAssets.cpp)
+    target_include_directories(fragmentoy_project_tests PRIVATE src third_party/cxxopts third_party/cxxmcp/third_party/httplib)
     target_compile_definitions(fragmentoy_project_tests PRIVATE FRAGMENTOY_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_browser_bridge stb cxxmcp::server nlohmann_json::nlohmann_json)
     target_link_libraries(fragmentoy_project_tests PRIVATE fragmentoy_project fragmentoy_video GTest::gtest_main)

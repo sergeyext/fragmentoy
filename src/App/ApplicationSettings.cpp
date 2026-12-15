@@ -18,6 +18,11 @@
 
 namespace Ftoy::App
 {
+bool effectiveSpirvMode(const bool preference, const std::optional<bool> launchOverride, const bool supported)
+{
+    return supported && launchOverride.value_or(preference);
+}
+
 std::filesystem::path settingsPath(const std::filesystem::path& configHome, const std::filesystem::path& home)
 {
 #ifdef _WIN32
@@ -72,10 +77,12 @@ ApplicationSettingsStorage::ApplicationSettingsStorage(std::filesystem::path pat
         if (!root.is_object() || !root.contains("version") || !root["version"].is_number_integer() ||
             root["version"] != 1 || !root.contains("mcp") || !root["mcp"].is_object() ||
             !root["mcp"].contains("appImageEnabled") || !root["mcp"]["appImageEnabled"].is_boolean() ||
-            (root.contains("loadExternalChanges") && !root["loadExternalChanges"].is_boolean()))
+            (root.contains("loadExternalChanges") && !root["loadExternalChanges"].is_boolean()) ||
+            (root.contains("spirvEnabled") && !root["spirvEnabled"].is_boolean()))
             throw std::runtime_error("Malformed or unsupported settings file");
         settings.appImageEnabled = root["mcp"]["appImageEnabled"].get<bool>();
         settings.loadExternalChanges = root.value("loadExternalChanges", false);
+        settings.spirvEnabled = root.value("spirvEnabled", false);
     }
     catch (const std::exception& exception)
     {
@@ -98,15 +105,28 @@ void ApplicationSettingsStorage::save(const ApplicationSettings& newSettings)
     if (!error.empty())
         throw std::runtime_error(error + "; repair or remove the file and restart Fragmentoy before saving");
     if (settings.appImageEnabled == newSettings.appImageEnabled &&
-        settings.loadExternalChanges == newSettings.loadExternalChanges)
+        settings.loadExternalChanges == newSettings.loadExternalChanges &&
+        settings.spirvEnabled == newSettings.spirvEnabled)
         return;
     std::filesystem::create_directories(path.parent_path());
     const nlohmann::json root = {
         {"version", 1},
         {"mcp", {{"appImageEnabled", newSettings.appImageEnabled}}},
-        {"loadExternalChanges", newSettings.loadExternalChanges}
+        {"loadExternalChanges", newSettings.loadExternalChanges},
+        {"spirvEnabled", newSettings.spirvEnabled}
     };
     Project::writeAtomically(path, root.dump(2) + "\n");
     settings = newSettings;
+}
+
+bool saveSpirvPreference(ApplicationSettingsStorage& storage, const bool enabled, const bool supported,
+    const bool currentMode)
+{
+    if (!supported || enabled == currentMode)
+        return false;
+    auto settings = storage.getSettings();
+    settings.spirvEnabled = enabled;
+    storage.save(settings);
+    return true;
 }
 }

@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "App/Application.hpp"
+#include "App/ApplicationSettings.hpp"
 #include "Platform/ResourcePaths.hpp"
 #include "Project/ProjectFile.hpp"
 #include "Project/ProjectPaths.hpp"
@@ -1024,5 +1025,151 @@ TEST(AutomatedApplicationTest, NewMcpCompileSupersedesPreviousRequest)
     EXPECT_TRUE(second.success);
     EXPECT_EQ(frames[2].pixels[0], 255);
     EXPECT_EQ(frames[3].pixels[2], 255);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, StartupSpirvOverrideAndUnsupportedCapability)
+{
+    auto run = configuration();
+    auto observedSpirv = true;
+    run.spirvPreference = true;
+    run.spirvOverride = true;
+    run.forceSpirvUnsupported = true;
+    run.prepareShader = [&](const auto& input)
+    {
+        observedSpirv = input.spirv;
+        return Ftoy::Render::prepareShader(input);
+    };
+    EXPECT_NO_THROW(static_cast<void>(Ftoy::App::runAutomated(run)));
+    EXPECT_FALSE(observedSpirv);
+    run.forceSpirvUnsupported = false;
+    run.spirvOverride = false;
+    observedSpirv = true;
+    EXPECT_NO_THROW(static_cast<void>(Ftoy::App::runAutomated(run)));
+    EXPECT_FALSE(observedSpirv);
+    auto supported = false;
+    run.spirvOverride = true;
+    run.reportSpirvCapability = [&](const bool available) { supported = available; };
+    EXPECT_NO_THROW(static_cast<void>(Ftoy::App::runAutomated(run)));
+    EXPECT_EQ(observedSpirv, supported);
+}
+
+TEST(AutomatedApplicationTest, SpirvModeChangeSupersedesInFlightCompilation)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-spirv-switch";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1, 0, 0, 1); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    std::binary_semaphore entered(0);
+    std::binary_semaphore proceed(0);
+    auto supported = false;
+    auto calls = 0;
+    auto observedSpirv = false;
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.frames = 4;
+    run.asynchronousShaders = true;
+    run.reportSpirvCapability = [&](const bool available) { supported = available; };
+    run.prepareShader = [&](const auto& input)
+    {
+        if (++calls == 2 && supported)
+        {
+            entered.release();
+            if (!proceed.try_acquire_for(std::chrono::seconds(10)))
+                throw std::runtime_error("Shader preparation gate timed out");
+        }
+        if (input.spirv)
+            observedSpirv = true;
+        return Ftoy::Render::prepareShader(input);
+    };
+    run.frameActions.resize(4);
+    run.frameActions[1].edit = [](Ftoy::App::ProjectSession& session)
+    {
+        session.getProject().image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0, 1, 0, 1); }";
+    };
+    run.frameActions[1].requestCompile = true;
+    run.frameActions[2].beforeFrame = [&]
+    {
+        if (supported && !entered.try_acquire_for(std::chrono::seconds(5)))
+            throw std::runtime_error("Shader worker did not start");
+    };
+    run.frameActions[2].setSpirv = true;
+    run.frameActions[3].beforeFrame = [&] { if (supported) proceed.release(); };
+    run.frameActions[3].waitForShader = true;
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    if (!supported)
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    EXPECT_TRUE(observedSpirv);
+    ASSERT_EQ(frames.size(), 4u);
+    EXPECT_EQ(frames[2].pixels[0], 255);
+    EXPECT_EQ(frames[2].pixels[1], 0);
+    EXPECT_EQ(frames[3].pixels[0], 0);
+    EXPECT_EQ(frames[3].pixels[1], 255);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, SpirvLaunchOverrideDoesNotOverwriteSavedPreference)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-spirv-preference";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto settingsPath = directory / "settings.json";
+    Ftoy::App::ApplicationSettingsStorage storage(settingsPath);
+    auto settings = storage.getSettings();
+    settings.spirvEnabled = true;
+    storage.save(settings);
+    const auto initialWriteTime = std::filesystem::last_write_time(settingsPath);
+    auto run = configuration();
+    run.settingsPath = settingsPath;
+    run.spirvOverride = false;
+    EXPECT_NO_THROW(static_cast<void>(Ftoy::App::runAutomated(run)));
+    EXPECT_TRUE(Ftoy::App::ApplicationSettingsStorage(settingsPath).getSettings().spirvEnabled);
+    EXPECT_EQ(std::filesystem::last_write_time(settingsPath), initialWriteTime);
+    run.spirvOverride = true;
+    run.forceSpirvUnsupported = true;
+    EXPECT_NO_THROW(static_cast<void>(Ftoy::App::runAutomated(run)));
+    EXPECT_TRUE(Ftoy::App::ApplicationSettingsStorage(settingsPath).getSettings().spirvEnabled);
+    EXPECT_EQ(std::filesystem::last_write_time(settingsPath), initialWriteTime);
+    std::filesystem::remove_all(directory);
+}
+
+TEST(AutomatedApplicationTest, SpirvModeActionPersistsPreferenceWithoutDirtyingProject)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-spirv-persist";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(0.25, 0.5, 0.75, 1); }";
+    const auto projectPath = directory / "project.json";
+    const auto settingsPath = directory / "settings.json";
+    Ftoy::Project::saveProject(projectPath, project);
+    const auto projectWriteTime = std::filesystem::last_write_time(projectPath);
+    auto supported = false;
+    auto run = configuration();
+    run.projectPath = projectPath;
+    run.settingsPath = settingsPath;
+    run.frames = 3;
+    run.asynchronousShaders = true;
+    run.reportSpirvCapability = [&](const bool available) { supported = available; };
+    run.frameActions.resize(3);
+    run.frameActions[1].setSpirv = true;
+    run.frameActions[2].waitForShader = true;
+    run.frameActions[2].edit = [](Ftoy::App::ProjectSession& session) { EXPECT_FALSE(session.isDirty()); };
+    std::vector<Ftoy::Render::CapturedImage> frames;
+    run.frameImages = &frames;
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    if (!supported)
+    {
+        std::filesystem::remove_all(directory);
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    }
+    EXPECT_TRUE(Ftoy::App::ApplicationSettingsStorage(settingsPath).getSettings().spirvEnabled);
+    EXPECT_EQ(std::filesystem::last_write_time(projectPath), projectWriteTime);
+    ASSERT_EQ(frames.size(), 3u);
+    EXPECT_EQ(frames[0].pixels, frames[2].pixels);
     std::filesystem::remove_all(directory);
 }

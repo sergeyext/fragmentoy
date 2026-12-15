@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 
@@ -10,7 +11,10 @@ struct ApplicationSettings
 {
     bool appImageEnabled = false;
     bool loadExternalChanges = false;
+    bool spirvEnabled = false;
 };
+
+[[nodiscard]] bool effectiveSpirvMode(bool preference, std::optional<bool> launchOverride, bool supported);
 
 // Empty environment values are treated as unavailable. Relative XDG paths are ignored.
 [[nodiscard]] std::filesystem::path settingsPath(const std::filesystem::path& configHome, const std::filesystem::path& home);
@@ -29,4 +33,6 @@ private:
     ApplicationSettings settings;
     std::string error;
 };
+
+bool saveSpirvPreference(ApplicationSettingsStorage& storage, bool enabled, bool supported, bool currentMode);
 }

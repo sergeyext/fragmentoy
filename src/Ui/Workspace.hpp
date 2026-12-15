@@ -82,6 +82,8 @@ struct WorkspaceFrame
     bool browserBridgeEnabled;
     const bool& appImageEnabled;
     const bool& loadExternalChanges;
+    bool spirvSupported;
+    bool spirvEnabled;
     const bool& paused;
     bool muted;
     const Render::ImageFrame& playbackFrame;
@@ -95,6 +97,7 @@ struct WorkspaceFrame
     std::function<void(bool)> setBrowserBridgeEnabled;
     std::function<void(bool)> setAppImageEnabled;
     std::function<void(bool)> setLoadExternalChanges;
+    std::function<void(bool)> setSpirvEnabled;
     std::function<unsigned(App::PreviewInput)> renderPreview;
     std::function<unsigned(const Project::ProjectChannel&)> channelPreview;
     std::function<unsigned(std::size_t)> catalogPreview;
