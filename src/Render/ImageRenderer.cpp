@@ -574,6 +574,17 @@ std::uint64_t ImageRenderer::submitPreparation(const ImageProject& project)
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &limits.textureImageUnits);
     glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &limits.combinedTextureImageUnits);
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &limits.drawBuffers);
+    glGetIntegerv(GL_MAX_VERTEX_UNIFORM_COMPONENTS, &limits.vertexUniformComponents);
+    glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &limits.vertexTextureImageUnits);
+    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &limits.vertexAttribs);
+    glGetIntegerv(GL_MAX_VARYING_FLOATS, &limits.varyingFloats);
+    glGetIntegerv(GL_MAX_FRAGMENT_INPUT_COMPONENTS, &limits.fragmentInputComponents);
+    glGetIntegerv(GL_MAX_VERTEX_OUTPUT_COMPONENTS, &limits.vertexOutputComponents);
+    glGetIntegerv(GL_MIN_PROGRAM_TEXEL_OFFSET, &limits.minProgramTexelOffset);
+    glGetIntegerv(GL_MAX_PROGRAM_TEXEL_OFFSET, &limits.maxProgramTexelOffset);
+    glGetIntegerv(GL_MAX_FRAGMENT_IMAGE_UNIFORMS, &limits.fragmentImageUniforms);
+    glGetIntegerv(GL_MAX_FRAGMENT_ATOMIC_COUNTERS, &limits.fragmentAtomicCounters);
+    glGetIntegerv(GL_MAX_SAMPLES, &limits.samples);
     std::vector<ShaderPreparationInput> inputs;
     for (int i = 0; i < PassCount; ++i)
     {

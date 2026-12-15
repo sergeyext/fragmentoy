@@ -2774,6 +2774,47 @@ TEST_F(ImageRendererTest, PendingPreparationKeepsPublishedProgramAndRejectsOldGe
     EXPECT_EQ(pixel(renderer), (std::array<unsigned char, 4>{0, 0, 255, 255}));
 }
 
+TEST_F(ImageRendererTest, CapturesShaderLimitsFromCurrentContext)
+{
+    Ftoy::Render::ShaderLimits captured;
+    ImageRenderer renderer([&](const auto& input)
+    {
+        captured = input.limits;
+        return Ftoy::Render::prepareShader(input);
+    });
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1); }";
+    const auto generation = renderer.submitPreparation(project);
+    const auto prepared = renderer.waitPreparation(generation, std::chrono::seconds(5));
+    ASSERT_TRUE(prepared.has_value());
+    ASSERT_TRUE(prepared->error.empty()) << prepared->error;
+    ASSERT_EQ(prepared->shaders.size(), 1u);
+    ASSERT_TRUE(prepared->shaders.front().error.empty()) << prepared->shaders.front().error;
+
+    const auto expectLimit = [](const GLenum name, const int actual)
+    {
+        GLint expected = 0;
+        glGetIntegerv(name, &expected);
+        EXPECT_EQ(glGetError(), GL_NO_ERROR);
+        EXPECT_EQ(actual, expected) << name;
+    };
+    expectLimit(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, captured.fragmentUniformComponents);
+    expectLimit(GL_MAX_TEXTURE_IMAGE_UNITS, captured.textureImageUnits);
+    expectLimit(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, captured.combinedTextureImageUnits);
+    expectLimit(GL_MAX_DRAW_BUFFERS, captured.drawBuffers);
+    expectLimit(GL_MAX_VERTEX_UNIFORM_COMPONENTS, captured.vertexUniformComponents);
+    expectLimit(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, captured.vertexTextureImageUnits);
+    expectLimit(GL_MAX_VERTEX_ATTRIBS, captured.vertexAttribs);
+    expectLimit(GL_MAX_VARYING_FLOATS, captured.varyingFloats);
+    expectLimit(GL_MAX_FRAGMENT_INPUT_COMPONENTS, captured.fragmentInputComponents);
+    expectLimit(GL_MAX_VERTEX_OUTPUT_COMPONENTS, captured.vertexOutputComponents);
+    expectLimit(GL_MIN_PROGRAM_TEXEL_OFFSET, captured.minProgramTexelOffset);
+    expectLimit(GL_MAX_PROGRAM_TEXEL_OFFSET, captured.maxProgramTexelOffset);
+    expectLimit(GL_MAX_FRAGMENT_IMAGE_UNIFORMS, captured.fragmentImageUniforms);
+    expectLimit(GL_MAX_FRAGMENT_ATOMIC_COUNTERS, captured.fragmentAtomicCounters);
+    expectLimit(GL_MAX_SAMPLES, captured.samples);
+}
+
 TEST_F(ImageRendererTest, SpirvMatchesGlslForPassesAndManagedUniforms)
 {
     ImageRenderer renderer;

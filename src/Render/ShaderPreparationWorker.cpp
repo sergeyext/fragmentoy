@@ -79,7 +79,7 @@ void ShaderPreparationWorker::run(const std::stop_token stop)
         {
             if (!request.inputs.empty() && request.inputs.front().spirv)
             {
-                auto vertex = prepareVertexSpirv();
+                auto vertex = prepareVertexSpirv(request.inputs.front().limits);
                 if (!vertex.error.empty())
                     result.error = "Vertex shader (glslang): " + vertex.error;
                 else

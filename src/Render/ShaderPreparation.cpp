@@ -139,7 +139,7 @@ static bool translateFragmentShader(const std::string& source, std::string& tran
 
 
 static void generateSpirv(
-    const std::string& source, const EShLanguage stage, PreparedShader& result, const ShaderLimits* limits = nullptr)
+    const std::string& source, const EShLanguage stage, PreparedShader& result, const ShaderLimits& limits)
 {
     if (!glslang::InitializeProcess())
     {
@@ -160,14 +160,27 @@ static void generateSpirv(
     shader.setAutoMapLocations(true);
     shader.setUniformLocationBase(UniformLocations::Count);
     auto resources = *GetDefaultResources();
-    if (limits != nullptr)
-    {
-        resources.maxFragmentUniformComponents = limits->fragmentUniformComponents;
-        resources.maxFragmentUniformVectors = limits->fragmentUniformComponents / 4;
-        resources.maxTextureImageUnits = limits->textureImageUnits;
-        resources.maxCombinedTextureImageUnits = limits->combinedTextureImageUnits;
-        resources.maxDrawBuffers = limits->drawBuffers;
-    }
+    resources.maxFragmentUniformComponents = limits.fragmentUniformComponents;
+    resources.maxFragmentUniformVectors = limits.fragmentUniformComponents / 4;
+    resources.maxTextureImageUnits = limits.textureImageUnits;
+    resources.maxCombinedTextureImageUnits = limits.combinedTextureImageUnits;
+    resources.maxDrawBuffers = limits.drawBuffers;
+    resources.maxVertexUniformComponents = limits.vertexUniformComponents;
+    resources.maxVertexTextureImageUnits = limits.vertexTextureImageUnits;
+    resources.maxVertexAttribs = limits.vertexAttribs;
+    resources.maxVaryingFloats = limits.varyingFloats;
+    resources.maxFragmentInputComponents = limits.fragmentInputComponents;
+    resources.maxVertexOutputComponents = limits.vertexOutputComponents;
+    resources.minProgramTexelOffset = limits.minProgramTexelOffset;
+    resources.maxProgramTexelOffset = limits.maxProgramTexelOffset;
+    resources.maxFragmentImageUniforms = limits.fragmentImageUniforms;
+    resources.maxFragmentAtomicCounters = limits.fragmentAtomicCounters;
+    resources.maxSamples = limits.samples;
+    resources.maxVertexUniformVectors = limits.vertexUniformComponents / 4;
+    resources.maxVaryingComponents = limits.varyingFloats;
+    resources.maxVaryingVectors = limits.varyingFloats / 4;
+    resources.maxFragmentInputVectors = limits.fragmentInputComponents / 4;
+    resources.maxVertexOutputVectors = limits.vertexOutputComponents / 4;
     constexpr auto messages = EShMsgSpvRules;
     if (!shader.parse(&resources, 430, false, messages))
     {
@@ -205,10 +218,10 @@ static void generateSpirv(
         result.error = "glslang generated an empty SPIR-V module";
 }
 
-PreparedShader prepareVertexSpirv()
+PreparedShader prepareVertexSpirv(const ShaderLimits& limits)
 {
     PreparedShader result;
-    generateSpirv(fullscreenVertexShader, EShLangVertex, result);
+    generateSpirv(fullscreenVertexShader, EShLangVertex, result, limits);
     return result;
 }
 
@@ -278,7 +291,7 @@ PreparedShader prepareShader(const ShaderPreparationInput& input)
     result.source = assignUniformLocations(result.source, result.uniformNames, faceUniform);
     if (input.spirv)
     {
-        generateSpirv(result.source, EShLangFragment, result, &input.limits);
+        generateSpirv(result.source, EShLangFragment, result, input.limits);
         if (!result.error.empty())
             result.errorStage = "glslang";
         result.source.clear();

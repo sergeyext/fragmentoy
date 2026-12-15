@@ -17,6 +17,17 @@ struct ShaderLimits
     int textureImageUnits = 0;
     int combinedTextureImageUnits = 0;
     int drawBuffers = 0;
+    int vertexUniformComponents = 0;
+    int vertexTextureImageUnits = 0;
+    int vertexAttribs = 0;
+    int varyingFloats = 0;
+    int fragmentInputComponents = 0;
+    int vertexOutputComponents = 0;
+    int minProgramTexelOffset = 0;
+    int maxProgramTexelOffset = 0;
+    int fragmentImageUniforms = 0;
+    int fragmentAtomicCounters = 0;
+    int samples = 0;
 };
 
 struct ShaderPreparationInput
@@ -51,5 +62,5 @@ struct PreparedShader
 };
 
 PreparedShader prepareShader(const ShaderPreparationInput& input);
-PreparedShader prepareVertexSpirv();
+PreparedShader prepareVertexSpirv(const ShaderLimits& limits);
 }

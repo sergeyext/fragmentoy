@@ -10,7 +10,23 @@ using namespace Ftoy::Render;
 static ShaderPreparationInput input()
 {
     ShaderPreparationInput value;
-    value.limits = { 4096, 32, 192, 8 };
+    value.limits = {
+        .fragmentUniformComponents = 4096,
+        .textureImageUnits = 32,
+        .combinedTextureImageUnits = 192,
+        .drawBuffers = 8,
+        .vertexUniformComponents = 4096,
+        .vertexTextureImageUnits = 32,
+        .vertexAttribs = 16,
+        .varyingFloats = 60,
+        .fragmentInputComponents = 128,
+        .vertexOutputComponents = 128,
+        .minProgramTexelOffset = -8,
+        .maxProgramTexelOffset = 7,
+        .fragmentImageUniforms = 8,
+        .fragmentAtomicCounters = 8,
+        .samples = 4
+    };
     value.samplers = { "sampler2D", "sampler3D", "samplerCube", "sampler2D" };
     value.common = "float brightness() { return 0.5; }";
     value.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(brightness() + iTime); }";
@@ -106,7 +122,7 @@ TEST(ShaderPreparation, SpirvHasManagedLocationsAndReservesAbsentUniforms)
 
 TEST(ShaderPreparation, GeneratesSpirvForInternalStages)
 {
-    const auto vertex = prepareVertexSpirv();
+    const auto vertex = prepareVertexSpirv(input().limits);
     ASSERT_TRUE(vertex.error.empty()) << vertex.error;
     ASSERT_FALSE(vertex.spirv.empty());
     EXPECT_EQ(vertex.spirv[0], 0x07230203u);
@@ -189,4 +205,28 @@ void mainImage(out vec4 c, in vec2 p) { c = manyValues[1024]; }
     const auto result = prepareShader(value);
     ASSERT_TRUE(result.error.empty()) << result.error;
     EXPECT_FALSE(result.spirv.empty());
+}
+
+TEST(ShaderPreparation, SpirvUsesCapturedTexelOffsetLimits)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = "void mainImage(out vec4 c, in vec2 p) "
+                   "{ c = textureOffset(iChannel0, p, ivec2(-2, 2)); }";
+    const auto valid = prepareShader(value);
+    ASSERT_TRUE(valid.error.empty()) << valid.error;
+    ASSERT_FALSE(valid.spirv.empty());
+
+    value.limits.minProgramTexelOffset = -1;
+    auto invalid = prepareShader(value);
+    EXPECT_EQ(invalid.errorStage, "glslang") << invalid.error;
+    EXPECT_FALSE(invalid.error.empty());
+    EXPECT_TRUE(invalid.spirv.empty());
+
+    value.limits.minProgramTexelOffset = -8;
+    value.limits.maxProgramTexelOffset = 1;
+    invalid = prepareShader(value);
+    EXPECT_EQ(invalid.errorStage, "glslang") << invalid.error;
+    EXPECT_FALSE(invalid.error.empty());
+    EXPECT_TRUE(invalid.spirv.empty());
 }
