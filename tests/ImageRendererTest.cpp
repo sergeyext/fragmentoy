@@ -1123,6 +1123,38 @@ TEST_F(ImageRendererTest, CapturesOnlyRequestedCurrentProgramBinaries)
     EXPECT_EQ(glGetError(), GL_NO_ERROR);
 }
 
+TEST_F(ImageRendererTest, GpuFrameTimeIsCollectedWithoutWaitingAndResetOnRestart)
+{
+    ImageRenderer renderer;
+    ImageProject project;
+    project.buffers[0].emplace();
+    project.buffers[0]->source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(p, 0, 1); }";
+    project.image.source = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
+    std::string error;
+    ASSERT_TRUE(renderer.compile(project, error)) << error;
+    EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+    ASSERT_TRUE(renderer.render(16, 16, {}));
+    EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+    // Synchronization is only in this test; the renderer itself must never wait.
+    glFinish();
+    EXPECT_FALSE(renderer.render(16, 16, {}, false));
+    GLint bits = 0;
+    glGetQueryiv(GL_TIME_ELAPSED, GL_QUERY_COUNTER_BITS, &bits);
+    if (bits > 0)
+    {
+        ASSERT_TRUE(renderer.getGpuFrameTimeMs().has_value());
+        EXPECT_GT(*renderer.getGpuFrameTimeMs(), 0.0);
+    }
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+    ASSERT_TRUE(renderer.render(16, 16, {}));
+    renderer.restart();
+    EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+    glFinish();
+    EXPECT_FALSE(renderer.render(16, 16, {}, false));
+    EXPECT_FALSE(renderer.getGpuFrameTimeMs().has_value());
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+}
+
 TEST_F(ImageRendererTest, FailedCompileKeepsPreviousProgram)
 {
     ImageRenderer renderer;

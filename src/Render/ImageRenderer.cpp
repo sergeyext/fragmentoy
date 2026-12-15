@@ -489,6 +489,10 @@ ImageRenderer::ImageRenderer(ShaderPreparationWorker::Prepare prepare)
     {
     }
     spirvSupported = detectSpirvSupport();
+    GLint timerBits = 0;
+    glGetQueryiv(GL_TIME_ELAPSED, GL_QUERY_COUNTER_BITS, &timerBits);
+    if (timerBits > 0)
+        glGenQueries(static_cast<GLsizei>(frameQueries.size()), frameQueries.data());
     for (auto& slot : soundSlots)
     {
         glGenTextures(1, &slot.texture);
@@ -527,6 +531,7 @@ ImageRenderer::ImageRenderer(ShaderPreparationWorker::Prepare prepare)
 
 ImageRenderer::~ImageRenderer()
 {
+    glDeleteQueries(static_cast<GLsizei>(frameQueries.size()), frameQueries.data());
     for (const auto& slot : soundSlots)
     {
         if (slot.fence)
@@ -1002,6 +1007,7 @@ bool ImageRenderer::publishPrepared(const ImageProject& project, const ShaderPre
     cubeGeneration = project.cubeGeneration;
     volumeGeneration = project.volumeGeneration;
     imageDirty = true;
+    resetGpuFrameTimes();
     if (saveSuccessfulBinaries)
         captureBinaries();
     return true;
@@ -1668,9 +1674,43 @@ bool ImageRenderer::hasVideo(const std::uint64_t id) const
     return videos.contains(id);
 }
 
+void ImageRenderer::pollGpuFrameTimes()
+{
+    const auto now = FrameTimeAverage::Clock::now();
+    while (pendingFrameQueries != 0)
+    {
+        const auto index = (nextFrameQuery + frameQueries.size() - pendingFrameQueries) % frameQueries.size();
+        GLint available = GL_FALSE;
+        glGetQueryObjectiv(frameQueries[index], GL_QUERY_RESULT_AVAILABLE, &available);
+        if (!available)
+            break;
+        GLuint64 nanoseconds = 0;
+        glGetQueryObjectui64v(frameQueries[index], GL_QUERY_RESULT, &nanoseconds);
+        --pendingFrameQueries;
+        if (discardedFrameQueries != 0)
+            --discardedFrameQueries;
+        else
+            gpuFrameTime.add(nanoseconds, now);
+    }
+    gpuFrameTime.update(now);
+}
+
+void ImageRenderer::resetGpuFrameTimes()
+{
+    // Pending query objects remain reserved until their results become available.
+    discardedFrameQueries = pendingFrameQueries;
+    gpuFrameTime = {};
+}
+
+std::optional<double> ImageRenderer::getGpuFrameTimeMs() const
+{
+    return gpuFrameTime.getMilliseconds();
+}
+
 bool ImageRenderer::render(const int width, const int height, const ImageFrame& frame, const bool advance,
     const std::function<void()>& soundService)
 {
+    pollGpuFrameTimes();
     if (!passes[ImagePassIndex].program || width <= 0 || height <= 0)
         return false;
     if ((width != targetWidth || height != targetHeight) && !resize(width, height))
@@ -1698,13 +1738,32 @@ bool ImageRenderer::render(const int width, const int height, const ImageFrame& 
         glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
     }
+    if (advance && resetPending)
+    {
+        clearBuffers();
+        resetPending = false;
+    }
+    // One elapsed-time query covers all project passes, including scheduled Sound draws.
+    // If the GPU is behind, skip measurement rather than waiting for a query slot.
+    const bool measure = advance && frameQueries[nextFrameQuery] != 0 &&
+        pendingFrameQueries < frameQueries.size();
+    struct EndFrameQuery
+    {
+        bool active;
+        ~EndFrameQuery()
+        {
+            if (active)
+                glEndQuery(GL_TIME_ELAPSED);
+        }
+    } endFrameQuery{measure};
+    if (measure)
+    {
+        glBeginQuery(GL_TIME_ELAPSED, frameQueries[nextFrameQuery]);
+        nextFrameQuery = (nextFrameQuery + 1) % frameQueries.size();
+        ++pendingFrameQueries;
+    }
     if (advance)
     {
-        if (resetPending)
-        {
-            clearBuffers();
-            resetPending = false;
-        }
         for (int i = 0; i < 4; ++i)
         {
             if (!passes[i].program)
@@ -1884,6 +1943,7 @@ std::size_t ImageRenderer::getSoundUsableSlots() const
 
 void ImageRenderer::restart()
 {
+    resetGpuFrameTimes();
     resetPending = true;
     resetSound();
     captureValid.fill(false);

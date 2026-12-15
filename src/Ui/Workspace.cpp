@@ -660,7 +660,24 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
         frame.togglePause();
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("%.2f s   %.1f fps   %d x %d", frame.playbackFrame.time, frame.playbackFrame.rate, width, height);
+    ImGui::Text("%.2f s", frame.playbackFrame.time);
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    const auto milliseconds = frame.getGpuFrameTimeMs();
+    if (milliseconds)
+        ImGui::Text(showFrameTime ? "%.2f ms" : "%.2f fps", showFrameTime ? *milliseconds : 1000.0 / *milliseconds);
+    else
+        ImGui::TextUnformatted(showFrameTime ? "-- ms" : "-- fps");
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ImGui::SetTooltip("%s", showFrameTime ? "Click to show fps" : "Click to show frame time");
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+        showFrameTime = !showFrameTime;
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("%d x %d", width, height);
     ImGui::SameLine();
     const float actionWidth = buttonSize * 3 + ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - actionWidth));

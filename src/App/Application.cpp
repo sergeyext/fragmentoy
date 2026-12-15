@@ -948,6 +948,7 @@ void runApplication(
         .paused = playback.getPaused(),
         .muted = lifecycle.getMuted(),
         .playbackFrame = playback.getFrame(),
+        .getGpuFrameTimeMs = [&] { return renderer->getGpuFrameTimeMs(); },
         .compileFlashUntil = compileFlashUntil,
         .saveFlashUntil = saveFlashUntil,
         .compileFlashSuccess = compileFlashSuccess,

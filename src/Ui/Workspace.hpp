@@ -95,6 +95,7 @@ struct WorkspaceFrame
     const bool& paused;
     bool muted;
     const Render::ImageFrame& playbackFrame;
+    std::function<std::optional<double>()> getGpuFrameTimeMs;
     const double& compileFlashUntil;
     const double& saveFlashUntil;
     bool compileFlashSuccess;
@@ -174,6 +175,7 @@ private:
     std::optional<Project::SourceId> requestedTab;
     float previewFraction = 0.5f;
     float outputFraction = 0.3f;
+    bool showFrameTime = false;
     ChannelDock channelDock = ChannelDock::Right;
     ChannelDrag channelDrag;
     bool channelDragStarted = false;

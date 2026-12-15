@@ -13,6 +13,7 @@
 
 #include "Audio/AudioConfig.hpp"
 
+#include "Render/FrameTimeAverage.hpp"
 #include "Render/ImageInputs.hpp"
 #include "Render/ProgramBinary.hpp"
 #include "Render/ShaderDiagnostic.hpp"
@@ -85,6 +86,7 @@ public:
     [[nodiscard]] std::size_t getSoundUsableSlots() const;
     // Sizes of published programs in preparation order; zero means unavailable.
     [[nodiscard]] std::vector<std::size_t> getInternalBinarySizes() const;
+    [[nodiscard]] std::optional<double> getGpuFrameTimeMs() const;
     [[nodiscard]] unsigned getTexture() const;
     [[nodiscard]] unsigned getBufferTexture(int index) const;
     bool capture(CaptureTarget target, double scale, CapturedImage& result, std::string& error);
@@ -132,6 +134,8 @@ private:
     bool createVolume(Buffer& volume) const;
     bool resize(int width, int height);
     void clearBuffers();
+    void pollGpuFrameTimes();
+    void resetGpuFrameTimes();
     void drawPass(const Pass& pass, unsigned target, const ImageFrame& frame, int face = -1,
         unsigned soundFramebuffer = 0, int firstSample = 0, int layer = -1);
     struct SoundSlot
@@ -166,6 +170,9 @@ private:
     std::array<bool, 5> captureValid{};
     int targetWidth = 0, targetHeight = 0;
     bool resetPending = false, imageDirty = true;
+    std::array<unsigned, 8> frameQueries{};
+    std::size_t nextFrameQuery = 0, pendingFrameQueries = 0, discardedFrameQueries = 0;
+    FrameTimeAverage gpuFrameTime;
 };
 
 } // namespace Ftoy::Render
