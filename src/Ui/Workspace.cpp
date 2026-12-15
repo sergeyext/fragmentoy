@@ -159,7 +159,7 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
             ImGui::Separator();
             if (ImGui::MenuItem("Enable SPIR-V compilation", nullptr, frame.spirvEnabled, frame.spirvSupported))
                 frame.setSpirvEnabled(!frame.spirvEnabled);
-            if (ImGui::BeginMenu("SPIR-V Options", frame.spirvSupported))
+            if (ImGui::BeginMenu("SPIR-V Options", frame.spirvSupported && frame.spirvEnabled))
             {
                 if (ImGui::BeginMenu("Optimize"))
                 {
@@ -172,7 +172,8 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                         frame.setSpirvOptimization(SpirvOptimization::Size);
                     ImGui::EndMenu();
                 }
-                ImGui::MenuItem("Don't inline", nullptr, false, false);
+                if (ImGui::MenuItem("Don't inline", nullptr, frame.spirvDontInline))
+                    frame.setSpirvDontInline(!frame.spirvDontInline);
                 ImGui::EndMenu();
             }
             ImGui::EndMenu();

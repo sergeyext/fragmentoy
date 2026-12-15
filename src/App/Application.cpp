@@ -394,6 +394,8 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
     if (settings && !settings->getError().empty())
         throw std::runtime_error(settings->getError());
     const auto preference = settings ? settings->getSettings().spirvEnabled : configuration.spirvPreference;
+    if (settings)
+        renderer->setSpirvOptimization(settings->getSettings().spirvOptimization);
     renderer->setSpirvEnabled(effectiveSpirvMode(preference, configuration.spirvOverride, supported));
     desktop.requireNoGraphicsError();
     ProjectSession session(resources, configuration.projectPath);
@@ -630,6 +632,7 @@ void runApplication(
     const auto spirvSupported = renderer->getSpirvSupported();
     const auto initialSpirv = effectiveSpirvMode(settingsStorage.getSettings().spirvEnabled, spirvOverride,
         spirvSupported);
+    renderer->setSpirvOptimization(settingsStorage.getSettings().spirvOptimization);
     renderer->setSpirvEnabled(initialSpirv);
     if (spirvOverride == true && !spirvSupported)
         std::cerr << "SPIR-V compilation is unavailable; using GLSL\n";
@@ -698,12 +701,39 @@ void runApplication(
     };
     const auto setSpirvOptimization = [&](const Render::SpirvOptimization optimization)
     {
-        if (!renderer->setSpirvOptimization(optimization) || !renderer->getSpirvEnabled())
+        if (!renderer->getSpirvEnabled() || renderer->getSpirvOptimization() == optimization)
             return;
+        try
+        {
+            auto settings = settingsStorage.getSettings();
+            settings.spirvOptimization = optimization;
+            settingsStorage.save(settings);
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
+            return;
+        }
+        renderer->setSpirvOptimization(optimization);
         lifecycle.invalidatePreparation();
         shortcutCompilePending = false;
         compilePending = true;
         compileCurrent = false;
+    };
+    const auto setSpirvDontInline = [&](const bool enabled)
+    {
+        if (!renderer->getSpirvEnabled())
+            return;
+        try
+        {
+            auto settings = settingsStorage.getSettings();
+            settings.spirvDontInline = enabled;
+            settingsStorage.save(settings);
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
+        }
     };
     bool lastSaveFailed = false;
     const auto save = [&](const bool saveAs)
@@ -833,6 +863,7 @@ void runApplication(
         .spirvSupported = spirvSupported,
         .spirvEnabled = renderer->getSpirvEnabled(),
         .spirvOptimization = renderer->getSpirvOptimization(),
+        .spirvDontInline = settingsStorage.getSettings().spirvDontInline,
         .paused = playback.getPaused(),
         .muted = lifecycle.getMuted(),
         .playbackFrame = playback.getFrame(),
@@ -850,6 +881,7 @@ void runApplication(
         .setLoadExternalChanges = setLoadExternalChanges,
         .setSpirvEnabled = setSpirvEnabled,
         .setSpirvOptimization = setSpirvOptimization,
+        .setSpirvDontInline = setSpirvDontInline,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },

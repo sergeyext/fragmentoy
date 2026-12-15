@@ -4,6 +4,8 @@
 #include <optional>
 #include <string>
 
+#include "Render/SpirvOptimization.hpp"
+
 
 namespace Ftoy::App
 {
@@ -12,6 +14,8 @@ struct ApplicationSettings
     bool appImageEnabled = false;
     bool loadExternalChanges = false;
     bool spirvEnabled = false;
+    Render::SpirvOptimization spirvOptimization = Render::SpirvOptimization::Conservative;
+    bool spirvDontInline = false;
 };
 
 [[nodiscard]] bool effectiveSpirvMode(bool preference, std::optional<bool> launchOverride, bool supported);

@@ -18,6 +18,30 @@
 
 namespace Ftoy::App
 {
+static Render::SpirvOptimization parseSpirvOptimization(const std::string& value)
+{
+    using Render::SpirvOptimization;
+    if (value == "conservative")
+        return SpirvOptimization::Conservative;
+    if (value == "performance")
+        return SpirvOptimization::Performance;
+    if (value == "size")
+        return SpirvOptimization::Size;
+    throw std::runtime_error("Invalid SPIR-V optimization profile");
+}
+
+static const char* spirvOptimizationName(const Render::SpirvOptimization value)
+{
+    using Render::SpirvOptimization;
+    switch (value)
+    {
+    case SpirvOptimization::Conservative: return "conservative";
+    case SpirvOptimization::Performance: return "performance";
+    case SpirvOptimization::Size: return "size";
+    }
+    throw std::runtime_error("Invalid SPIR-V optimization profile");
+}
+
 bool effectiveSpirvMode(const bool preference, const std::optional<bool> launchOverride, const bool supported)
 {
     return supported && launchOverride.value_or(preference);
@@ -78,11 +102,16 @@ ApplicationSettingsStorage::ApplicationSettingsStorage(std::filesystem::path pat
             root["version"] != 1 || !root.contains("mcp") || !root["mcp"].is_object() ||
             !root["mcp"].contains("appImageEnabled") || !root["mcp"]["appImageEnabled"].is_boolean() ||
             (root.contains("loadExternalChanges") && !root["loadExternalChanges"].is_boolean()) ||
-            (root.contains("spirvEnabled") && !root["spirvEnabled"].is_boolean()))
+            (root.contains("spirvEnabled") && !root["spirvEnabled"].is_boolean()) ||
+            (root.contains("spirvOptimization") && !root["spirvOptimization"].is_string()) ||
+            (root.contains("spirvDontInline") && !root["spirvDontInline"].is_boolean()))
             throw std::runtime_error("Malformed or unsupported settings file");
+        const auto optimization = parseSpirvOptimization(root.value("spirvOptimization", std::string("conservative")));
         settings.appImageEnabled = root["mcp"]["appImageEnabled"].get<bool>();
         settings.loadExternalChanges = root.value("loadExternalChanges", false);
         settings.spirvEnabled = root.value("spirvEnabled", false);
+        settings.spirvOptimization = optimization;
+        settings.spirvDontInline = root.value("spirvDontInline", false);
     }
     catch (const std::exception& exception)
     {
@@ -106,14 +135,18 @@ void ApplicationSettingsStorage::save(const ApplicationSettings& newSettings)
         throw std::runtime_error(error + "; repair or remove the file and restart Fragmentoy before saving");
     if (settings.appImageEnabled == newSettings.appImageEnabled &&
         settings.loadExternalChanges == newSettings.loadExternalChanges &&
-        settings.spirvEnabled == newSettings.spirvEnabled)
+        settings.spirvEnabled == newSettings.spirvEnabled &&
+        settings.spirvOptimization == newSettings.spirvOptimization &&
+        settings.spirvDontInline == newSettings.spirvDontInline)
         return;
     std::filesystem::create_directories(path.parent_path());
     const nlohmann::json root = {
         {"version", 1},
         {"mcp", {{"appImageEnabled", newSettings.appImageEnabled}}},
         {"loadExternalChanges", newSettings.loadExternalChanges},
-        {"spirvEnabled", newSettings.spirvEnabled}
+        {"spirvEnabled", newSettings.spirvEnabled},
+        {"spirvOptimization", spirvOptimizationName(newSettings.spirvOptimization)},
+        {"spirvDontInline", newSettings.spirvDontInline}
     };
     Project::writeAtomically(path, root.dump(2) + "\n");
     settings = newSettings;

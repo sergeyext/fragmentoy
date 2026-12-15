@@ -88,6 +88,7 @@ struct WorkspaceFrame
     bool spirvSupported;
     bool spirvEnabled;
     Render::SpirvOptimization spirvOptimization = Render::SpirvOptimization::Conservative;
+    const bool& spirvDontInline;
     const bool& paused;
     bool muted;
     const Render::ImageFrame& playbackFrame;
@@ -105,6 +106,7 @@ struct WorkspaceFrame
     std::function<void(bool)> setLoadExternalChanges;
     std::function<void(bool)> setSpirvEnabled;
     std::function<void(Render::SpirvOptimization)> setSpirvOptimization;
+    std::function<void(bool)> setSpirvDontInline;
     std::function<unsigned(App::PreviewInput)> renderPreview;
     std::function<unsigned(const Project::ProjectChannel&)> channelPreview;
     std::function<unsigned(std::size_t)> catalogPreview;

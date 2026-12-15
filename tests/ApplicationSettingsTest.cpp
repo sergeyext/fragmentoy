@@ -193,3 +193,58 @@ TEST_F(ApplicationSettingsTest, SpirvPreferenceWriteFailureDoesNotChangeStoredSe
     EXPECT_THROW((void)Ftoy::App::saveSpirvPreference(storage, true, true, false), std::exception);
     EXPECT_FALSE(storage.getSettings().spirvEnabled);
 }
+
+TEST_F(ApplicationSettingsTest, SpirvOptionsDefaultAndRoundTripIndependentlyOfEnableFlag)
+{
+    using Ftoy::Render::SpirvOptimization;
+    const auto path = directory / "settings.json";
+    { std::ofstream file(path); file << R"({"version":1,"mcp":{"appImageEnabled":true},"spirvEnabled":true})"; }
+    Ftoy::App::ApplicationSettingsStorage storage(path);
+    ASSERT_TRUE(storage.getError().empty());
+    EXPECT_EQ(storage.getSettings().spirvOptimization, SpirvOptimization::Conservative);
+    EXPECT_FALSE(storage.getSettings().spirvDontInline);
+    for (const auto profile : { SpirvOptimization::Performance, SpirvOptimization::Size,
+                                SpirvOptimization::Conservative })
+    {
+        auto settings = storage.getSettings();
+        settings.spirvOptimization = profile;
+        settings.spirvDontInline = true;
+        storage.save(settings);
+        Ftoy::App::ApplicationSettingsStorage reopened(path);
+        ASSERT_TRUE(reopened.getError().empty());
+        EXPECT_EQ(reopened.getSettings().spirvOptimization, profile);
+        EXPECT_TRUE(reopened.getSettings().spirvDontInline);
+        EXPECT_TRUE(reopened.getSettings().appImageEnabled);
+        EXPECT_TRUE(reopened.getSettings().spirvEnabled);
+    }
+    EXPECT_TRUE(Ftoy::App::saveSpirvPreference(storage, false, true, true));
+    Ftoy::App::ApplicationSettingsStorage disabled(path);
+    ASSERT_TRUE(disabled.getError().empty());
+    EXPECT_FALSE(disabled.getSettings().spirvEnabled);
+    EXPECT_EQ(disabled.getSettings().spirvOptimization, SpirvOptimization::Conservative);
+    EXPECT_TRUE(disabled.getSettings().spirvDontInline);
+    const auto before = fs::last_write_time(path);
+    disabled.save(disabled.getSettings());
+    EXPECT_EQ(fs::last_write_time(path), before);
+    auto changed = disabled.getSettings();
+    changed.spirvDontInline = false;
+    disabled.save(changed);
+    EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().spirvDontInline);
+}
+
+TEST_F(ApplicationSettingsTest, InvalidSpirvOptionsCannotBeOverwritten)
+{
+    const auto path = directory / "settings.json";
+    for (const auto* contents : {
+        R"({"version":1,"mcp":{"appImageEnabled":true},"spirvOptimization":"unknown"})",
+        R"({"version":1,"mcp":{"appImageEnabled":true},"spirvOptimization":2})",
+        R"({"version":1,"mcp":{"appImageEnabled":true},"spirvDontInline":"true"})" })
+    {
+        { std::ofstream file(path); file << contents; }
+        Ftoy::App::ApplicationSettingsStorage storage(path);
+        EXPECT_FALSE(storage.getError().empty());
+        EXPECT_THROW(storage.save({ true }), std::runtime_error);
+        std::ifstream file(path);
+        EXPECT_EQ(std::string((std::istreambuf_iterator<char>(file)), {}), contents);
+    }
+}
