@@ -80,7 +80,7 @@ std::string formatCompilationStatistics(const double processed, const double com
     };
     forEachPreparedModule(project, prepared, [&](const std::string& name, const Render::PreparedShader& shader)
     {
-        if (shader.rawSpirv.empty() && shader.spirv.empty())
+        if (&shader == &prepared.vertex || (shader.rawSpirv.empty() && shader.spirv.empty()))
             return;
         result += "\n\n" + name;
         appendModule(rawLabel, shader.rawSpirv, rawTotal);

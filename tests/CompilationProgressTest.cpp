@@ -85,13 +85,12 @@ TEST(CompilationProgressTest, ReportsPerModuleBinaryMetricsAndBothTimings)
     const auto statistics = Ftoy::App::formatCompilationStatistics(4.56, 1.23, project, prepared);
     EXPECT_EQ(statistics,
         "Processed in 4.56 sec, compiled in 1.23 sec"
-        "\n\nVertex\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
         "\n\nBufferB\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
         "\n\nImage\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 2 instructions, 32 bytes"
         "\n\nCubeA\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
         "\n\nSound\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
         "\n\nVolumeA\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nTotal\n  glslang SPIR-V: 12 instructions, 192 bytes\n  Optimized SPIR-V: 7 instructions, 152 bytes");
+        "\n\nTotal\n  glslang SPIR-V: 10 instructions, 160 bytes\n  Optimized SPIR-V: 6 instructions, 128 bytes");
     Ftoy::App::CompilationOutput output;
     output.complete(true, "", statistics);
     EXPECT_FALSE(output.open);
