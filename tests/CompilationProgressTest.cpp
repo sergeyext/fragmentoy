@@ -85,12 +85,13 @@ TEST(CompilationProgressTest, ReportsPerModuleBinaryMetricsAndBothTimings)
     const auto statistics = Ftoy::App::formatCompilationStatistics(4.56, 1.23, project, prepared);
     EXPECT_EQ(statistics,
         "Processed in 4.56 sec, compiled in 1.23 sec"
-        "\n\nVertex\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nBufferB\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nImage\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 2 instructions, 32 bytes"
-        "\n\nCubeA\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nSound\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
-        "\n\nVolumeA\n  glslang: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes");
+        "\n\nVertex\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nBufferB\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nImage\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 2 instructions, 32 bytes"
+        "\n\nCubeA\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nSound\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nVolumeA\n  glslang SPIR-V: 2 instructions, 32 bytes\n  Optimized SPIR-V: 1 instructions, 24 bytes"
+        "\n\nTotal\n  glslang SPIR-V: 12 instructions, 192 bytes\n  Optimized SPIR-V: 7 instructions, 152 bytes");
     Ftoy::App::CompilationOutput output;
     output.complete(true, "", statistics);
     EXPECT_FALSE(output.open);
@@ -110,6 +111,8 @@ TEST(CompilationProgressTest, OmitsAbsentSpirvAndHandlesMalformedInstructionLeng
     prepared.shaders.front().rawSpirv = {0x07230203u, 0x10000u, 0, 10, 0, 0};
     prepared.shaders.front().spirv = {0x07230203u, 0x10000u, 0, 10, 0, 0x30000u};
     const auto statistics = Ftoy::App::formatCompilationStatistics(0, 0, project, prepared);
-    EXPECT_NE(statistics.find("glslang: unknown instructions, 24 bytes"), std::string::npos);
+    EXPECT_NE(statistics.find("glslang SPIR-V: unknown instructions, 24 bytes"), std::string::npos);
     EXPECT_NE(statistics.find("Optimized SPIR-V: unknown instructions, 24 bytes"), std::string::npos);
+    EXPECT_NE(statistics.find("\n\nTotal\n  glslang SPIR-V: unknown instructions, 24 bytes"
+        "\n  Optimized SPIR-V: unknown instructions, 24 bytes"), std::string::npos);
 }
