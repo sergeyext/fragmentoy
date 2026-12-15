@@ -17,6 +17,7 @@ struct ApplicationSettings
     Render::SpirvOptimization spirvOptimization = Render::SpirvOptimization::Conservative;
     bool spirvDontInline = false;
     bool spirvDontUnroll = false;
+    bool alwaysSaveIntermediates = false;
 };
 
 [[nodiscard]] bool effectiveSpirvMode(bool preference, std::optional<bool> launchOverride, bool supported);

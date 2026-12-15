@@ -41,8 +41,8 @@ static void writeShader(const std::filesystem::path& directory, const std::strin
     writeText(".optimized.spvasm", shader.optimizedDisassembly);
 }
 
-void dumpShaderFailure(const std::filesystem::path& projectPath, const Render::ImageProject& project,
-    const Render::ShaderPreparationResult& prepared, std::string& diagnostic)
+void dumpShaderIntermediates(const std::filesystem::path& projectPath, const Render::ImageProject& project,
+    const Render::ShaderPreparationResult& prepared, std::string& report, const bool success)
 {
     if (projectPath.empty())
         return;
@@ -54,20 +54,21 @@ void dumpShaderFailure(const std::filesystem::path& projectPath, const Render::I
         std::filesystem::path directory;
         for (std::uint64_t index = 0;; ++index)
         {
-            directory = output / ("failure-" + std::to_string(timestamp) + "-" + std::to_string(index));
+            directory = output / ((success ? "success-" : "failure-") + std::to_string(timestamp) + "-" + std::to_string(index));
             if (std::filesystem::create_directory(directory))
                 break;
         }
-        writeFile(directory / "diagnostics.txt", diagnostic.data(), diagnostic.size());
+        const auto contents = success && report.empty() ? std::string("Compilation succeeded") : report;
+        writeFile(directory / "diagnostics.txt", contents.data(), contents.size());
         forEachPreparedModule(project, prepared, [&](const std::string& name, const Render::PreparedShader& shader)
         {
             writeShader(directory, name, shader);
         });
-        diagnostic += "\nShader intermediates written to " + Project::pathUtf8(directory);
+        report += "\nShader intermediates written to " + Project::pathUtf8(directory);
     }
     catch (const std::exception& error)
     {
-        diagnostic += "\nCannot write shader intermediates: " + std::string(error.what());
+        report += "\nCannot write shader intermediates: " + std::string(error.what());
     }
 }
 }

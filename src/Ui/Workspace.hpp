@@ -91,6 +91,7 @@ struct WorkspaceFrame
     Render::SpirvOptimization spirvOptimization = Render::SpirvOptimization::Conservative;
     const bool& spirvDontInline;
     const bool& spirvDontUnroll;
+    const bool& alwaysSaveIntermediates;
     const bool& paused;
     bool muted;
     const Render::ImageFrame& playbackFrame;
@@ -110,6 +111,7 @@ struct WorkspaceFrame
     std::function<void(Render::SpirvOptimization)> setSpirvOptimization;
     std::function<void(bool)> setSpirvDontInline;
     std::function<void(bool)> setSpirvDontUnroll;
+    std::function<void(bool)> setAlwaysSaveIntermediates;
     std::function<unsigned(App::PreviewInput)> renderPreview;
     std::function<unsigned(const Project::ProjectChannel&)> channelPreview;
     std::function<unsigned(std::size_t)> catalogPreview;

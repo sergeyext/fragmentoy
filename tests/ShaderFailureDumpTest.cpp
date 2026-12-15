@@ -40,7 +40,7 @@ TEST(ShaderFailureDumpTest, WritesAvailableRepresentationsAndDoesNotOverwrite)
     prepared.shaders[3].source = "sound";
     prepared.shaders[4].source = "volume";
     std::string diagnostic = "Buffer A: failed";
-    Ftoy::App::dumpShaderFailure(root / "project.json", project, prepared, diagnostic);
+    Ftoy::App::dumpShaderIntermediates(root / "project.json", project, prepared, diagnostic, false);
     ASSERT_TRUE(std::filesystem::is_directory(root / "output"));
     const auto first = std::filesystem::directory_iterator(root / "output")->path();
     EXPECT_EQ(readFile(first / "diagnostics.txt"), "Buffer A: failed");
@@ -56,10 +56,24 @@ TEST(ShaderFailureDumpTest, WritesAvailableRepresentationsAndDoesNotOverwrite)
     EXPECT_EQ(bytes, std::string(reinterpret_cast<const char*>(prepared.shaders[0].rawSpirv.data()),
         prepared.shaders[0].rawSpirv.size() * sizeof(std::uint32_t)));
     diagnostic = "second failure";
-    Ftoy::App::dumpShaderFailure(root / "project.json", project, prepared, diagnostic);
+    Ftoy::App::dumpShaderIntermediates(root / "project.json", project, prepared, diagnostic, false);
     EXPECT_EQ(std::distance(std::filesystem::directory_iterator(root / "output"),
         std::filesystem::directory_iterator()), 2);
     EXPECT_EQ(readFile(first / "diagnostics.txt"), "Buffer A: failed");
+    std::string notice;
+    Ftoy::App::dumpShaderIntermediates(root / "project.json", project, prepared, notice, true);
+    EXPECT_NE(notice.find("Shader intermediates written to "), std::string::npos);
+    std::size_t successes = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(root / "output"))
+    {
+        if (!entry.path().filename().string().starts_with("success-"))
+            continue;
+        ++successes;
+        EXPECT_EQ(readFile(entry.path() / "diagnostics.txt"), "Compilation succeeded");
+        EXPECT_EQ(readFile(entry.path() / "BufferA.raw.spv"), bytes);
+        EXPECT_EQ(readFile(entry.path() / "Vertex.glsl"), "vertex");
+    }
+    EXPECT_EQ(successes, 1u);
     std::filesystem::remove_all(root);
 }
 
@@ -68,13 +82,13 @@ TEST(ShaderFailureDumpTest, UnsavedAndFilesystemFailurePreserveDiagnostic)
     Ftoy::Render::ImageProject project;
     Ftoy::Render::ShaderPreparationResult prepared;
     std::string diagnostic = "original";
-    Ftoy::App::dumpShaderFailure({}, project, prepared, diagnostic);
+    Ftoy::App::dumpShaderIntermediates({}, project, prepared, diagnostic, false);
     EXPECT_EQ(diagnostic, "original");
     const auto root = std::filesystem::temp_directory_path() / ("fragmentoy-dump-blocked-" + std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(root);
     std::ofstream(root / "output") << "not a directory";
-    Ftoy::App::dumpShaderFailure(root / "project.json", project, prepared, diagnostic);
+    Ftoy::App::dumpShaderIntermediates(root / "project.json", project, prepared, diagnostic, false);
     EXPECT_TRUE(diagnostic.starts_with("original\nCannot write shader intermediates:"));
     std::filesystem::remove_all(root);
 }

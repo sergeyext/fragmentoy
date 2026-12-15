@@ -145,11 +145,10 @@ public:
             bool shaderFailure = false;
             const auto result = renderer->publishPrepared(project, *prepared, diagnostic, &shaderDiagnostics,
                 &driverDuration, &shaderFailure);
-            if (shaderFailure)
-                dumpShaderFailure(path, project, *prepared, diagnostic);
+            const auto dumpNotice = saveCompilationIntermediates(path, project, *prepared, result, shaderFailure);
             const auto internalSizes = result ? renderer->getInternalBinarySizes() : std::vector<std::size_t>{};
             finishCompile(result, formatCompilationStatistics(processedDuration, driverDuration, project, *prepared,
-                internalSizes));
+                internalSizes) + dumpNotice);
             return result;
         }
         catch (const Video::VideoPending&)
@@ -280,6 +279,7 @@ public:
     double driverDuration = 0.0;
     bool compilePending = true;
     CompilationOutput compilationOutput;
+    bool alwaysSaveIntermediates = false;
 
     bool waitUntilVideoReady()
     {
@@ -302,15 +302,25 @@ private:
         bool shaderFailure = false;
         const auto result = renderer->publishPrepared(*renderProject, *prepared, diagnostic,
             &shaderDiagnostics, &driverDuration, &shaderFailure);
-        if (shaderFailure)
-            dumpShaderFailure(requestPath, *renderProject, *prepared, diagnostic);
+        const auto dumpNotice = saveCompilationIntermediates(requestPath, *renderProject, *prepared, result, shaderFailure);
         const auto internalSizes = result ? renderer->getInternalBinarySizes() : std::vector<std::size_t>{};
         const auto statistics = formatCompilationStatistics(processedDuration, driverDuration, *renderProject, *prepared,
-            internalSizes);
+            internalSizes) + dumpNotice;
         requestedProject.reset();
         renderProject.reset();
         finishCompile(result, statistics);
         return result;
+    }
+
+    std::string saveCompilationIntermediates(const std::filesystem::path& path, const Render::ImageProject& project,
+        const Render::ShaderPreparationResult& prepared, const bool success, const bool shaderFailure)
+    {
+        std::string notice;
+        if (success && alwaysSaveIntermediates)
+            dumpShaderIntermediates(path, project, prepared, notice, true);
+        else if (shaderFailure)
+            dumpShaderIntermediates(path, project, prepared, diagnostic, false);
+        return notice;
     }
 
     static bool sameShaderProject(const Project::Project& first, const Project::Project& second)
@@ -422,6 +432,7 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
     FrameLifecycle lifecycle(session, renderer, playback, diagnostic, shaderDiagnostics, true,
         configuration.videoInitializing ? &configuration.videoInitializing : nullptr, configuration.asynchronousVideo,
         configuration.asynchronousShaders);
+    lifecycle.alwaysSaveIntermediates = settings && settings->getSettings().alwaysSaveIntermediates;
     auto input = configuration.input;
     auto keyboard = configuration.keyboard;
     input.width = configuration.width;
@@ -652,6 +663,7 @@ void runApplication(
     renderer->setSpirvOptimization(settingsStorage.getSettings().spirvOptimization);
     renderer->setSpirvDontInline(settingsStorage.getSettings().spirvDontInline);
     renderer->setSpirvDontUnroll(settingsStorage.getSettings().spirvDontUnroll);
+    lifecycle.alwaysSaveIntermediates = settingsStorage.getSettings().alwaysSaveIntermediates;
     renderer->setSpirvEnabled(initialSpirv);
     if (spirvOverride == true && !spirvSupported)
         std::cerr << "SPIR-V compilation is unavailable; using GLSL\n";
@@ -780,6 +792,21 @@ void runApplication(
         shortcutCompilePending = false;
         compilePending = true;
         compileCurrent = false;
+    };
+    const auto setAlwaysSaveIntermediates = [&](const bool enabled)
+    {
+        try
+        {
+            auto settings = settingsStorage.getSettings();
+            settings.alwaysSaveIntermediates = enabled;
+            settingsStorage.save(settings);
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
+            return;
+        }
+        lifecycle.alwaysSaveIntermediates = enabled;
     };
     bool lastSaveFailed = false;
     const auto save = [&](const bool saveAs)
@@ -912,6 +939,7 @@ void runApplication(
         .spirvOptimization = renderer->getSpirvOptimization(),
         .spirvDontInline = settingsStorage.getSettings().spirvDontInline,
         .spirvDontUnroll = settingsStorage.getSettings().spirvDontUnroll,
+        .alwaysSaveIntermediates = settingsStorage.getSettings().alwaysSaveIntermediates,
         .paused = playback.getPaused(),
         .muted = lifecycle.getMuted(),
         .playbackFrame = playback.getFrame(),
@@ -931,6 +959,7 @@ void runApplication(
         .setSpirvOptimization = setSpirvOptimization,
         .setSpirvDontInline = setSpirvDontInline,
         .setSpirvDontUnroll = setSpirvDontUnroll,
+        .setAlwaysSaveIntermediates = setAlwaysSaveIntermediates,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },

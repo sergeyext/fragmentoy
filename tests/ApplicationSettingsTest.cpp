@@ -256,6 +256,28 @@ TEST_F(ApplicationSettingsTest, DontUnrollDefaultsAndPersistsIndependently)
     EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().spirvDontUnroll);
 }
 
+TEST_F(ApplicationSettingsTest, AlwaysSaveIntermediatesDefaultsAndPersists)
+{
+    const auto path = directory / "settings.json";
+    Ftoy::App::ApplicationSettingsStorage defaults(path);
+    EXPECT_FALSE(defaults.getSettings().alwaysSaveIntermediates);
+    { std::ofstream file(path); file << R"({"version":1,"mcp":{"appImageEnabled":false},"spirvDontUnroll":true})"; }
+    Ftoy::App::ApplicationSettingsStorage storage(path);
+    ASSERT_TRUE(storage.getError().empty());
+    EXPECT_FALSE(storage.getSettings().alwaysSaveIntermediates);
+    auto settings = storage.getSettings();
+    settings.alwaysSaveIntermediates = true;
+    storage.save(settings);
+    Ftoy::App::ApplicationSettingsStorage reopened(path);
+    ASSERT_TRUE(reopened.getError().empty());
+    EXPECT_TRUE(reopened.getSettings().alwaysSaveIntermediates);
+    EXPECT_TRUE(reopened.getSettings().spirvDontUnroll);
+    settings = reopened.getSettings();
+    settings.alwaysSaveIntermediates = false;
+    reopened.save(settings);
+    EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().alwaysSaveIntermediates);
+}
+
 TEST_F(ApplicationSettingsTest, InvalidSpirvOptionsCannotBeOverwritten)
 {
     const auto path = directory / "settings.json";
@@ -263,7 +285,8 @@ TEST_F(ApplicationSettingsTest, InvalidSpirvOptionsCannotBeOverwritten)
         R"({"version":1,"mcp":{"appImageEnabled":true},"spirvOptimization":"unknown"})",
         R"({"version":1,"mcp":{"appImageEnabled":true},"spirvOptimization":2})",
         R"({"version":1,"mcp":{"appImageEnabled":true},"spirvDontInline":"true"})",
-        R"({"version":1,"mcp":{"appImageEnabled":true},"spirvDontUnroll":"true"})" })
+        R"({"version":1,"mcp":{"appImageEnabled":true},"spirvDontUnroll":"true"})",
+        R"({"version":1,"mcp":{"appImageEnabled":true},"alwaysSaveIntermediates":"true"})" })
     {
         { std::ofstream file(path); file << contents; }
         Ftoy::App::ApplicationSettingsStorage storage(path);

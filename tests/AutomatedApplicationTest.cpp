@@ -1375,6 +1375,46 @@ TEST(AutomatedApplicationTest, ShaderFailureWritesDumpOnlyAfterFailure)
     std::filesystem::remove_all(directory);
 }
 
+TEST(AutomatedApplicationTest, AlwaysSaveIntermediatesWritesSuccessfulCompiles)
+{
+    const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-success-dump";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    Ftoy::Project::Project project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { c = vec4(1.0); }";
+    Ftoy::Project::saveProject(directory / "project.json", project);
+    auto run = configuration();
+    run.projectPath = directory / "project.json";
+    run.settingsPath = directory / "settings.json";
+    Ftoy::App::ApplicationSettingsStorage storage(*run.settingsPath);
+    auto settings = storage.getSettings();
+    settings.alwaysSaveIntermediates = true;
+    storage.save(settings);
+    for (const bool asynchronous : {false, true})
+    {
+        run.asynchronousShaders = asynchronous;
+        static_cast<void>(Ftoy::App::runAutomated(run));
+    }
+    ASSERT_TRUE(std::filesystem::is_directory(directory / "output"));
+    std::size_t count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(directory / "output"))
+    {
+        EXPECT_TRUE(entry.path().filename().string().starts_with("success-"));
+        EXPECT_TRUE(std::filesystem::is_regular_file(entry.path() / "diagnostics.txt"));
+        EXPECT_TRUE(std::filesystem::is_regular_file(entry.path() / "Vertex.glsl"));
+        EXPECT_TRUE(std::filesystem::is_regular_file(entry.path() / "Image.angle.glsl"));
+        EXPECT_TRUE(std::filesystem::is_regular_file(entry.path() / "Image.glsl"));
+        ++count;
+    }
+    EXPECT_EQ(count, 2u);
+    settings.alwaysSaveIntermediates = false;
+    storage.save(settings);
+    std::filesystem::remove_all(directory / "output");
+    static_cast<void>(Ftoy::App::runAutomated(run));
+    EXPECT_FALSE(std::filesystem::exists(directory / "output"));
+    std::filesystem::remove_all(directory);
+}
+
 TEST(AutomatedApplicationTest, DriverCompilationFailureWritesPreparedSource)
 {
     const auto directory = std::filesystem::temp_directory_path() / "fragmentoy-automated-driver-dump";

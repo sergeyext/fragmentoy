@@ -195,6 +195,9 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                     frame.setSpirvDontInline(!frame.spirvDontInline);
                 if (ImGui::MenuItem("Don't unroll", nullptr, frame.spirvDontUnroll))
                     frame.setSpirvDontUnroll(!frame.spirvDontUnroll);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Always save intermediates", nullptr, frame.alwaysSaveIntermediates))
+                    frame.setAlwaysSaveIntermediates(!frame.alwaysSaveIntermediates);
                 ImGui::EndMenu();
             }
             ImGui::EndMenu();

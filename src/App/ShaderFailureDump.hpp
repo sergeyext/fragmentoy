@@ -9,7 +9,7 @@
 
 namespace Ftoy::App
 {
-// Appends the dump location or a filesystem error without replacing the compilation diagnostic.
-void dumpShaderFailure(const std::filesystem::path& projectPath, const Render::ImageProject& project,
-    const Render::ShaderPreparationResult& prepared, std::string& diagnostic);
+// Appends the dump location or a filesystem error without replacing the supplied report.
+void dumpShaderIntermediates(const std::filesystem::path& projectPath, const Render::ImageProject& project,
+    const Render::ShaderPreparationResult& prepared, std::string& report, bool success);
 }
