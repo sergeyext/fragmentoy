@@ -398,6 +398,7 @@ Render::CapturedImage runAutomated(const AutomatedRun& configuration)
     {
         renderer->setSpirvOptimization(settings->getSettings().spirvOptimization);
         renderer->setSpirvDontInline(settings->getSettings().spirvDontInline);
+        renderer->setSpirvDontUnroll(settings->getSettings().spirvDontUnroll);
     }
     renderer->setSpirvEnabled(effectiveSpirvMode(preference, configuration.spirvOverride, supported));
     desktop.requireNoGraphicsError();
@@ -637,6 +638,7 @@ void runApplication(
         spirvSupported);
     renderer->setSpirvOptimization(settingsStorage.getSettings().spirvOptimization);
     renderer->setSpirvDontInline(settingsStorage.getSettings().spirvDontInline);
+    renderer->setSpirvDontUnroll(settingsStorage.getSettings().spirvDontUnroll);
     renderer->setSpirvEnabled(initialSpirv);
     if (spirvOverride == true && !spirvSupported)
         std::cerr << "SPIR-V compilation is unavailable; using GLSL\n";
@@ -740,6 +742,27 @@ void runApplication(
             return;
         }
         renderer->setSpirvDontInline(enabled);
+        lifecycle.invalidatePreparation();
+        shortcutCompilePending = false;
+        compilePending = true;
+        compileCurrent = false;
+    };
+    const auto setSpirvDontUnroll = [&](const bool enabled)
+    {
+        if (!renderer->getSpirvEnabled() || renderer->getSpirvDontUnroll() == enabled)
+            return;
+        try
+        {
+            auto settings = settingsStorage.getSettings();
+            settings.spirvDontUnroll = enabled;
+            settingsStorage.save(settings);
+        }
+        catch (const std::exception& error)
+        {
+            reportProjectError(std::runtime_error(std::string("Cannot save application settings: ") + error.what()));
+            return;
+        }
+        renderer->setSpirvDontUnroll(enabled);
         lifecycle.invalidatePreparation();
         shortcutCompilePending = false;
         compilePending = true;
@@ -874,6 +897,7 @@ void runApplication(
         .spirvEnabled = renderer->getSpirvEnabled(),
         .spirvOptimization = renderer->getSpirvOptimization(),
         .spirvDontInline = settingsStorage.getSettings().spirvDontInline,
+        .spirvDontUnroll = settingsStorage.getSettings().spirvDontUnroll,
         .paused = playback.getPaused(),
         .muted = lifecycle.getMuted(),
         .playbackFrame = playback.getFrame(),
@@ -892,6 +916,7 @@ void runApplication(
         .setSpirvEnabled = setSpirvEnabled,
         .setSpirvOptimization = setSpirvOptimization,
         .setSpirvDontInline = setSpirvDontInline,
+        .setSpirvDontUnroll = setSpirvDontUnroll,
         .renderPreview = renderPreview,
         .channelPreview = channelPreview,
         .catalogPreview = [&](const std::size_t index) { return thumbnails.getTexture(index); },

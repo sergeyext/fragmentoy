@@ -466,6 +466,22 @@ bool ImageRenderer::setSpirvDontInline(const bool enabled)
 }
 
 
+bool ImageRenderer::getSpirvDontUnroll() const
+{
+    return spirvDontUnroll;
+}
+
+bool ImageRenderer::setSpirvDontUnroll(const bool enabled)
+{
+    if (spirvDontUnroll == enabled)
+        return false;
+    spirvDontUnroll = enabled;
+    if (spirvEnabled)
+        invalidatePreparation();
+    return true;
+}
+
+
 ImageRenderer::ImageRenderer(ShaderPreparationWorker::Prepare prepare)
     : shaderWorker(std::move(prepare))
 {
@@ -637,6 +653,7 @@ std::uint64_t ImageRenderer::submitPreparation(const ImageProject& project)
         input.spirv = spirvEnabled;
         input.spirvOptimization = spirvOptimization;
         input.spirvDontInline = spirvDontInline;
+        input.spirvDontUnroll = spirvDontUnroll;
         for (auto slot = 0; slot < 4; ++slot)
             input.samplers[slot] = channelType(pass->channels[slot]).sampler;
         inputs.emplace_back(std::move(input));

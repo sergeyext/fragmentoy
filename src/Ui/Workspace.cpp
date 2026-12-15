@@ -171,6 +171,8 @@ void Workspace::drawFrame(WorkspaceFrame& frame)
                 ImGui::Separator();
                 if (ImGui::MenuItem("Don't inline", nullptr, frame.spirvDontInline))
                     frame.setSpirvDontInline(!frame.spirvDontInline);
+                if (ImGui::MenuItem("Don't unroll", nullptr, frame.spirvDontUnroll))
+                    frame.setSpirvDontUnroll(!frame.spirvDontUnroll);
                 ImGui::EndMenu();
             }
             ImGui::EndMenu();

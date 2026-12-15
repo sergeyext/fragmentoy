@@ -58,6 +58,8 @@ public:
     bool setSpirvOptimization(SpirvOptimization optimization);
     [[nodiscard]] bool getSpirvDontInline() const;
     bool setSpirvDontInline(bool enabled);
+    [[nodiscard]] bool getSpirvDontUnroll() const;
+    bool setSpirvDontUnroll(bool enabled);
     [[nodiscard]] static bool isSpirvCapabilityUsable(
         bool core46, bool arb, bool shaderBinary, bool coreSpecialize, bool arbSpecialize, bool advertisedFormat);
     std::uint64_t submitPreparation(const ImageProject& project);
@@ -144,6 +146,7 @@ private:
     bool spirvEnabled = false;
     SpirvOptimization spirvOptimization = SpirvOptimization::Conservative;
     bool spirvDontInline = false;
+    bool spirvDontUnroll = false;
     std::array<Pass, 8> passes{};
     struct VideoTexture;
     std::map<std::uint64_t, std::shared_ptr<VideoTexture>> videos;

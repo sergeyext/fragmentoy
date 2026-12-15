@@ -344,6 +344,83 @@ void mainImage(out vec4 c, in vec2 p) { c = vec4(twice(p.x), twice(p.y), iTime, 
     EXPECT_FALSE(malformed.error.empty());
 }
 
+TEST(ShaderPreparation, DontUnrollWorksWithEveryProfileAndDontInline)
+{
+    auto value = input();
+    value.spirv = true;
+    value.source = R"(
+float accumulate(int count, float x)
+{
+    float sum = 0.0;
+    for (int i = 0; i < count; ++i)
+        sum += sin(x + float(i));
+    return sum;
+}
+void mainImage(out vec4 c, in vec2 p)
+{
+    c = vec4(accumulate(clamp(iFrame, 1, 8), p.x), 0.0, 0.0, 1.0);
+}
+)";
+    spvtools::SpirvTools tools(SPV_ENV_OPENGL_4_5);
+    EXPECT_FALSE(value.spirvDontUnroll);
+    for (const auto profile : { SpirvOptimization::Conservative, SpirvOptimization::Performance,
+                                SpirvOptimization::Size })
+    {
+        value.spirvOptimization = profile;
+        for (const bool dontInline : {false, true})
+        {
+            value.spirvDontInline = dontInline;
+            value.spirvDontUnroll = true;
+            const auto result = prepareShader(value);
+            ASSERT_TRUE(result.error.empty()) << result.error;
+            EXPECT_TRUE(tools.Validate(result.spirv));
+            EXPECT_EQ(result.rawDisassembly.find("DontUnroll"), std::string::npos);
+            EXPECT_NE(result.optimizedDisassembly.find("OpLoopMerge "), std::string::npos);
+            EXPECT_NE(result.optimizedDisassembly.find("DontUnroll"), std::string::npos);
+            EXPECT_EQ(result.optimizedDisassembly.find(" DontInline ") != std::string::npos, dontInline);
+            const auto vertex = prepareVertexSpirv(value.limits, profile, dontInline, true);
+            ASSERT_TRUE(vertex.error.empty()) << vertex.error;
+            EXPECT_TRUE(tools.Validate(vertex.spirv));
+        }
+    }
+
+    // Strip both hints in a fake optimizer, then check that final validation
+    // and the driver-bound module see the restored flags.
+    const auto original = prepareShader(value);
+    ASSERT_TRUE(original.error.empty()) << original.error;
+    SpirvToolOverrides overrides;
+    overrides.optimize = [&](const auto& marked, auto& output, auto&)
+    {
+        std::string assembly;
+        EXPECT_TRUE(tools.Disassemble(marked, &assembly));
+        EXPECT_NE(assembly.find("DontUnroll"), std::string::npos);
+        EXPECT_NE(assembly.find(" DontInline "), std::string::npos);
+        output = original.rawSpirv;
+        return true;
+    };
+    int validations = 0;
+    overrides.validate = [&](const auto& words, auto&)
+    {
+        if (++validations == 2)
+        {
+            std::string assembly;
+            EXPECT_TRUE(tools.Disassemble(words, &assembly));
+            EXPECT_NE(assembly.find("DontUnroll"), std::string::npos);
+            EXPECT_NE(assembly.find(" DontInline "), std::string::npos);
+        }
+        return tools.Validate(words);
+    };
+    const auto restored = prepareShaderWithTools(value, overrides);
+    ASSERT_TRUE(restored.error.empty()) << restored.error;
+    EXPECT_EQ(validations, 2);
+    EXPECT_NE(restored.optimizedDisassembly.find("DontUnroll"), std::string::npos);
+    EXPECT_NE(restored.optimizedDisassembly.find(" DontInline "), std::string::npos);
+    value.spirv = false;
+    const auto glsl = prepareShader(value);
+    ASSERT_TRUE(glsl.error.empty()) << glsl.error;
+    EXPECT_TRUE(glsl.spirv.empty());
+}
+
 TEST(ShaderPreparation, ToolFailuresRetainEarlierArtifactsAndDiagnostics)
 {
     auto value = input();

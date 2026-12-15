@@ -104,7 +104,8 @@ ApplicationSettingsStorage::ApplicationSettingsStorage(std::filesystem::path pat
             (root.contains("loadExternalChanges") && !root["loadExternalChanges"].is_boolean()) ||
             (root.contains("spirvEnabled") && !root["spirvEnabled"].is_boolean()) ||
             (root.contains("spirvOptimization") && !root["spirvOptimization"].is_string()) ||
-            (root.contains("spirvDontInline") && !root["spirvDontInline"].is_boolean()))
+            (root.contains("spirvDontInline") && !root["spirvDontInline"].is_boolean()) ||
+            (root.contains("spirvDontUnroll") && !root["spirvDontUnroll"].is_boolean()))
             throw std::runtime_error("Malformed or unsupported settings file");
         const auto optimization = parseSpirvOptimization(root.value("spirvOptimization", std::string("conservative")));
         settings.appImageEnabled = root["mcp"]["appImageEnabled"].get<bool>();
@@ -112,6 +113,7 @@ ApplicationSettingsStorage::ApplicationSettingsStorage(std::filesystem::path pat
         settings.spirvEnabled = root.value("spirvEnabled", false);
         settings.spirvOptimization = optimization;
         settings.spirvDontInline = root.value("spirvDontInline", false);
+        settings.spirvDontUnroll = root.value("spirvDontUnroll", false);
     }
     catch (const std::exception& exception)
     {
@@ -137,7 +139,8 @@ void ApplicationSettingsStorage::save(const ApplicationSettings& newSettings)
         settings.loadExternalChanges == newSettings.loadExternalChanges &&
         settings.spirvEnabled == newSettings.spirvEnabled &&
         settings.spirvOptimization == newSettings.spirvOptimization &&
-        settings.spirvDontInline == newSettings.spirvDontInline)
+        settings.spirvDontInline == newSettings.spirvDontInline &&
+        settings.spirvDontUnroll == newSettings.spirvDontUnroll)
         return;
     std::filesystem::create_directories(path.parent_path());
     const nlohmann::json root = {
@@ -146,7 +149,8 @@ void ApplicationSettingsStorage::save(const ApplicationSettings& newSettings)
         {"loadExternalChanges", newSettings.loadExternalChanges},
         {"spirvEnabled", newSettings.spirvEnabled},
         {"spirvOptimization", spirvOptimizationName(newSettings.spirvOptimization)},
-        {"spirvDontInline", newSettings.spirvDontInline}
+        {"spirvDontInline", newSettings.spirvDontInline},
+        {"spirvDontUnroll", newSettings.spirvDontUnroll}
     };
     Project::writeAtomically(path, root.dump(2) + "\n");
     settings = newSettings;

@@ -141,15 +141,18 @@ static bool translateFragmentShader(const std::string& source, std::string& tran
 }
 
 
-// Preserve other function-control bits and leave entry points alone.
+// Preserve unrelated control bits and leave entry points alone.
 // Check instruction bounds because optimizer output has not yet been validated.
-static bool markDontInline(std::vector<std::uint32_t>& words)
+static bool markSpirvControls(std::vector<std::uint32_t>& words, const bool dontInline, const bool dontUnroll)
 {
     constexpr std::size_t headerWords = 5;
     constexpr auto entryPoint = static_cast<std::uint32_t>(spv::Op::OpEntryPoint);
     constexpr auto function = static_cast<std::uint32_t>(spv::Op::OpFunction);
+    constexpr auto loopMerge = static_cast<std::uint32_t>(spv::Op::OpLoopMerge);
     constexpr auto inlineMask = static_cast<std::uint32_t>(spv::FunctionControlMask::Inline);
     constexpr auto dontInlineMask = static_cast<std::uint32_t>(spv::FunctionControlMask::DontInline);
+    constexpr auto unrollMask = static_cast<std::uint32_t>(spv::LoopControlMask::Unroll);
+    constexpr auto dontUnrollMask = static_cast<std::uint32_t>(spv::LoopControlMask::DontUnroll);
 
     if (words.size() < headerWords)
         return false;
@@ -162,13 +165,16 @@ static bool markDontInline(std::vector<std::uint32_t>& words)
         const auto count = instruction >> spv::WordCountShift;
         const auto opcode = instruction & spv::OpCodeMask;
         if (count == 0 || count > words.size() - offset ||
-            (opcode == entryPoint && count < 3) || (opcode == function && count < 5))
+            (opcode == entryPoint && count < 3) || (opcode == function && count < 5) ||
+            (opcode == loopMerge && count < 4))
             return false;
-        if (opcode == entryPoint)
+        if (dontInline && opcode == entryPoint)
             entryPoints.push_back(words[offset + 2]);
-        else if (opcode == function &&
+        else if (dontInline && opcode == function &&
                  std::ranges::find(entryPoints, words[offset + 2]) == entryPoints.end())
             words[offset + 3] = (words[offset + 3] & ~inlineMask) | dontInlineMask;
+        else if (dontUnroll && opcode == loopMerge)
+            words[offset + 3] = (words[offset + 3] & ~unrollMask) | dontUnrollMask;
         offset += count;
     }
     return true;
@@ -177,7 +183,8 @@ static bool markDontInline(std::vector<std::uint32_t>& words)
 
 static void generateSpirv(
     const std::string& source, const EShLanguage stage, PreparedShader& result, const ShaderLimits& limits,
-    const SpirvOptimization optimization, const bool dontInline, const SpirvToolOverrides& overrides)
+    const SpirvOptimization optimization, const bool dontInline, const bool dontUnroll,
+    const SpirvToolOverrides& overrides)
 {
     result.errorStage = "glslang";
     if (!glslang::InitializeProcess())
@@ -320,18 +327,18 @@ static void generateSpirv(
     result.errorStage = "SPIR-V optimization";
     toolDiagnostic.clear();
     // Keep the original glslang module intact for diagnostic dumps. Mark the
-    // optimizer input, not just its output, so inlining passes see the hint.
+    // optimizer input, not just its output, so optimization passes see the hints.
     std::vector<std::uint32_t> markedSpirv;
-    if (dontInline)
+    if (dontInline || dontUnroll)
     {
         markedSpirv = result.rawSpirv;
-        if (!markDontInline(markedSpirv))
+        if (!markSpirvControls(markedSpirv, dontInline, dontUnroll))
         {
-            result.error = "Cannot mark malformed SPIR-V module as DontInline";
+            result.error = "Cannot apply control flags to malformed SPIR-V module";
             return;
         }
     }
-    const auto& optimizerInput = dontInline ? markedSpirv : result.rawSpirv;
+    const auto& optimizerInput = (dontInline || dontUnroll) ? markedSpirv : result.rawSpirv;
     const auto optimized = overrides.optimize ? overrides.optimize(optimizerInput, result.spirv, toolDiagnostic) :
         optimizer.Run(optimizerInput.data(), optimizerInput.size(), &result.spirv, optimizerOptions);
     if (!optimized)
@@ -346,11 +353,11 @@ static void generateSpirv(
         return;
     }
     result.errorStage = "optimized SPIR-V validation";
-    // Reapply the hint to every surviving non-entry function before validation
+    // Reapply hints to surviving functions and loops before validation
     // and disassembly of the exact binary that will be sent to OpenGL.
-    if (dontInline && !markDontInline(result.spirv))
+    if ((dontInline || dontUnroll) && !markSpirvControls(result.spirv, dontInline, dontUnroll))
     {
-        result.error = "Cannot mark malformed optimized SPIR-V module as DontInline";
+        result.error = "Cannot apply control flags to malformed optimized SPIR-V module";
         return;
     }
     toolDiagnostic.clear();
@@ -373,11 +380,12 @@ static void generateSpirv(
     result.errorStage.clear();
 }
 
-PreparedShader prepareVertexSpirv(const ShaderLimits& limits, const SpirvOptimization optimization, const bool dontInline)
+PreparedShader prepareVertexSpirv(const ShaderLimits& limits, const SpirvOptimization optimization,
+    const bool dontInline, const bool dontUnroll)
 {
     PreparedShader result;
     result.source = fullscreenVertexShader;
-    generateSpirv(result.source, EShLangVertex, result, limits, optimization, dontInline, {});
+    generateSpirv(result.source, EShLangVertex, result, limits, optimization, dontInline, dontUnroll, {});
     return result;
 }
 
@@ -448,7 +456,7 @@ PreparedShader prepareShaderWithTools(const ShaderPreparationInput& input, const
     if (input.spirv)
     {
         generateSpirv(result.source, EShLangFragment, result, input.limits, input.spirvOptimization,
-            input.spirvDontInline, overrides);
+            input.spirvDontInline, input.spirvDontUnroll, overrides);
     }
     return result;
 }

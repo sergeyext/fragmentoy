@@ -42,6 +42,7 @@ struct ShaderPreparationInput
     bool spirv = false;
     SpirvOptimization spirvOptimization = SpirvOptimization::Conservative;
     bool spirvDontInline = false;
+    bool spirvDontUnroll = false;
 };
 
 struct OfflineUniform
@@ -79,5 +80,5 @@ struct SpirvToolOverrides
 PreparedShader prepareShader(const ShaderPreparationInput& input);
 PreparedShader prepareShaderWithTools(const ShaderPreparationInput& input, const SpirvToolOverrides& overrides);
 PreparedShader prepareVertexSpirv(const ShaderLimits& limits,
-    SpirvOptimization optimization = SpirvOptimization::Conservative, bool dontInline = false);
+    SpirvOptimization optimization = SpirvOptimization::Conservative, bool dontInline = false, bool dontUnroll = false);
 }

@@ -3058,6 +3058,45 @@ TEST_F(ImageRendererTest, DontInlineInvalidatesOnlyActiveSpirvRequests)
     EXPECT_NE(prepared->shaders.front().optimizedDisassembly.find(" DontInline "), std::string::npos);
 }
 
+TEST_F(ImageRendererTest, DontUnrollInvalidatesOnlyActiveSpirvRequests)
+{
+    bool captured = false;
+    ImageRenderer renderer([&](const auto& input)
+    {
+        captured = input.spirvDontUnroll;
+        return Ftoy::Render::prepareShader(input);
+    });
+    EXPECT_FALSE(renderer.getSpirvDontUnroll());
+    ImageProject project;
+    project.image.source = "void mainImage(out vec4 c, vec2 p) { float s = 0.0; for (int i = 0; i < iFrame; ++i) s += sin(p.x + float(i)); c = vec4(s); }";
+    const auto glsl = renderer.submitPreparation(project);
+    EXPECT_TRUE(renderer.setSpirvDontUnroll(true));
+    EXPECT_FALSE(renderer.setSpirvDontUnroll(true));
+    ASSERT_TRUE(renderer.waitPreparation(glsl, std::chrono::seconds(5)).has_value());
+
+    if (!renderer.getSpirvSupported())
+        GTEST_SKIP() << "OpenGL SPIR-V is unavailable";
+    ASSERT_TRUE(renderer.setSpirvEnabled(true));
+    const auto old = renderer.submitPreparation(project);
+    EXPECT_TRUE(renderer.setSpirvDontUnroll(false));
+    EXPECT_FALSE(renderer.waitPreparation(old, std::chrono::seconds(5)).has_value());
+    const auto current = renderer.submitPreparation(project);
+    const auto result = renderer.waitPreparation(current, std::chrono::seconds(5));
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(result->error.empty()) << result->error;
+    EXPECT_FALSE(captured);
+    EXPECT_FALSE(renderer.getSpirvDontUnroll());
+    EXPECT_TRUE(renderer.setSpirvDontUnroll(true));
+    const auto marked = renderer.submitPreparation(project);
+    const auto prepared = renderer.waitPreparation(marked, std::chrono::seconds(5));
+    ASSERT_TRUE(prepared.has_value());
+    ASSERT_TRUE(prepared->error.empty()) << prepared->error;
+    ASSERT_EQ(prepared->shaders.size(), 1u);
+    ASSERT_TRUE(prepared->shaders.front().error.empty()) << prepared->shaders.front().error;
+    EXPECT_TRUE(captured);
+    EXPECT_NE(prepared->shaders.front().optimizedDisassembly.find("DontUnroll"), std::string::npos);
+}
+
 TEST(SpirvCapabilityTest, RequiresAdvertisedFormatAndUsableCoreOrArbFunctions)
 {
     EXPECT_TRUE(ImageRenderer::isSpirvCapabilityUsable(true, false, true, true, false, true));

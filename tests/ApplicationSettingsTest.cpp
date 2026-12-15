@@ -232,13 +232,38 @@ TEST_F(ApplicationSettingsTest, SpirvOptionsDefaultAndRoundTripIndependentlyOfEn
     EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().spirvDontInline);
 }
 
+TEST_F(ApplicationSettingsTest, DontUnrollDefaultsAndPersistsIndependently)
+{
+    const auto path = directory / "settings.json";
+    { std::ofstream file(path); file << R"({"version":1,"mcp":{"appImageEnabled":true},"spirvDontInline":true})"; }
+    Ftoy::App::ApplicationSettingsStorage storage(path);
+    ASSERT_TRUE(storage.getError().empty());
+    EXPECT_FALSE(storage.getSettings().spirvDontUnroll);
+    auto settings = storage.getSettings();
+    settings.spirvDontUnroll = true;
+    storage.save(settings);
+    Ftoy::App::ApplicationSettingsStorage reopened(path);
+    ASSERT_TRUE(reopened.getError().empty());
+    EXPECT_TRUE(reopened.getSettings().spirvDontUnroll);
+    EXPECT_TRUE(reopened.getSettings().spirvDontInline);
+    EXPECT_FALSE(reopened.getSettings().spirvEnabled);
+    settings = reopened.getSettings();
+    settings.spirvDontInline = false;
+    reopened.save(settings);
+    EXPECT_TRUE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().spirvDontUnroll);
+    settings.spirvDontUnroll = false;
+    reopened.save(settings);
+    EXPECT_FALSE(Ftoy::App::ApplicationSettingsStorage(path).getSettings().spirvDontUnroll);
+}
+
 TEST_F(ApplicationSettingsTest, InvalidSpirvOptionsCannotBeOverwritten)
 {
     const auto path = directory / "settings.json";
     for (const auto* contents : {
         R"({"version":1,"mcp":{"appImageEnabled":true},"spirvOptimization":"unknown"})",
         R"({"version":1,"mcp":{"appImageEnabled":true},"spirvOptimization":2})",
-        R"({"version":1,"mcp":{"appImageEnabled":true},"spirvDontInline":"true"})" })
+        R"({"version":1,"mcp":{"appImageEnabled":true},"spirvDontInline":"true"})",
+        R"({"version":1,"mcp":{"appImageEnabled":true},"spirvDontUnroll":"true"})" })
     {
         { std::ofstream file(path); file << contents; }
         Ftoy::App::ApplicationSettingsStorage storage(path);
