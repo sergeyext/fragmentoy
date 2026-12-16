@@ -93,6 +93,8 @@ TEST_F(ShaderEditorLayoutTest, CurrentLineHighlightTracksEditorWidthPositionAndH
     checkHighlight();
     draw(editor, 360.0f, 40.0f);
     checkHighlight();
+    draw(editor, 220.0f, 80.0f);
+    checkHighlight();
 
     requestScroll = true;
     draw(editor, 360.0f, 40.0f);
@@ -100,6 +102,76 @@ TEST_F(ShaderEditorLayoutTest, CurrentLineHighlightTracksEditorWidthPositionAndH
     draw(editor, 360.0f, 40.0f);
     EXPECT_GT(scrollX, 0.0f);
     checkHighlight();
+}
+
+TEST_F(ShaderEditorLayoutTest, HighlightFollowsWrappedRowsAndExcludesAnnotationsAndSelection)
+{
+    TextEditor editor;
+    editor.SetText(std::string(70, 'x') + "\nsecond\n" + std::string(80, '\n'));
+    editor.SetWordWrapEnabled(true);
+    editor.SetShowMiniMapEnabled(true);
+    editor.SetShowCurrentLineHighlightEnabled(true);
+    editor.SetCursor({0, 0});
+    auto palette = TextEditor::GetDarkPalette();
+    constexpr auto highlight = IM_COL32(19, 83, 157, 255);
+    palette[static_cast<std::size_t>(TextEditor::Color::currentLineHighlight)] = highlight;
+    editor.SetPalette(palette);
+    editor.SetLineDecorator(1, [](TextEditor::Decorator&) {});
+    auto rows = std::vector<TextEditor::GutterRow> {};
+    auto annotations = std::vector<TextEditor::AnnotationRow> {};
+    auto innerRight = 0.0f;
+    auto verticalScrollbar = false;
+    editor.SetGutterRows([&](const auto& row)
+    {
+        rows.emplace_back(row);
+        innerRight = ImGui::GetCurrentWindow()->InnerRect.Max.x;
+        verticalScrollbar = ImGui::GetCurrentWindow()->ScrollbarY;
+    });
+    editor.SetAnnotationRows({2, 0}, [&](const auto& row) { annotations.emplace_back(row); });
+    draw(editor, 260.0f, 120.0f);
+    rows.clear();
+    annotations.clear();
+    draw(editor, 260.0f, 120.0f);
+    ASSERT_GT(rows.size(), 1u);
+    ASSERT_GE(annotations.size(), 1u);
+    EXPECT_TRUE(verticalScrollbar);
+    auto firstY = std::numeric_limits<float>::max();
+    auto lastY = std::numeric_limits<float>::lowest();
+    auto right = std::numeric_limits<float>::lowest();
+    auto clipRight = std::numeric_limits<float>::lowest();
+    const auto* data = ImGui::GetDrawData();
+    ASSERT_NE(data, nullptr);
+    for (const auto* list : data->CmdLists)
+    {
+        for (const auto& command : list->CmdBuffer)
+        {
+            for (auto index = command.IdxOffset; index < command.IdxOffset + command.ElemCount; ++index)
+            {
+                const auto& vertex = list->VtxBuffer[command.VtxOffset + list->IdxBuffer[index]];
+                if (vertex.col != highlight)
+                    continue;
+                firstY = std::min(firstY, vertex.pos.y);
+                lastY = std::max(lastY, vertex.pos.y);
+                right = std::max(right, vertex.pos.x);
+                clipRight = std::max(clipRight, command.ClipRect.z);
+            }
+        }
+    }
+    ASSERT_LT(firstY, lastY);
+    EXPECT_NEAR(firstY, rows.front().position.y, 0.5f);
+    EXPECT_NEAR(lastY, annotations.front().position.y, 0.5f);
+    EXPECT_GT(lastY - firstY, editor.GetLineHeight());
+    EXPECT_LT(right, innerRight);
+    EXPECT_GE(clipRight, right);
+    EXPECT_LT(clipRight, innerRight);
+    editor.SelectRegion({0, 0}, {0, 4});
+    ASSERT_TRUE(editor.AnyCursorHasSelection());
+    draw(editor, 260.0f, 120.0f);
+    data = ImGui::GetDrawData();
+    ASSERT_NE(data, nullptr);
+    for (const auto* list : data->CmdLists)
+        for (const auto& vertex : list->VtxBuffer)
+            EXPECT_NE(vertex.col, highlight);
 }
 
 TEST_F(ShaderEditorLayoutTest, AnnotationsReserveOnlyTheirOwnRows)

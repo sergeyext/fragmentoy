@@ -594,15 +594,8 @@ void Workspace::drawPreviewColumn(const WorkspaceFrame& frame, const float colum
         frame.paused ? "Play (Alt + Up)" : "Pause (Alt + Up)", frame.paused ? PlaybackIcon::Play : PlaybackIcon::Pause, buttonSize))
         frame.togglePause();
     ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("%.2f s", frame.playbackFrame.time);
-    const auto metricSpacing = ImGui::GetStyle().ItemSpacing.x * 2.0f;
-    ImGui::SameLine(0.0f, metricSpacing);
-    ImGui::AlignTextToFramePadding();
-    drawPlaybackMetric(showFrameTime, frame.getGpuFrameTimeMs());
-    ImGui::SameLine(0.0f, metricSpacing);
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("%d x %d", width, height);
+    static_cast<void>(drawPlaybackMetricRow(showFrameTime, frame.playbackFrame.time,
+        frame.getGpuFrameTimeMs(), width, height));
     ImGui::SameLine();
     const float actionWidth = buttonSize * 3 + ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - actionWidth));

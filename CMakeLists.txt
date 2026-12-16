@@ -447,7 +447,7 @@ if(BUILD_TESTING)
     target_link_libraries(fragmentoy_keyboard_tests PRIVATE glfw GTest::gtest_main)
     add_test(NAME fragmentoy_keyboard_tests COMMAND fragmentoy_keyboard_tests)
 
-    add_executable(fragmentoy_editor_tests tests/FrameTimeAverageTest.cpp src/Render/FrameTimeAverage.cpp tests/CompilationProgressTest.cpp src/App/CompilationState.cpp src/Ui/CompilationProgress.cpp tests/CompilationConsoleTest.cpp src/Ui/CompilationConsole.cpp src/Ui/SpirvOptionsMenu.cpp tests/ShaderEditorLayoutTest.cpp tests/ChannelLayoutTest.cpp src/Ui/ChannelDrag.cpp src/Ui/ChannelLayout.cpp src/Ui/GutterGeometry.cpp)
+    add_executable(fragmentoy_editor_tests tests/FrameTimeAverageTest.cpp src/Render/FrameTimeAverage.cpp tests/CompilationProgressTest.cpp src/App/CompilationState.cpp src/Ui/CompilationProgress.cpp tests/CompilationConsoleTest.cpp tests/PlaybackMetricTest.cpp src/Ui/PlaybackMetric.cpp src/Ui/CompilationConsole.cpp src/Ui/SpirvOptionsMenu.cpp tests/ShaderEditorLayoutTest.cpp tests/ChannelLayoutTest.cpp src/Ui/ChannelDrag.cpp src/Ui/ChannelLayout.cpp src/Ui/GutterGeometry.cpp)
     target_include_directories(fragmentoy_editor_tests PRIVATE src)
     target_link_libraries(fragmentoy_editor_tests PRIVATE imgui_text_editor GTest::gtest_main)
     add_test(NAME fragmentoy_editor_tests COMMAND fragmentoy_editor_tests)

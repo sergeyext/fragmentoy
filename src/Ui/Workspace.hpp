@@ -23,6 +23,7 @@
 #include "Render/SpirvOptimization.hpp"
 #include "Ui/ChannelDrag.hpp"
 #include "Ui/ExternalChangeDecision.h"
+#include "Ui/PlaybackMetric.hpp"
 
 
 namespace Ftoy::Ui
@@ -175,7 +176,7 @@ private:
     std::optional<Project::SourceId> requestedTab;
     float previewFraction = 0.5f;
     float outputFraction = 0.3f;
-    bool showFrameTime = true;
+    bool showFrameTime = defaultShowFrameTime;
     ChannelDock channelDock = ChannelDock::Right;
     ChannelDrag channelDrag;
     bool channelDragStarted = false;

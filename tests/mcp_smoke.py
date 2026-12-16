@@ -669,6 +669,8 @@ void mainImage(out vec4 c,in vec2 p) {
                     "bufferA": {"sourceFile": "feedback.glsl", "channels": [
                         {"type": "buffer", "buffer": "A"}, None, None, None]}}}))
             call("open_project", {"path": str(feedback_path), "discard_unsaved": True})
+            # Wait for the opened project's shader to be published before inspecting its feedback.
+            assert call("compile")["structuredContent"]["success"]
             _, _, first_feedback = wait_for_capture("bufferA")
             first_counter = pixel(first_feedback, 0, 0)
             assert abs(first_counter[0] - first_counter[1]) <= 1, first_counter
